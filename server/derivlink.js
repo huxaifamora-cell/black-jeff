@@ -118,7 +118,7 @@ export class DerivLink {
   unlink(tgId) { this.cache.delete(tgId); return this.links.delete(tgId); }
 
   async #call(path, tok, method = 'GET') {
-    const r = await this.fetchImpl(API_BASE + path, { method, headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000) });
+    const r = await this.fetchImpl(API_BASE + path, { method, headers: { Authorization: `Bearer ${tok}`, 'Deriv-App-ID': this.clientId, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000) });
     let body; const text = await r.text(); try { body = JSON.parse(text); } catch { body = text.slice(0, 300); }
     return { status: r.status, body };
   }
@@ -129,7 +129,7 @@ export class DerivLink {
     if (!st.linked) return { linked: false, expired: !!st.expired };
     const hit = this.cache.get(tgId);
     if (hit && this.now() - hit.at < 10000) return hit.report;
-    const report = { ...st, steps: [], accounts: [], balances: [], mt5: [] };
+    const report = { ...st, scope: this.scope, steps: [], accounts: [], balances: [], mt5: [], wallets: null };
     const tok = this.token(tgId), step = (name, ok, extra = {}) => report.steps.push({ name, ok, ...extra });
     let list;
     try {
@@ -156,6 +156,14 @@ export class DerivLink {
           report.mt5.push({ account: label, ok: true, list: mt5.mt5_login_list.map((m) => ({ ...redact(m), fields: Object.keys(m || {}) })) });
         } else report.mt5.push({ account: label, ok: false, error: (mt5 && mt5.error && `${mt5.error.code || ''} ${mt5.error.message || ''}`.trim()) || w.error || 'no answer' });
       } catch (e) { step(`one-time connection (${label})`, false, { error: e.message }); }
+    }
+    // Wallets: needs the payment scope. READ ONLY (one GET). The transfer, withdrawal and payment-agent calls of that scope are never made here.
+    if (/\bpayment\b/.test(this.scope)) {
+      try {
+        const w = await this.#call('/wallet/v1/wallets?conversion_currency=USD', tok);
+        step('list wallets (REST, payment scope)', w.status === 200, { status: w.status, body: w.status === 200 ? undefined : redact(w.body) });
+        if (w.status === 200) report.wallets = redact(w.body);
+      } catch (e) { step('list wallets (REST, payment scope)', false, { error: e.message }); }
     }
     this.cache.set(tgId, { at: this.now(), report });
     return report;
