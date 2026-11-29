@@ -1,0 +1,85 @@
+// Copy tab: follow masters like a social network, choose manual or automatic copying for each, and switch the follower / master roles on or off.
+// Uses api(), esc() and tg from app.js (called later, so load order does not matter). Everything user-written goes through esc().
+const CopyTab = (() => {
+  let sub = 'discover', me = null, q = '', list = null, msg = '';
+
+  const flash = (m) => { msg = m || ''; const el = document.getElementById('cmsg'); if (el) el.textContent = msg; };
+  const ask = (text, yes) => tg && tg.showConfirm ? tg.showConfirm(text, (ok) => ok && yes()) : (confirm(text) && yes());
+  const call = async (path, body) => { try { const r = await api(path, { method: 'POST', body: JSON.stringify(body || {}) }); flash(''); return r; } catch (e) { flash(e.message); return null; } };
+
+  async function load() {
+    try { me = await api('/api/copy/me'); } catch (e) { view.innerHTML = `<p class="down">${esc(e.message)}</p>`; return; }
+    if (sub === 'discover') { try { list = await api('/api/copy/masters?q=' + encodeURIComponent(q)); } catch { list = { masters: [], total: 0 }; } }
+    draw();
+  }
+
+  function draw() {
+    const tabs = [['discover', 'Discover'], ['following', `Following${me.followingCount ? ' ' + me.followingCount : ''}`], ['me', 'Me']];
+    view.innerHTML = `<h3 class="ctr" style="margin-top:0">Copy</h3>
+      <div class="rtabs">${tabs.map(([k, n]) => `<button data-s="${k}" class="${sub === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      ${me.engine ? '' : '<p class="small">Trade copying is not switched on yet. You can follow masters and choose your copy settings now, and nothing is traded for you.</p>'}
+      <p class="down small" id="cmsg">${esc(msg)}</p><div id="cbody"></div>`;
+    view.querySelectorAll('.rtabs button').forEach((b) => b.onclick = () => { sub = b.dataset.s; flash(''); load(); });
+    ({ discover: drawDiscover, following: drawFollowing, me: drawMe })[sub]();
+  }
+
+  // ---- Discover: masters, most followed first
+  function drawDiscover() {
+    const body = document.getElementById('cbody');
+    body.innerHTML = `<div class="wlsearch"><input id="cq" type="search" placeholder="Search masters" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(q)}"></div>` +
+      (list.masters.length ? list.masters.map((m) => `<div class="card"><h4>${esc(m.name)}${m.you ? ' <span class="small">(you)</span>' : ''}</h4>
+        ${m.headline ? `<p class="small">${esc(m.headline)}</p>` : ''}<p class="small">${m.followers} follower${m.followers === 1 ? '' : 's'}</p>
+        <div class="row">${m.you ? '' : m.following ? `<button class="btn" data-unfollow="${m.id}">Following &#10003;</button>`
+          : me.follower ? `<button class="btn" data-follow="${m.id}">Follow</button>` : '<button class="btn" data-goto="me">Activate follower role to follow</button>'}</div></div>`).join('')
+        : '<p class="mut">No masters yet. Be the first: activate the master role under Me.</p>');
+    const inp = document.getElementById('cq');
+    inp.onkeydown = (e) => { if (e.key === 'Enter') { q = inp.value; load(); } };
+    inp.onsearch = () => { q = inp.value; load(); };
+    body.querySelectorAll('[data-follow]').forEach((b) => b.onclick = async () => { if (await call('/api/copy/follow', { master: Number(b.dataset.follow) })) load(); });
+    body.querySelectorAll('[data-unfollow]').forEach((b) => b.onclick = () => ask('Unfollow this master?', async () => { if (await call('/api/copy/unfollow', { master: Number(b.dataset.unfollow) })) load(); }));
+    body.querySelectorAll('[data-goto]').forEach((b) => b.onclick = () => { sub = b.dataset.goto; load(); });
+  }
+
+  // ---- Following: copy settings per master
+  function drawFollowing() {
+    const body = document.getElementById('cbody');
+    body.innerHTML = me.following.length ? me.following.map((f) => `<div class="card" data-m="${f.master}"><h4>${esc(f.name)}</h4>
+      <p class="small">${esc(f.headline)}${f.masterActive ? '' : ' (this master is not active right now)'}</p>
+      <p class="small">Copy mode</p><div class="pills"><button data-mode="manual" class="${f.mode === 'manual' ? 'on' : ''}">Manual</button><button data-mode="auto" class="${f.mode === 'auto' ? 'on' : ''}">Automatic</button></div>
+      <p class="small">${f.mode === 'auto' ? 'Their trades are copied to your account by themselves.' : 'You get each trade and choose whether to copy it.'}</p>
+      <p class="small">Account</p><div class="pills"><button data-acct="demo" class="${f.account === 'demo' ? 'on' : ''}">Demo</button><button data-acct="live" class="${f.account === 'live' ? 'on' : ''}">Live</button></div>
+      <p class="small">Stake per trade (USD)</p><div class="row"><input data-stake type="number" inputmode="decimal" min="1" max="1000" step="0.01" value="${f.stake}" style="width:110px"><button class="btn" data-save>Save</button></div>
+      <div class="row"><button class="btn" data-unf>Unfollow</button></div></div>`).join('')
+      : '<p class="mut">You are not following anyone yet. Find masters under Discover.</p>';
+    body.querySelectorAll('.card').forEach((card) => {
+      const m = Number(card.dataset.m), save = async (patch, ok) => { if (await call('/api/copy/settings', { master: m, ...patch })) { if (ok) flash(ok); await load(); } };
+      card.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => b.dataset.mode === 'auto'
+        ? ask('Automatic copying places this master\'s trades on your account without asking. Continue?', () => save({ mode: 'auto' })) : save({ mode: 'manual' }));
+      card.querySelectorAll('[data-acct]').forEach((b) => b.onclick = () => b.dataset.acct === 'live'
+        ? ask('Live uses real money. Switch this follow to your live account?', () => save({ account: 'live' })) : save({ account: 'demo' }));
+      card.querySelector('[data-save]').onclick = () => save({ stake: Number(card.querySelector('[data-stake]').value) }, 'Saved.');
+      card.querySelector('[data-unf]').onclick = () => ask('Unfollow this master?', async () => { if (await call('/api/copy/unfollow', { master: m })) load(); });
+    });
+  }
+
+  // ---- Me: switch the roles on and off
+  function drawMe() {
+    const body = document.getElementById('cbody'), mm = me.master;
+    body.innerHTML = `<div class="card"><h4>Follower</h4>
+        <p class="small">${me.follower ? 'Active. You can follow masters and copy their trades.' : 'Switch this on to follow masters and copy their trades.'}</p>
+        <div class="row"><button class="btn" id="rf">${me.follower ? 'Switch off' : 'Activate follower role'}</button></div></div>
+      <div class="card"><h4>Master</h4>
+        <p class="small">${mm ? `Active. ${mm.followers} follower${mm.followers === 1 ? '' : 's'}. Others can find and follow you.` : 'Switch this on so others can follow you and copy your trades.'}</p>
+        <p class="small">Headline shown to others</p><div class="row"><input id="mh" maxlength="80" placeholder="e.g. V75 multipliers, tight stops" value="${esc(mm ? mm.headline : '')}" style="flex:1;min-width:0"></div>
+        <div class="row"><button class="btn" id="rm">${mm ? 'Save headline' : 'Activate master role'}</button>${mm ? '<button class="btn" id="rmo">Switch off</button>' : ''}</div>
+        ${me.linked ? '' : '<p class="small">To be copied or to copy, link your Deriv account in the Barracks tab.</p>'}</div>`;
+    const role = async (r, active, extra) => { if (await call('/api/copy/role', { role: r, active, ...extra })) load(); };
+    document.getElementById('rf').onclick = () => me.follower ? ask('Switch off the follower role? Your follows are kept but stop working.', () => role('follower', false)) : role('follower', true);
+    document.getElementById('rm').onclick = () => role('master', true, { headline: document.getElementById('mh').value });
+    const off = document.getElementById('rmo');
+    if (off) off.onclick = () => ask('Switch off the master role? Followers stay linked but nothing is copied from you.', () => role('master', false));
+  }
+
+  return { render() { sub = 'discover'; q = ''; msg = ''; view.innerHTML = '<p class="mut">Loading...</p>'; load(); } };
+})();
+function renderCopy() { CopyTab.render(); }

@@ -24,7 +24,7 @@ function setTab(t) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   if (tg) tg.BackButton.hide();
   Radar.unmount();
-  ({ symbols: renderSymbols, alerts: renderAlerts, guide: renderGuide, barracks: renderBarracks, rank: renderRank })[t]();
+  ({ symbols: renderSymbols, alerts: renderAlerts, guide: renderGuide, barracks: renderBarracks, copy: renderCopy, rank: renderRank })[t]();
 }
 
 // ------------------------------------------------------------ symbols
