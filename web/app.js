@@ -514,6 +514,7 @@ async function renderBarracks() {
     ? posts.map(([k, name, tag, text, cta]) => `<button class="bpost" data-url="${esc(links[k])}"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${BARRACKS_ICON[k]}</svg><span><b>${name}</b><small>${tag}</small><span class="small">${text}</span><em>${cta} &rsaquo;</em></span></button>`).join('')
     : '<p class="mut">The barracks are being set up. Check back soon.</p>');
   view.querySelectorAll('.bpost').forEach(b => b.onclick = () => { const u = b.dataset.url; tg && tg.openTelegramLink ? tg.openTelegramLink(u) : window.open(u, '_blank'); });
+  view.insertAdjacentHTML('beforeend', '<div id="dacct"></div>'); DerivAcct.mount(document.getElementById('dacct'));   // Deriv account card (web/derivacct.js); hidden when linking is off
 }
 // ------------------------------------------------------------ study guide
 function renderGuide() {
