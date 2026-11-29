@@ -9,6 +9,7 @@ import { verifyInitData } from './auth.js';
 import { loadConfig } from './config.js';
 import { Deriv } from './deriv.js';
 import { DerivLink } from './derivlink.js';
+import { CopySocial } from './copysocial.js';
 import { Bot } from './telegram.js';
 import { TelegramBackup } from './backup.js';
 import { Service, formatAlert, formatSniperAlert, isSmcAlert } from './service.js';
@@ -26,13 +27,14 @@ const sleep = (ms, signal) => new Promise((r) => { const t = setTimeout(r, ms); 
 
 const HELP = '<b>B-JEFF bot</b>\nOpen the B-Jeff terminal';
 
-export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, log = console, background = true } = {}) {
+export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, social, log = console, background = true } = {}) {
   store ||= new Store(cfg.dbPath);
   svc ||= new Service(store, undefined, log);
   svc.smcAlerts = !!cfg.smcAlerts; svc.smcOnly = !!cfg.smcOnly; svc.smcParams = { swingLen: cfg.smcSwingLen || 3, internalLen: cfg.smcInternalLen || 2, earlySwingLen: cfg.smcEarlySwingLen };
   deriv ||= new Deriv(cfg.derivUrls, cfg.derivAppId, log);
   bot ||= cfg.botToken ? new Bot(cfg.botToken) : null;
   link ||= new DerivLink({ clientId: cfg.derivOauthClientId, redirect: cfg.derivOauthRedirect, key: cfg.derivLinkKey, scope: cfg.derivOauthScope || 'trade' });
+  social ||= new CopySocial();
   if (!link.enabled && cfg.derivOauthClientId) log.warn('Deriv link is off: it needs DERIV_OAUTH_REDIRECT (or a public URL) and a DERIV_LINK_KEY of 32+ characters');
   const abort = new AbortController();
   let tasks = [];
@@ -220,6 +222,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, lo
       const b = await readJson(req);
       return json(res, 200, { ok: store.sniperDelete(user.id, String(b.id || '')) });
     }
+    if (path.startsWith('/api/copy/')) return copyApi(path, req, res, user);
     // ---- Link Deriv (test): start the login, list what Deriv returns, unlink. Balances only, nothing is saved across restarts.
     if (path === '/api/link/start' && req.method === 'GET') {
       if (!link.enabled) return json(res, 503, { error: 'Linking is not set up on this server yet.' });
@@ -234,6 +237,37 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, lo
       store.upsertUser(user.id, user.first_name || '');
       const b = await readJson(req);
       return json(res, 200, { me: store.updateSettings(user.id, { subscribed: b.subscribed, muted: b.muted, concepts: b.concepts }) });
+    }
+    return json(res, 404, { error: 'not found' });
+  }
+
+  // ---- Copy trading, social layer: roles, follow / unfollow, copy settings. Places no trades yet (engine: false tells the app so).
+  async function copyApi(path, req, res, user) {
+    social.touch(user.id, user.first_name);
+    const get = req.method === 'GET', post = req.method === 'POST', linked = () => link.enabled && link.status(user.id).linked;
+    const bad = (reason) => json(res, 400, { error: reason });
+    const id = (v) => { const n = Number(v); return Number.isInteger(n) ? n : null; };
+    if (path === '/api/copy/me' && get) return json(res, 200, { ...social.me(user.id), linked: !!linked(), engine: false });
+    if (path === '/api/copy/masters' && get) {
+      const q = new URL(req.url, 'http://x').searchParams;
+      return json(res, 200, social.masters({ q: q.get('q') || '', offset: q.get('offset') || 0, viewer: user.id }));
+    }
+    if (!post) return json(res, 404, { error: 'not found' });
+    const b = await readJson(req);
+    if (path === '/api/copy/role') {
+      const role = String(b.role || '');
+      const r = b.active === false ? social.deactivate(user.id, role) : social.activate(user.id, role, { headline: b.headline, name: b.name });
+      return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
+    }
+    if (!['/api/copy/follow', '/api/copy/unfollow', '/api/copy/settings'].includes(path)) return json(res, 404, { error: 'not found' });
+    const m = id(b.master);
+    if (m === null) return bad('Pick a master.');
+    if (path === '/api/copy/follow') { const r = social.follow(user.id, m); return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason); }
+    if (path === '/api/copy/unfollow') return json(res, 200, { ok: social.unfollow(user.id, m), ...social.me(user.id) });
+    if (path === '/api/copy/settings') {
+      if (b.mode === 'auto' && !linked()) return bad('Link your Deriv account first (Barracks tab) to use automatic copying.');
+      const r = social.setSettings(user.id, m, { mode: b.mode, stake: b.stake, account: b.account });
+      return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
     }
     return json(res, 404, { error: 'not found' });
   }
@@ -379,10 +413,12 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, lo
     if (!backup) return;
     store.importXp((backup.extra || {}).xp); store.importRanks((backup.extra || {}).ranks); store.importPriceAlerts((backup.extra || {}).pa); store.importSniper((backup.extra || {}).sf);
     log.info(`restored ${link.importLinks((backup.extra || {}).dl)} Deriv links (encrypted) from the Telegram backup`);
+    log.info(`restored ${social.importState((backup.extra || {}).cs)} copy-trading profiles from the Telegram backup`);
     // dl = the linked Deriv logins, ENCRYPTED with DERIV_LINK_KEY. Without that key the file is useless to anyone. With linking off, the saved ones are carried over untouched.
-    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), pa: store.exportPriceAlerts(), sf: store.exportSniper(), dl: link.enabled ? link.exportLinks() : ((backup.extra || {}).dl || {}) });
+    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), pa: store.exportPriceAlerts(), sf: store.exportSniper(), dl: link.enabled ? link.exportLinks() : ((backup.extra || {}).dl || {}), cs: social.exportState() });
     store.onUsersChanged = () => backup.schedule(() => store.exportUsers(), extra);
     link.onChange = () => backup.schedule(() => store.exportUsers(), extra);
+    social.onChange = () => backup.schedule(() => store.exportUsers(), extra);
     backup.schedule(() => store.exportUsers(), extra);       // write once so the backup exists from the start
   }
 
