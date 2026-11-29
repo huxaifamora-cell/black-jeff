@@ -177,3 +177,115 @@ test('server: linking off when not configured', async () => {
     assert.equal((await fetch(`${base}/link/callback?code=x&state=y`)).status, 503);
   } finally { await app.stop(); }
 });
+
+test('payment scope: wallets are read with one GET (with the app id), and no money-moving call is ever made', async () => {
+  const calls = [];
+  const fetchImpl = async (u, o = {}) => {
+    calls.push({ m: o.method || 'GET', u, app: o.headers && o.headers['Deriv-App-ID'] });
+    if (u.endsWith('/oauth2/token')) return { ok: true, status: 200, json: async () => ({ access_token: 'T', expires_in: 3600 }) };
+    if (u.endsWith('/options/accounts')) return { status: 200, text: async () => JSON.stringify([]) };
+    if (u.includes('/wallet/v1/wallets')) return { status: 200, text: async () => JSON.stringify({ data: [{ wallet_type: 'standard', balance: '5.00', currency: 'USD', access_token: 'LEAK' }] }) };
+    throw new Error('unexpected ' + u);
+  };
+  const l = mk({ fetchImpl, scope: 'trade payment' });
+  const { url, state } = l.start(5);
+  assert.equal(new URL(url).searchParams.get('scope'), 'trade payment');
+  await l.finish({ state, code: 'c' });
+  const rep = await l.report(5);
+  assert.deepEqual(rep.wallets.data[0].access_token, '[hidden]');
+  assert.equal(rep.steps.at(-1).ok, true);
+  const api = calls.filter((c) => !c.u.includes('/oauth2/token'));
+  assert.ok(api.every((c) => c.m === 'GET' || /\/otp$/.test(c.u)));                       // only GETs (the one-time connection call is the sole POST)
+  assert.ok(!api.some((c) => /transfers|payment-agents|withdraw/.test(c.u)));
+  assert.ok(api.every((c) => c.app === 'app123'));
+});
+
+test('payment scope: a refused wallet call (403) is reported, not hidden', async () => {
+  const fetchImpl = async (u) => u.endsWith('/oauth2/token') ? { ok: true, status: 200, json: async () => ({ access_token: 'T', expires_in: 3600 }) }
+    : u.endsWith('/options/accounts') ? { status: 200, text: async () => '[]' }
+    : { status: 403, text: async () => JSON.stringify({ errors: [{ status: 403, code: 'Unauthorized', message: 'The payment scope is required' }] }) };
+  const l = mk({ fetchImpl, scope: 'trade payment' });
+  await l.finish({ state: l.start(6).state, code: 'c' });
+  const rep = await l.report(6);
+  assert.equal(rep.wallets, null); assert.equal(rep.steps.at(-1).ok, false); assert.equal(rep.steps.at(-1).status, 403);
+});
+
+const okFetch = (accounts) => async (u) => u.endsWith('/oauth2/token') ? { ok: true, status: 200, json: async () => ({ access_token: 'T', expires_in: 3600 }) }
+  : { status: 200, text: async () => JSON.stringify(accounts) };
+
+test('balances: Live and Demo with the amounts as numbers, cached for 10 seconds', async () => {
+  let n = 0, t = 0;
+  const f = okFetch([{ account_id: 'ROT1', balance: '0.00', currency: 'USD', account_type: 'real' }, { account_id: 'DOT1', balance: '10005.91', currency: 'USD', account_type: 'demo', group: 'row' }]);
+  const l = mk({ now: () => t, fetchImpl: async (u, o) => { if (!u.endsWith('/oauth2/token')) n++; return f(u, o); } });
+  await l.finish({ state: l.start(8).state, code: 'c' });
+  const b = await l.balances(8);
+  assert.deepEqual(b.accounts, [{ id: 'ROT1', type: 'live', currency: 'USD', balance: 0 }, { id: 'DOT1', type: 'demo', currency: 'USD', balance: 10005.91 }]);
+  assert.equal(b.linked, true); assert.ok(b.expiresAt > 0);
+  await l.balances(8); assert.equal(n, 1);
+  t += 11000; await l.balances(8); assert.equal(n, 2);
+});
+
+test('balances: not linked, Deriv error (kept short), 401 drops the link', async () => {
+  const l = mk(); assert.deepEqual(await l.balances(1), { linked: false, expired: false });
+  const bad = mk({ fetchImpl: async (u) => u.endsWith('/oauth2/token') ? { ok: true, status: 200, json: async () => ({ access_token: 'T', expires_in: 3600 }) } : { status: 500, text: async () => 'secret internal detail' } });
+  await bad.finish({ state: bad.start(1).state, code: 'c' });
+  const r = await bad.balances(1); assert.equal(r.linked, true); assert.deepEqual(r.accounts, []); assert.ok(!JSON.stringify(r).includes('secret internal'));
+  const gone = mk({ fetchImpl: async (u) => u.endsWith('/oauth2/token') ? { ok: true, status: 200, json: async () => ({ access_token: 'T', expires_in: 3600 }) } : { status: 401, text: async () => '{}' } });
+  await gone.finish({ state: gone.start(1).state, code: 'c' });
+  assert.deepEqual(await gone.balances(1), { linked: false, expired: true }); assert.equal(gone.status(1).linked, false);
+});
+
+test('saved links: only the encrypted token is exported; import restores them; wrong key, expired and damaged are skipped', async () => {
+  let t = 1_000_000;
+  const a = mk({ now: () => t, fetchImpl: tokenReply(200, { access_token: 'ory_at_PLAIN', expires_in: 3600 }) });
+  let changes = 0; a.onChange = () => changes++;
+  await a.finish({ state: a.start(11).state, code: 'c' }); await a.finish({ state: a.start(12).state, code: 'c' });
+  assert.equal(changes, 2);
+  const saved = a.exportLinks();
+  assert.ok(!JSON.stringify(saved).includes('ory_at_PLAIN'));
+  assert.deepEqual(Object.keys(saved).sort(), ['11', '12']);
+  const json = JSON.parse(JSON.stringify(saved));                                  // as read back from the backup file
+
+  const b = mk({ now: () => t }); assert.equal(b.importLinks(json), 2); assert.equal(b.token(11), 'ory_at_PLAIN');
+  assert.equal(mk({ now: () => t, key: 'q'.repeat(40) }).importLinks(json), 0);    // key changed: nothing usable
+  assert.equal(mk({ now: () => t + 4_000_000 }).importLinks(json), 0);             // expired
+  assert.equal(b.importLinks({ x: json['11'], '5': { enc: 'AAAA', expiresAt: t + 1e6 }, '6': null }), 0);
+  assert.equal(mk({ key: '' }).importLinks(json), 0);                              // linking off
+  b.unlink(11); assert.equal(changes, 2);                                          // a different instance: its own hook
+  a.unlink(11); assert.equal(changes, 3); assert.deepEqual(Object.keys(a.exportLinks()), ['12']);
+  t += 4_000_000; assert.deepEqual(a.exportLinks(), {});
+});
+
+test('saved links: one that cannot be decrypted is dropped and the person is asked to link again', async () => {
+  const l = mk({ fetchImpl: tokenReply(200, { access_token: 'x', expires_in: 3600 }) });
+  await l.finish({ state: l.start(3).state, code: 'c' });
+  l.links.get(3).enc = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  assert.equal(l.token(3), null); assert.equal(l.status(3).linked, false);
+});
+
+test('server: /api/link/balances needs login, and works end to end for a logged in person (dev mode)', async () => {
+  const cfg = { botToken: '', webappUrl: '', port: 0, dbPath: ':memory:', requireAuth: false, pollSeconds: 60, derivUrls: [], derivAppId: '1' };
+  const link = mk({ fetchImpl: okFetch([{ account_id: 'DOT9', balance: '5', currency: 'USD', account_type: 'demo' }]) });
+  const app = createApp({ cfg, store: new Store(':memory:'), deriv: { close() {} }, link, log: quiet, background: false });
+  const port = await app.start(0), base = `http://127.0.0.1:${port}`;
+  try {
+    assert.deepEqual(await (await fetch(`${base}/api/link/balances`)).json(), { linked: false, expired: false });
+    await link.finish({ state: link.start(0).state, code: 'c' });                   // dev mode person has id 0
+    const r = await (await fetch(`${base}/api/link/balances`)).json();
+    assert.equal(r.accounts[0].type, 'demo'); assert.equal(r.accounts[0].balance, 5);
+    assert.equal((await (await fetch(`${base}/api/link/unlink`, { method: 'POST' })).json()).ok, true);
+    assert.equal((await (await fetch(`${base}/api/link/balances`)).json()).linked, false);
+    const js = await fetch(`${base}/static/derivacct.js`); assert.equal(js.status, 200);
+    assert.ok((await (await fetch(`${base}/`)).text()).includes('/static/derivacct.js'));
+  } finally { await app.stop(); }
+});
+
+test('server: balances route is refused without a Telegram login, and says off when not configured', async () => {
+  const cfg = { botToken: '123456:TEST', webappUrl: '', port: 0, dbPath: ':memory:', requireAuth: true, pollSeconds: 60, derivUrls: [], derivAppId: '1' };
+  const app = createApp({ cfg, store: new Store(':memory:'), deriv: { close() {} }, link: mk(), bot: { send() {}, stop() {}, poll() {}, setMenuButton() { return Promise.resolve(); } }, log: quiet, background: false });
+  const port = await app.start(0);
+  try { assert.equal((await fetch(`http://127.0.0.1:${port}/api/link/balances`)).status, 401); } finally { await app.stop(); }
+  const off = createApp({ cfg: { ...cfg, requireAuth: false, botToken: '' }, store: new Store(':memory:'), deriv: { close() {} }, log: quiet, background: false });
+  const p2 = await off.start(0);
+  try { assert.deepEqual(await (await fetch(`http://127.0.0.1:${p2}/api/link/balances`)).json(), { enabled: false }); } finally { await off.stop(); }
+});
