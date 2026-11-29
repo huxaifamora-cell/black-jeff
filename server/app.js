@@ -225,6 +225,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, lo
       if (!link.enabled) return json(res, 503, { error: 'Linking is not set up on this server yet.' });
       return json(res, 200, { url: link.start(user.id).url });
     }
+    if (path === '/api/link/balances' && req.method === 'GET') return json(res, 200, link.enabled ? await link.balances(user.id) : { enabled: false });   // the Barracks card
     if (path === '/api/link/accounts' && req.method === 'GET') return json(res, 200, link.enabled ? await link.report(user.id) : { enabled: false });
     if (path === '/api/link/unlink' && req.method === 'POST') return json(res, 200, { ok: link.unlink(user.id), note: 'Also revoke the app in your Deriv account settings.' });
     if (path === '/api/me' && req.method === 'GET') return json(res, 200, { me: store.upsertUser(user.id, user.first_name || ''), concepts: ALL_CONCEPTS,
@@ -377,8 +378,11 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, lo
     for (const id of cfg.alertChatIds || []) store.upsertUser(id, '');
     if (!backup) return;
     store.importXp((backup.extra || {}).xp); store.importRanks((backup.extra || {}).ranks); store.importPriceAlerts((backup.extra || {}).pa); store.importSniper((backup.extra || {}).sf);
-    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), pa: store.exportPriceAlerts(), sf: store.exportSniper() });
+    log.info(`restored ${link.importLinks((backup.extra || {}).dl)} Deriv links (encrypted) from the Telegram backup`);
+    // dl = the linked Deriv logins, ENCRYPTED with DERIV_LINK_KEY. Without that key the file is useless to anyone. With linking off, the saved ones are carried over untouched.
+    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), pa: store.exportPriceAlerts(), sf: store.exportSniper(), dl: link.enabled ? link.exportLinks() : ((backup.extra || {}).dl || {}) });
     store.onUsersChanged = () => backup.schedule(() => store.exportUsers(), extra);
+    link.onChange = () => backup.schedule(() => store.exportUsers(), extra);
     backup.schedule(() => store.exportUsers(), extra);       // write once so the backup exists from the start
   }
 

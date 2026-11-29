@@ -62,7 +62,9 @@ export class DerivLink {
     Object.assign(this, { clientId, redirect, key, scope, now, fetchImpl, wsImpl, stateTtlMs });
     this.pending = new Map();      // state -> { tgId, verifier, exp }   one-time, 10 minutes
     this.links = new Map();        // Telegram id -> { enc, expiresAt, linkedAt }   token encrypted, memory only
-    this.cache = new Map();        // Telegram id -> { at, report }
+    this.cache = new Map();        // Telegram id -> { at, report }   (the test page)
+    this.bcache = new Map();       // Telegram id -> { at, out }      (balances shown in the app)
+    this.onChange = null;          // called whenever the set of links changes (used to save them in the Telegram backup)
   }
 
   get enabled() { return !!(this.clientId && this.redirect && String(this.key).length >= 32); }
@@ -105,17 +107,67 @@ export class DerivLink {
     }
     const secs = Number(data.expires_in) > 0 ? Number(data.expires_in) : 3600;
     this.links.set(p.tgId, { enc: encryptToken(data.access_token, this.key), expiresAt: this.now() + secs * 1000, linkedAt: this.now() });
-    this.cache.delete(p.tgId);
+    this.cache.delete(p.tgId); this.bcache.delete(p.tgId);
+    this.#changed();
     return { ok: true, tgId: p.tgId };
   }
 
   status(tgId) {
     const l = this.links.get(tgId);
-    if (l && l.expiresAt <= this.now()) { this.links.delete(tgId); return { linked: false, expired: true }; }
+    if (l && l.expiresAt <= this.now()) { this.links.delete(tgId); this.#changed(); return { linked: false, expired: true }; }
     return l ? { linked: true, linkedAt: l.linkedAt, expiresAt: l.expiresAt } : { linked: false };
   }
-  token(tgId) { return this.status(tgId).linked ? decryptToken(this.links.get(tgId).enc, this.key) : null; }
-  unlink(tgId) { this.cache.delete(tgId); return this.links.delete(tgId); }
+  // A link that cannot be decrypted (the key was changed) is dropped: the person simply links again.
+  token(tgId) {
+    if (!this.status(tgId).linked) return null;
+    try { return decryptToken(this.links.get(tgId).enc, this.key); }
+    catch { this.links.delete(tgId); this.cache.delete(tgId); this.bcache.delete(tgId); this.#changed(); return null; }
+  }
+  unlink(tgId) { this.cache.delete(tgId); this.bcache.delete(tgId); const had = this.links.delete(tgId); if (had) this.#changed(); return had; }
+  #changed() { try { this.onChange && this.onChange(); } catch { /* saving must never break a login */ } }
+
+  // Saved links (for the Telegram backup file): only the ENCRYPTED token is written, never the plain one. The key stays in the server settings.
+  exportLinks() {
+    const t = this.now();
+    return Object.fromEntries([...this.links].filter(([, v]) => v.expiresAt > t).map(([id, v]) => [String(id), { enc: v.enc, expiresAt: v.expiresAt, linkedAt: v.linkedAt }]));
+  }
+  importLinks(obj) {
+    if (!this.enabled || !obj || typeof obj !== 'object') return 0;
+    const t = this.now(); let n = 0;
+    for (const [k, v] of Object.entries(obj)) {
+      const id = Number(k);
+      if (!Number.isInteger(id) || !v || typeof v.enc !== 'string' || !(Number(v.expiresAt) > t)) continue;
+      try { decryptToken(v.enc, this.key); } catch { continue; }                 // wrong key or damaged: skipped
+      this.links.set(id, { enc: v.enc, expiresAt: Number(v.expiresAt), linkedAt: Number(v.linkedAt) || t }); n++;
+    }
+    return n;
+  }
+
+  // What the app shows: the person's Live and Demo balances. One REST call, cached for 10 seconds. Errors are kept short and never carry Deriv's text.
+  async balances(tgId) {
+    const st = this.status(tgId);
+    if (!st.linked) return { linked: false, expired: !!st.expired };
+    const hit = this.bcache.get(tgId);
+    if (hit && this.now() - hit.at < 10000) return hit.out;
+    const tok = this.token(tgId);
+    if (!tok) return { linked: false };
+    let out;
+    try {
+      const r = await this.#call('/trading/v1/options/accounts', tok);
+      if (r.status === 401) { this.unlink(tgId); return { linked: false, expired: true }; }
+      if (r.status !== 200) throw new Error(`status ${r.status}`);
+      const arr = Array.isArray(r.body) ? r.body : (r.body && (r.body.data || r.body.accounts)) || [];
+      const accounts = (Array.isArray(arr) ? arr : []).map((a) => ({
+        id: String((a && (a.account_id || a.accountId || a.id || a.loginid)) || '').slice(0, 30),
+        type: a && a.account_type === 'real' ? 'live' : a && a.account_type === 'demo' ? 'demo' : String((a && a.account_type) || '').toLowerCase().slice(0, 20),
+        currency: String((a && a.currency) || '').slice(0, 10),
+        balance: a && a.balance !== '' && a.balance != null && Number.isFinite(Number(a.balance)) ? Number(a.balance) : null,
+      })).filter((a) => a.id);
+      out = { linked: true, expiresAt: st.expiresAt, accounts };
+    } catch { return { linked: true, expiresAt: st.expiresAt, accounts: [], error: 'Could not read your balances right now. Tap Refresh in a moment.' }; }
+    this.bcache.set(tgId, { at: this.now(), out });
+    return out;
+  }
 
   async #call(path, tok, method = 'GET') {
     const r = await this.fetchImpl(API_BASE + path, { method, headers: { Authorization: `Bearer ${tok}`, 'Deriv-App-ID': this.clientId, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000) });
@@ -131,6 +183,7 @@ export class DerivLink {
     if (hit && this.now() - hit.at < 10000) return hit.report;
     const report = { ...st, scope: this.scope, steps: [], accounts: [], balances: [], mt5: [], wallets: null };
     const tok = this.token(tgId), step = (name, ok, extra = {}) => report.steps.push({ name, ok, ...extra });
+    if (!tok) return { linked: false };
     let list;
     try {
       const r = await this.#call('/trading/v1/options/accounts', tok);
