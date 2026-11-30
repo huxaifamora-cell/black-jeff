@@ -522,7 +522,6 @@ async function renderBarracks() {
     : '<p class="mut">The barracks are being set up. Check back soon.</p>');
   tabs();
   view.querySelectorAll('.bpost').forEach(b => b.onclick = () => { const u = b.dataset.url; tg && tg.openTelegramLink ? tg.openTelegramLink(u) : window.open(u, '_blank'); });
-  view.insertAdjacentHTML('beforeend', '<div id="dacct"></div>'); DerivAcct.mount(document.getElementById('dacct'));   // Deriv account card (web/derivacct.js); hidden when linking is off
 }
 // ------------------------------------------------------------ study guide
 function renderGuide() {

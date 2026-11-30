@@ -46,7 +46,7 @@ const CopyTab = (() => {
     body.innerHTML = me.following.length ? me.following.map((f) => `<div class="card" data-m="${f.master}"><h4>${esc(f.name)}</h4>
       <p class="small">${esc(f.headline)}${f.masterActive ? '' : ' (this master is not active right now)'}</p>
       <p class="small">Copy mode</p><div class="pills"><button data-mode="manual" class="${f.mode === 'manual' ? 'on' : ''}">Manual</button><button data-mode="auto" class="${f.mode === 'auto' ? 'on' : ''}">Automatic</button></div>
-      <p class="small">${f.mode === 'auto' ? 'Their trades are copied to your account by themselves.' : 'You get each trade and choose whether to copy it.'}</p>
+      <p class="small">${f.mode === 'auto' ? 'Their trades are copied to your account by themselves. Needs your Deriv account linked (Me).' : 'You get each trade and choose whether to copy it.'}</p>
       <p class="small">Account</p><div class="pills"><button data-acct="demo" class="${f.account === 'demo' ? 'on' : ''}">Demo</button><button data-acct="live" class="${f.account === 'live' ? 'on' : ''}">Live</button></div>
       <p class="small">Stake per trade (USD)</p><div class="row"><input data-stake type="number" inputmode="decimal" min="1" max="1000" step="0.01" value="${f.stake}" style="width:110px"><button class="btn" data-save>Save</button></div>
       <div class="row"><button class="btn" data-unf>Unfollow</button></div></div>`).join('')
@@ -62,17 +62,18 @@ const CopyTab = (() => {
     });
   }
 
-  // ---- Me: switch the roles on and off
+  // ---- Me: the Deriv account link first (copying needs it), then the roles
   function drawMe() {
     const body = document.getElementById('cbody'), mm = me.master;
-    body.innerHTML = `<div class="card"><h4>Follower</h4>
+    body.innerHTML = `<div id="dacct"></div>
+      <div class="card"><h4>Follower</h4>
         <p class="small">${me.follower ? 'Active. You can follow masters and copy their trades.' : 'Switch this on to follow masters and copy their trades.'}</p>
         <div class="row"><button class="btn" id="rf">${me.follower ? 'Switch off' : 'Activate follower role'}</button></div></div>
       <div class="card"><h4>Master</h4>
         <p class="small">${mm ? `Active. ${mm.followers} follower${mm.followers === 1 ? '' : 's'}. Others can find and follow you.` : 'Switch this on so others can follow you and copy your trades.'}</p>
         <p class="small">Headline shown to others</p><div class="row"><input id="mh" maxlength="80" placeholder="e.g. V75 multipliers, tight stops" value="${esc(mm ? mm.headline : '')}" style="flex:1;min-width:0"></div>
-        <div class="row"><button class="btn" id="rm">${mm ? 'Save headline' : 'Activate master role'}</button>${mm ? '<button class="btn" id="rmo">Switch off</button>' : ''}</div>
-        ${me.linked ? '' : '<p class="small">To copy or be copied, link your Deriv account on the Posts page of Barracks.</p>'}</div>`;
+        <div class="row"><button class="btn" id="rm">${mm ? 'Save headline' : 'Activate master role'}</button>${mm ? '<button class="btn" id="rmo">Switch off</button>' : ''}</div></div>`;
+    DerivAcct.mount(document.getElementById('dacct'));            // Deriv account card (web/derivacct.js); hidden when linking is off
     const role = async (r, active, extra) => { if (await call('/api/copy/role', { role: r, active, ...extra })) load(); };
     document.getElementById('rf').onclick = () => me.follower ? ask('Switch off the follower role? Your follows are kept but stop working.', () => role('follower', false)) : role('follower', true);
     document.getElementById('rm').onclick = () => role('master', true, { headline: document.getElementById('mh').value });
