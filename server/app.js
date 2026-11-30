@@ -282,7 +282,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
     if (path === '/api/copy/follow') { const r = social.follow(user.id, m); return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason); }
     if (path === '/api/copy/unfollow') return json(res, 200, { ok: social.unfollow(user.id, m), ...social.me(user.id) });
     if (path === '/api/copy/settings') {
-      if (b.mode === 'auto' && !linked()) return bad('Link your Deriv account first (Barracks, Posts page) to use automatic copying.');
+      if (b.mode === 'auto' && !linked()) return bad('Link your Deriv account first (Barracks, Copy, Me) to use automatic copying.');
       const r = social.setSettings(user.id, m, { mode: b.mode, stake: b.stake, account: b.account });
       return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
     }
