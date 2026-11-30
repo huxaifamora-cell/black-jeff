@@ -1,25 +1,25 @@
 // Copy tab: follow masters like a social network, choose manual or automatic copying for each, and switch the follower / master roles on or off.
 // Uses api(), esc() and tg from app.js (called later, so load order does not matter). Everything user-written goes through esc().
 const CopyTab = (() => {
-  let sub = 'discover', me = null, q = '', list = null, msg = '';
+  let host = null, sub = 'discover', me = null, q = '', list = null, msg = '';
 
   const flash = (m) => { msg = m || ''; const el = document.getElementById('cmsg'); if (el) el.textContent = msg; };
   const ask = (text, yes) => tg && tg.showConfirm ? tg.showConfirm(text, (ok) => ok && yes()) : (confirm(text) && yes());
   const call = async (path, body) => { try { const r = await api(path, { method: 'POST', body: JSON.stringify(body || {}) }); flash(''); return r; } catch (e) { flash(e.message); return null; } };
 
   async function load() {
-    try { me = await api('/api/copy/me'); } catch (e) { view.innerHTML = `<p class="down">${esc(e.message)}</p>`; return; }
+    if (!host || !host.isConnected) return;
+    try { me = await api('/api/copy/me'); } catch (e) { host.innerHTML = `<p class="down">${esc(e.message)}</p>`; return; }
     if (sub === 'discover') { try { list = await api('/api/copy/masters?q=' + encodeURIComponent(q)); } catch { list = { masters: [], total: 0 }; } }
     draw();
   }
 
   function draw() {
     const tabs = [['discover', 'Discover'], ['following', `Following${me.followingCount ? ' ' + me.followingCount : ''}`], ['me', 'Me']];
-    view.innerHTML = `<h3 class="ctr" style="margin-top:0">Copy</h3>
-      <div class="rtabs">${tabs.map(([k, n]) => `<button data-s="${k}" class="${sub === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+    host.innerHTML = `<div class="pills">${tabs.map(([k, n]) => `<button data-s="${k}" class="${sub === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       ${me.engine ? '' : '<p class="small">Trade copying is not switched on yet. You can follow masters and choose your copy settings now, and nothing is traded for you.</p>'}
       <p class="down small" id="cmsg">${esc(msg)}</p><div id="cbody"></div>`;
-    view.querySelectorAll('.rtabs button').forEach((b) => b.onclick = () => { sub = b.dataset.s; flash(''); load(); });
+    host.querySelectorAll('.pills [data-s]').forEach((b) => b.onclick = () => { sub = b.dataset.s; flash(''); load(); });
     ({ discover: drawDiscover, following: drawFollowing, me: drawMe })[sub]();
   }
 
@@ -72,7 +72,7 @@ const CopyTab = (() => {
         <p class="small">${mm ? `Active. ${mm.followers} follower${mm.followers === 1 ? '' : 's'}. Others can find and follow you.` : 'Switch this on so others can follow you and copy your trades.'}</p>
         <p class="small">Headline shown to others</p><div class="row"><input id="mh" maxlength="80" placeholder="e.g. V75 multipliers, tight stops" value="${esc(mm ? mm.headline : '')}" style="flex:1;min-width:0"></div>
         <div class="row"><button class="btn" id="rm">${mm ? 'Save headline' : 'Activate master role'}</button>${mm ? '<button class="btn" id="rmo">Switch off</button>' : ''}</div>
-        ${me.linked ? '' : '<p class="small">To be copied or to copy, link your Deriv account in the Barracks tab.</p>'}</div>`;
+        ${me.linked ? '' : '<p class="small">To copy or be copied, link your Deriv account on the Posts page of Barracks.</p>'}</div>`;
     const role = async (r, active, extra) => { if (await call('/api/copy/role', { role: r, active, ...extra })) load(); };
     document.getElementById('rf').onclick = () => me.follower ? ask('Switch off the follower role? Your follows are kept but stop working.', () => role('follower', false)) : role('follower', true);
     document.getElementById('rm').onclick = () => role('master', true, { headline: document.getElementById('mh').value });
@@ -80,6 +80,5 @@ const CopyTab = (() => {
     if (off) off.onclick = () => ask('Switch off the master role? Followers stay linked but nothing is copied from you.', () => role('master', false));
   }
 
-  return { render() { sub = 'discover'; q = ''; msg = ''; view.innerHTML = '<p class="mut">Loading...</p>'; load(); } };
+  return { mount(h) { host = h; sub = 'discover'; q = ''; msg = ''; host.innerHTML = '<p class="mut">Loading...</p>'; load(); } };
 })();
-function renderCopy() { CopyTab.render(); }
