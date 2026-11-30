@@ -27,13 +27,20 @@
   <button id="unlink" class="g">Unlink</button>
 </div>
 <div id="out"><div class="card">Loading…</div></div>
+<h2>Engine test (demo account only)</h2>
+<p class="s">Needs a linked Deriv account. Uses your DEMO account only. The server refuses to run if the connection is not Deriv's demo endpoint.</p>
+<div>
+  <button id="etest">Run demo trade test</button>
+  <button id="ewatch" class="g">Watch demo account (60s)</button>
+</div>
+<div id="eng"></div>
 <script>
   const tg = window.Telegram && Telegram.WebApp;
   if (tg) { tg.ready(); tg.expand(); }
   const out = document.getElementById('out');
 
-  async function api(path, method) {
-    const r = await fetch(path, { method: method || 'GET', headers: { 'x-telegram-init-data': (tg && tg.initData) || '' } });
+  async function api(path, method, body) {
+    const r = await fetch(path, { method: method || 'GET', headers: { 'x-telegram-init-data': (tg && tg.initData) || '', 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || ('error ' + r.status));
     return data;
@@ -77,6 +84,26 @@
     catch (e) { out.replaceChildren(card(e.message, 'bad')); }
   };
   document.getElementById('unlink').onclick = async () => { try { await api('/api/link/unlink', 'POST'); } catch (e) { /* shown by load */ } load(); };
+  const eng = document.getElementById('eng');
+  function renderEng(r) {
+    eng.replaceChildren();
+    for (const s of r.steps || []) eng.append(card((s.ok ? 'OK  ' : 'FAILED  ') + s.name + (s.detail ? ': ' + s.detail : ''), s.ok ? 'ok' : 'bad'));
+    if (r.tried && r.tried.length) { eng.append(head('Multipliers tried')); for (const t of r.tried) eng.append(card('x' + t.multiplier + (t.takeProfitAndStopLoss ? ' with take profit and stop loss' : ' without limits') + ': ' + (t.ok ? 'accepted' : t.error), t.ok ? 'ok' : 'bad')); }
+    if (r.balance && r.balance.before != null) eng.append(card('Demo balance: ' + r.balance.before + ' before, ' + (r.balance.after != null ? r.balance.after + ' after (change ' + r.balance.change + ')' : 'after: unknown')));
+    if (r.timeline) { eng.append(head('Seen while watching')); eng.append(card(r.timeline.length ? r.timeline.map((t) => t.atSecond + 's ' + t.type).join('   ') : 'Nothing arrived. Open a demo trade in the Deriv app during the watch.', r.timeline.length ? 'ok' : 'bad')); }
+    const types = Object.keys(r.events || {});
+    if (types.length) { eng.append(head('Messages received')); for (const t of types) eng.append(card(t + ' x' + r.events[t].count + '   fields: ' + (r.events[t].samples[0] ? r.events[t].samples[0].fields.join(', ') : ''))); }
+    eng.append(head('Raw answer (secrets hidden)')); eng.append(raw(r));
+  }
+  async function runEng(path, body, text) {
+    eng.replaceChildren(card('Running: ' + text));
+    try { renderEng(await api(path, 'POST', body)); } catch (e) { eng.replaceChildren(card(e.message, 'bad')); }
+  }
+  document.getElementById('etest').onclick = () => {
+    const go = () => runEng('/api/link/engine-test', {}, 'one 1 USD multiplier trade on your DEMO account, opened and closed (about 15 seconds)…');
+    tg && tg.showConfirm ? tg.showConfirm('Open and close one 1 USD multiplier trade on your DEMO account?', (ok) => ok && go()) : go();
+  };
+  document.getElementById('ewatch').onclick = () => runEng('/api/link/engine-watch', { seconds: 60 }, 'watching your demo account for 60 seconds. Now open a demo multiplier trade in the Deriv app…');
   load();
 </script>
 </body>
