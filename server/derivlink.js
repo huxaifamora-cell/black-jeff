@@ -175,6 +175,27 @@ export class DerivLink {
     return { status: r.status, body };
   }
 
+  // A one-time connection address for one of the person's accounts. For kind "demo" it takes the demo account only and REFUSES any address that is not
+  // Deriv's demo endpoint, so a bug can never send a test trade to a live account. The address is a secret: it is never returned to the browser.
+  async otpUrl(tgId, kind = 'demo') {
+    const tok = this.token(tgId);
+    if (!tok) return { ok: false, error: 'Not linked.' };
+    try {
+      const r = await this.#call('/trading/v1/options/accounts', tok);
+      if (r.status !== 200) return { ok: false, error: `Deriv did not list your accounts (${r.status}).` };
+      const arr = Array.isArray(r.body) ? r.body : (r.body && (r.body.data || r.body.accounts)) || [];
+      const want = kind === 'demo' ? 'demo' : 'real';
+      const a = (Array.isArray(arr) ? arr : []).find((x) => x && x.account_type === want);
+      const id = a && (a.account_id || a.accountId || a.id || a.loginid);
+      if (!id) return { ok: false, error: `No ${kind} account on this login.` };
+      const o = await this.#call(`/trading/v1/options/accounts/${encodeURIComponent(String(id))}/otp`, tok, 'POST');
+      const url = findWss(o.body);
+      if (!url) return { ok: false, error: `Deriv gave no connection (${o.status}).` };
+      if (kind === 'demo' && !/\/ws\/demo(\?|$)/.test(url)) return { ok: false, error: 'Refused: that is not a demo connection.' };
+      return { ok: true, url, account: String(id) };
+    } catch { return { ok: false, error: 'Could not reach Deriv.' }; }
+  }
+
   // The test: what does Deriv return? Cached for 10 seconds so a page refresh does not hammer Deriv.
   async report(tgId) {
     const st = this.status(tgId);

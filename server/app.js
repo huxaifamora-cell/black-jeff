@@ -10,6 +10,7 @@ import { loadConfig } from './config.js';
 import { Deriv } from './deriv.js';
 import { DerivLink } from './derivlink.js';
 import { CopySocial } from './copysocial.js';
+import { demoTradeTest, demoWatch } from './derivprobe.js';
 import { Bot } from './telegram.js';
 import { TelegramBackup } from './backup.js';
 import { Service, formatAlert, formatSniperAlert, isSmcAlert } from './service.js';
@@ -229,6 +230,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
       return json(res, 200, { url: link.start(user.id).url });
     }
     if (path === '/api/link/balances' && req.method === 'GET') return json(res, 200, link.enabled ? await link.balances(user.id) : { enabled: false });   // the Barracks card
+    if ((path === '/api/link/engine-test' || path === '/api/link/engine-watch') && req.method === 'POST') return engineRun(res, user, path.endsWith('test') ? 'test' : 'watch', await readJson(req));
     if (path === '/api/link/accounts' && req.method === 'GET') return json(res, 200, link.enabled ? await link.report(user.id) : { enabled: false });
     if (path === '/api/link/unlink' && req.method === 'POST') return json(res, 200, { ok: link.unlink(user.id), note: 'Also revoke the app in your Deriv account settings.' });
     if (path === '/api/me' && req.method === 'GET') return json(res, 200, { me: store.upsertUser(user.id, user.first_name || ''), concepts: ALL_CONCEPTS,
@@ -239,6 +241,21 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
       return json(res, 200, { me: store.updateSettings(user.id, { subscribed: b.subscribed, muted: b.muted, concepts: b.concepts }) });
     }
     return json(res, 404, { error: 'not found' });
+  }
+
+  // ---- Engine tests (demo account only, see derivprobe.js). One at a time per person and at most one every 30 seconds.
+  const probing = new Set(), lastProbe = new Map();
+  async function engineRun(res, user, kind, b) {
+    if (!link.enabled) return json(res, 503, { error: 'Linking is not set up on this server yet.' });
+    if (!link.status(user.id).linked) return json(res, 400, { error: 'Link your Deriv account first.' });
+    if (probing.has(user.id)) return json(res, 429, { error: 'A test is already running. Wait for it to finish.' });
+    const wait = 30000 - (Date.now() - (lastProbe.get(user.id) || 0));
+    if (wait > 0) return json(res, 429, { error: `Wait ${Math.ceil(wait / 1000)} seconds before another test.` });
+    probing.add(user.id);
+    try {
+      const rep = kind === 'test' ? await demoTradeTest(link, user.id, { settleMs: Number(cfg.probeSettleMs) || 2500 }) : await demoWatch(link, user.id, { ms: Math.min(90, Math.max(1, Number(b && b.seconds) || 60)) * 1000 });
+      return json(res, 200, rep);
+    } finally { probing.delete(user.id); lastProbe.set(user.id, Date.now()); }
   }
 
   // ---- Copy trading, social layer: roles, follow / unfollow, copy settings. Places no trades yet (engine: false tells the app so).
