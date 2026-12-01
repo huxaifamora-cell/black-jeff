@@ -439,7 +439,12 @@ canvas{touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .cqc{display:block;width:100%;height:clamp(420px,66vh,640px);cursor:grab;touch-action:none;outline:none;border:0;background:#28351f}
 .cqc:active{cursor:grabbing}.cqc:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 .cqbar{display:flex;gap:8px;margin:0 0 8px}.cqbar .cqb{flex:1;padding:9px 6px;font-size:13px;letter-spacing:1px}.cqbar .alt{background:var(--card);border:1px solid var(--edge);color:var(--hint)}
-.cqchips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.cqchips{display:flex;flex-wrap:wrap;gap:6px}
+.cqgroups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin:0 0 12px}
+.cqsess{border-top:2px solid var(--edge);padding-top:6px}.cqsess.done{border-top-color:#8FD14F}
+.cqsn{display:block;margin:0 0 6px;font:700 12px var(--head);letter-spacing:2px;color:var(--tan)}.cqsn small{font:500 10px var(--mono);letter-spacing:0;color:var(--hint);margin-left:4px}
+.cqsess.done .cqsn{color:#8FD14F}
+@media (min-width:640px){.cqgroups{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .cqchip{min-width:36px;height:34px;padding:0 6px;background:var(--inner);border:2px solid #5d6a4c;color:#8a947a;font:700 12px var(--mono);border-radius:2px}
 .cqchip.done{border-color:#8FD14F;color:#8FD14F}.cqchip.open{border-color:#E3C16A;color:#E3C16A}.cqchip.sel{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px #F4F2E2}
 .cqchip:focus-visible{outline:2px solid var(--gold);outline-offset:2px}

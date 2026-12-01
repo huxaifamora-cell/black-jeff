@@ -144,8 +144,8 @@ const balDone = (s, st) => (s.bal || 0) >= st.xp;
 const balNext = s => BAL_STEPS.findIndex(st => !balDone(s, st));   // index of the mission to do now; -1 when all are cleared
 const TERRITORY = ['Beachhead', 'Outpost', 'Ridgeline', 'Crossroads', 'River Crossing', 'Forward Base', 'Fortress', 'Harbor', 'Airfield', 'Stronghold', 'Highlands', 'Citadel', 'Iron Gate', 'Command Bunker', 'Supreme HQ'];   // one per BAL_STEPS entry, lowest first
 const usdFull = n => '$' + n.toLocaleString('en-US');
-// ---- CONQUEST map: an endless, randomly generated aerial view you can drag in every direction (the engine is web/conquest.js, global CQ).
-// One territory per live balance target, placed at random in that world, taken strictly in order; fog covers the ones still held by the enemy.
+// ---- CONQUEST map: an endless, randomly generated topographic map you can drag in every direction (the engine is web/conquest.js, global CQ). At most 4 territories show at a time.
+// One territory per live balance target, placed at random on the sheet, taken strictly in order and split into the Sydney, Tokyo, London and New York sessions; fog covers the ones still held by the enemy.
 const withXp = names => names.map((n, k) => [n, RANK_XP[k]]);
 const BRANCHES = {
   army: { name: 'Army', ico: 'army', blurb: 'Land forces', ranks: withXp(['Private', 'Lance Corporal', 'Corporal', 'Sergeant', 'Staff Sergeant', 'Warrant Officer', 'Master Warrant Officer', 'Army Warrant Officer', 'Second Lieutenant', 'Lieutenant', 'Captain', 'Major', 'Lieutenant Colonel', 'Colonel', 'Brigadier General', 'Major General', 'Lieutenant General', 'General', 'Field Marshal']) },
@@ -683,9 +683,15 @@ async function renderRank() {
   const balPageHtml = () => {
     const nx = balNext(s), cleared = nx < 0 ? BAL_STEPS.length : nx;
     if (balSel == null || balSel > Math.min(cleared, BAL_STEPS.length - 1)) balSel = Math.min(cleared, BAL_STEPS.length - 1);
-    const map = `<div class="cqwrap"><canvas id="cqc" class="cqc" tabindex="0" role="application" aria-label="CONQUEST map: ${cleared} of ${BAL_STEPS.length} territories conquered. Drag to scout, pinch or scroll to zoom, arrow keys to pan. The territory buttons below jump to each one."></canvas></div>
+    const sessOf = k => CQ.sessionOf(k, BAL_STEPS.length), SESS = CQ.SESSIONS;
+    const chip = (q, i) => `<button type="button" class="cqchip ${i < cleared ? 'done' : i === nx ? 'open' : 'lock'}${i === balSel ? ' sel' : ''}" data-cq="${i}" aria-label="Mission ${i + 1}, ${esc(TERRITORY[i])}, ${usdFull(q.usd)}: ${i < cleared ? 'conquered' : i === nx ? 'contested' : 'fogged'}">${i + 1}</button>`;
+    const sessions = SESS.map((ss, si) => {
+      const ids = BAL_STEPS.map((q, i) => i).filter(i => sessOf(i) === si), got = ids.filter(i => i < cleared).length;
+      return `<div class="cqsess ${got === ids.length ? 'done' : ''}"><span class="cqsn">${ss.name.toUpperCase()} <small>${got}/${ids.length}</small></span><div class="cqchips">${ids.map(i => chip(BAL_STEPS[i], i)).join('')}</div></div>`;
+    }).join('');
+    const map = `<div class="cqwrap"><canvas id="cqc" class="cqc" tabindex="0" role="application" aria-label="CONQUEST map: ${cleared} of ${BAL_STEPS.length} territories conquered, in four sessions: Sydney, Tokyo, London and New York. Drag in any direction to scout; at most four territories show at a time. Arrow keys pan. The territory buttons below jump to each one."></canvas></div>
       <div class="cqbar"><button class="btn cqb" id="cqobj" type="button">&#9678; OBJECTIVE</button><button class="btn cqb alt" id="cqnew" type="button">&#8635; NEW WORLD</button></div>
-      <div class="cqchips" role="group" aria-label="Jump to a territory">${BAL_STEPS.map((q, i) => `<button type="button" class="cqchip ${i < cleared ? 'done' : i === nx ? 'open' : 'lock'}${i === balSel ? ' sel' : ''}" data-cq="${i}" aria-label="Mission ${i + 1}, ${esc(TERRITORY[i])}, ${usdFull(q.usd)}: ${i < cleared ? 'conquered' : i === nx ? 'contested' : 'fogged'}">${i + 1}</button>`).join('')}</div>`;
+      <div class="cqgroups" role="group" aria-label="Jump to a territory, by session">${sessions}</div>`;
     const st = BAL_STEPS[balSel], k = balSel, rp = RANK_XP.indexOf(st.xp) + 1, rn = s.branch ? rankName(rp, s) : `Rank ${rp + 1}`;
     const state = k < cleared ? 'done' : 'open', xpTxt = st.xp.toLocaleString('en-US');
     const detail = state === 'done'
@@ -693,7 +699,7 @@ async function renderRank() {
       : `<p class="small"><b>Objective:</b> bring your live USD balance to ${usdFull(st.usd)}. Taking this territory promotes you to <b>${esc(rn)}</b> (${xpTxt} XP) and waives the missions below that rank.</p><div id="mdacct"></div><div class="row"><button class="btn" id="bchk">Check my balance</button></div>`;
     return `<div class="row"><button class="back" id="bback">&#8249; Missions</button><span class="px">${cleared}/${BAL_STEPS.length} conquered</span></div>
       <h3 class="ctr">${ico('balance')}CONQUEST</h3>
-      <p class="small">Take the territories in order, from the beachhead up to Supreme Headquarters. A territory stays fogged until every one below it is conquered, so you cannot skip ahead. Tap a territory to read its orders.</p>
+      <p class="small">Take the territories in order, from the beachhead up to Supreme Headquarters, across the four forex sessions: Sydney, Tokyo, London and New York. Drag the map in any direction to scout: only four territories show at a time, so slide left, right, up or down to find the rest. A conquered territory flies a waving flag. A territory stays fogged until every one below it is conquered, so you cannot skip ahead. Tap a territory to read its orders.</p>
       ${map}
       <div class="card tdet ${state}"><h4>Mission ${k + 1} &middot; ${esc(TERRITORY[k])} <span class="px">${usdFull(st.usd)}</span></h4>${detail}</div>`;
   };
