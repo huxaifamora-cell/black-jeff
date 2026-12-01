@@ -460,6 +460,7 @@ const alertHtml = (a, withOpen, xpb = {}) => `<details class="arow"><summary><sp
 let alTab = 'general';
 const alTabs = () => `<div class="pills" id="alTabs"><button data-at="general" class="${alTab === 'general' ? 'on' : ''}">General</button><button data-at="private" class="${alTab === 'private' ? 'on' : ''}">Private</button></div>`;
 const bindAlTabs = () => view.querySelectorAll('#alTabs button').forEach(b => b.onclick = () => { alTab = b.dataset.at; renderAlerts(); });
+const PA_NAME = { S: 'Structure', O: 'Order flow', R: 'Reclamation', K: 'Key level and QML' };   // the submenu buttons are one letter; the card below spells it out
 let paGroup = '';   // the open submenu under Alerts > Private
 function renderPrivateAlerts(me, types) {
   const on = new Set(me.private_alerts || []), groups = [...new Set(types.map(t => t.group))];
@@ -470,7 +471,7 @@ function renderPrivateAlerts(me, types) {
     const n = document.getElementById('paN'); if (n) n.textContent = on.size ? ` \u00B7 ${on.size} on` : ' \u00B7 all off';
     view.querySelectorAll('.psub button').forEach(b => { const c = nOn(b.dataset.pg); b.querySelector('em').textContent = c; b.classList.toggle('has', c > 0); });
   };
-  const body = () => `<div class="card"><h4>${esc(paGroup)}</h4><div class="row"><button class="chip" data-g="${esc(paGroup)}" data-v="1">All on</button><button class="chip" data-g="${esc(paGroup)}" data-v="0">All off</button></div>` +
+  const body = () => `<div class="card"><h4>${esc(PA_NAME[paGroup] || paGroup)}</h4><div class="row"><button class="chip" data-g="${esc(paGroup)}" data-v="1">All on</button><button class="chip" data-g="${esc(paGroup)}" data-v="0">All off</button></div>` +
     inG(paGroup).map(t => `<label class="prow"><input type="checkbox" class="pa" value="${esc(t.id)}" ${on.has(t.id) ? 'checked' : ''}><span>${esc(t.label)}</span></label>`).join('') + '</div>';
   view.innerHTML = alTabs() + `<h3 style="margin-top:0">Private alerts<span id="paN"></span></h3>` +
     `<p class="small">Switch on the alerts you want as private messages from the bot. They are all off until you turn them on. General alerts (channel and group) are not affected.</p>` +
