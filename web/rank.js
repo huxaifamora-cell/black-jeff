@@ -131,6 +131,9 @@ const EXAM_TO = 3;  // ladder position the Proficiency Exam leads to; from here 
 // Every service has the same 19 ranks after Recruit (8 enlisted, 11 officer), with the same XP at each position, ending at 10,000 XP.
 // Positions 1 to 4 (the first four service ranks) are held back by a mission each (GATES below); from position 5 on, XP alone decides.
 const RANK_XP = [40, 120, 250, 450, 550, 680, 840, 1050, 1250, 1550, 1900, 2350, 2900, 3550, 4350, 5400, 6600, 8100, 10000];
+// Live Deriv balance that lifts a person straight to each rank (the same targets as BALANCE_XP in server/balancerank.js), keyed by the rank's XP.
+const BAL_USD = { 550: 50, 680: 100, 840: 500, 1050: 1000, 1250: 5000, 1550: 8000, 1900: 10000, 2350: 20000, 2900: 50000, 3550: 75000, 4350: 100000, 5400: 500000, 6600: 800000, 8100: 1000000, 10000: 10000000 };
+const usdTag = xp => { const n = BAL_USD[xp]; return n ? '$' + (n >= 1e6 ? n / 1e6 + 'M' : n >= 1e3 ? n / 1e3 + 'k' : n) : ''; };   // $50, $1k, $10k, $1M, $10M
 const withXp = names => names.map((n, k) => [n, RANK_XP[k]]);
 const BRANCHES = {
   army: { name: 'Army', ico: 'army', blurb: 'Land forces', ranks: withXp(['Private', 'Lance Corporal', 'Corporal', 'Sergeant', 'Staff Sergeant', 'Warrant Officer', 'Master Warrant Officer', 'Army Warrant Officer', 'Second Lieutenant', 'Lieutenant', 'Captain', 'Major', 'Lieutenant Colonel', 'Colonel', 'Brigadier General', 'Major General', 'Lieutenant General', 'General', 'Field Marshal']) },
@@ -607,7 +610,7 @@ function xpCareer(s, i, pct) {
   let boxes = '', labels = '';
   L.forEach((r, k) => {
     const a0 = th(k) - GAP, a1 = th(k + 1) + GAP, here = k === i, done = k < i || (k === n - 1 && i === n - 1 && s.xp >= r[1]);
-    boxes += `<path d="${sector(a0, a1)}" fill="#0E140A" stroke="${here ? '#E3C16A' : '#C2A06A'}" stroke-width="${here ? 1.6 : .7}" stroke-opacity="${here ? 1 : .55}"><title>${esc(r[0])}: ${r[1]} XP</title></path>`;
+    boxes += `<path d="${sector(a0, a1)}" fill="#0E140A" stroke="${here ? '#E3C16A' : '#C2A06A'}" stroke-width="${here ? 1.6 : .7}" stroke-opacity="${here ? 1 : .55}"><title>${esc(r[0])}: ${r[1]} XP${usdTag(r[1]) ? ' or ' + usdTag(r[1]) + ' live balance' : ''}</title></path>`;
     if (done) boxes += `<path d="${sector(a0, a1)}" fill="url(#xpcf)"/>`;
     else if (here && prog > 0) boxes += `<path d="${sector(a0, a0 - (a0 - a1) * prog)}" fill="url(#xpcf)"/>`;
     if (here) boxes += `<path d="${sector(a0, a1)}" fill="#FFB347" opacity="0"><animate attributeName="opacity" values="0;.28;0" dur="1.1s" repeatCount="indefinite"/></path>`;
@@ -643,7 +646,7 @@ async function renderRank() {
   const pct = nx && !held ? Math.min(100, Math.round((s.xp - cur) / (nx[1] - cur) * 100)) : 100;
   const name = rkName();
   const m = (t, d, p, btn, id, ic) => `<div class="card"><h4>${ic ? ico(ic) : ''}${t} <span class="px">${p}</span></h4><p class="small">${d}</p>${btn ? `<button class="btn" id="${id}">${btn}</button>` : ''}</div>`;
-  const lrow = (r, k, svc, on, rq) => `<div class="rl ${on ? 'on' : 'st'}">${insignia(k, 26, svc)}<b>${r[0]}</b><span class="px">${r[1]} XP</span>${rq ? `<span class="rq">${rq}</span>` : ''}</div>`;
+  const lrow = (r, k, svc, on, rq) => `<div class="rl ${on ? 'on' : 'st'}">${insignia(k, 26, svc)}<b>${r[0]}</b>${usdTag(r[1]) ? `<span class="usd" title="Live Deriv balance that promotes you to this rank">${usdTag(r[1])}</span>` : ''}<span class="px">${r[1]} XP</span>${rq ? `<span class="rq">${rq}</span>` : ''}</div>`;
   const examsPassed = CHAPTERS.filter((_, k) => (s.qz[k] || 0) >= EXAM_PASS).length;
   const ld = ldSub || s.branch || 'base';
   const missionCard = () => `<div class="card"><h4>Mission summary</h4>
@@ -659,7 +662,7 @@ async function renderRank() {
       <p class="small">XP can be earned any way, but each of the first four promotions also needs a mission. Until it is done you keep your rank and your XP stops counting at the promotion line; finishing the mission promotes you at once. Progress is saved in your Telegram account on this app. It is for practice and fun: there is no leaderboard and it does not rate your trading.</p>${missionCard()}`;
     const sv = BRANCHES[ld], last = sv.ranks[sv.ranks.length - 1];
     return `<h4 class="svch">${ico(sv.ico)}${sv.name}${s.branch === ld ? '<span class="you">YOUR SERVICE</span>' : ''}</h4>
-      <p class="small">${sv.blurb}. ${sv.ranks.length} ranks after Recruit, from ${sv.ranks[0][0]} at ${sv.ranks[0][1]} XP to ${last[0]} at ${last[1].toLocaleString('en-US')} XP. Ranks 2 to 5 each need a mission; after that XP alone promotes you.</p>
+      <p class="small">${sv.blurb}. ${sv.ranks.length} ranks after Recruit, from ${sv.ranks[0][0]} at ${sv.ranks[0][1]} XP to ${last[0]} at ${last[1].toLocaleString('en-US')} XP. Ranks 2 to 5 each need a mission; after that XP alone promotes you. A <b>$</b> amount beside a rank is the live Deriv balance that promotes you straight to it.</p>
       ${sv.ranks.map((r, n) => lrow(r, n + 1, ld, s.branch === ld && n + 1 <= i, n < GATES.length ? GATES[n].short : '')).join('')}
       ${s.branch ? '' : `<p class="small">Finish the Field guide to choose your service.</p>`}`;
   };
@@ -667,7 +670,7 @@ async function renderRank() {
     rank: `<h3 class="ctr" style="margin-top:0">Service record</h3>
       <div class="card prof">${insignia(i, 56, s.branch)}<div style="flex:1"><div class="small">RANK AND CALLSIGN</div><div class="rname">${rankName(i, s)}</div><div class="callsign">${esc(name)}</div>${br ? `<div class="svc">${ico(br.ico)}${br.name}</div>` : ''}</div></div>
       ${xpGauge(pct, s.xp, rankName(i, s))}
-      <div class="small xpl">${nx ? `Next Rank: ${nxName} at ${nx[1]} XP` : `Highest rank &middot; XP keeps counting beyond ${cur.toLocaleString('en-US')}`}</div>${xpCareer(s, i, pct)}${gate ? `<div class="card req tap" id="reqgo" role="button" tabindex="0" aria-label="Open the promotion requirement: ${esc(gate.short)}"><small>PROMOTION REQUIREMENT${held ? ' &middot; XP STOPPED AT THE PROMOTION LINE' : ''}</small>${esc(gate.text(s))}${held ? `<br>Your XP has stopped counting at ${s.xp}. Finish this to be promoted.` : ''}<span class="reqgo">${s.ch.length >= CHAPTERS.length && !s.branch ? 'Tap to choose your service' : 'Tap to open this mission'} &rsaquo;</span></div>` : ''}`,
+      <div class="small xpl">${nx ? `Next Rank: ${nxName} at ${nx[1]} XP${usdTag(nx[1]) ? ` or ${usdTag(nx[1])} live balance` : ''}` : `Highest rank &middot; XP keeps counting beyond ${cur.toLocaleString('en-US')}`}</div>${xpCareer(s, i, pct)}${gate ? `<div class="card req tap" id="reqgo" role="button" tabindex="0" aria-label="Open the promotion requirement: ${esc(gate.short)}"><small>PROMOTION REQUIREMENT${held ? ' &middot; XP STOPPED AT THE PROMOTION LINE' : ''}</small>${esc(gate.text(s))}${held ? `<br>Your XP has stopped counting at ${s.xp}. Finish this to be promoted.` : ''}<span class="reqgo">${s.ch.length >= CHAPTERS.length && !s.branch ? 'Tap to choose your service' : 'Tap to open this mission'} &rsaquo;</span></div>` : ''}`,
     missions: `<h3 class="ctr" style="margin-top:0">Missions</h3>
       <div class="plan"><div><small>ROLL CALL STREAK</small><span class="px">${s.streak} d</span></div><div><small>CHAPTERS</small><span class="px">${s.ch.length}/${CHAPTERS.length}</span></div><div><small>EXAMS</small><span class="px">${examsPassed}/${CHAPTERS.length}</span></div></div>
       ${m('Roll Call', 'Report in once a day. 7, 30 and 90 days earn a medal and bonus XP.', `best ${s.best} d`, null, null, 'roll')}
