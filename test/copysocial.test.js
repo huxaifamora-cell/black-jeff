@@ -95,7 +95,7 @@ test('copyTargets: what the trade engine will use', () => {
   const s = setup(); s.touch(3, 'Cy'); s.activate(3, 'follower'); s.follow(2, 1); s.follow(3, 1);
   s.setSettings(3, 1, { mode: 'auto', stake: 5, account: 'live' });
   assert.deepEqual(s.copyTargets(1).sort((a, b) => a.follower - b.follower), [
-    { follower: 2, mode: 'manual', stake: 1, account: 'demo' }, { follower: 3, mode: 'auto', stake: 5, account: 'live' }]);
+    { follower: 2, mode: 'manual', stake: 1, account: 'demo', maxOpen: 3, dailyLoss: 20 }, { follower: 3, mode: 'auto', stake: 5, account: 'live', maxOpen: 3, dailyLoss: 20 }]);
   assert.deepEqual(s.copyTargets(2), []);
 });
 
@@ -144,7 +144,7 @@ test('routes: roles, discover, follow, settings, unfollow, for two signed in peo
   const alice = as(1, 'Alice'), bob = as(2, 'Bob');
   try {
     assert.equal((await fetch(`${base}/api/copy/me`)).status, 401);
-    assert.deepEqual((({ follower, master, engine, linked }) => ({ follower, master, engine, linked }))((await alice('/api/copy/me')).body), { follower: false, master: null, engine: false, linked: false });
+    assert.deepEqual((({ follower, master, engine, linked }) => ({ follower, master, engine, linked }))((await alice('/api/copy/me')).body), { follower: false, master: null, engine: 'off', linked: false });
     assert.equal((await alice('/api/copy/role', { role: 'master', headline: 'V75 multipliers' })).body.master.headline, 'V75 multipliers');
     assert.equal((await bob('/api/copy/follow', { master: 1 })).status, 400);                  // follower role not on yet
     assert.equal((await bob('/api/copy/role', { role: 'follower' })).body.follower, true);
@@ -163,7 +163,8 @@ test('routes: roles, discover, follow, settings, unfollow, for two signed in peo
     assert.equal((await bob('/api/copy/nope', {})).status, 404);
     assert.equal((await bob('/api/copy/role', { role: 'boss' })).status, 400);
     assert.equal((await fetch(`${base}/static/copy.js`)).status, 200);
-    assert.ok((await (await fetch(`${base}/`)).text()).includes('data-tab="copy"'));
+    const home = await (await fetch(`${base}/`)).text();
+    assert.ok(!home.includes('data-tab="copy"') && home.includes('/static/copy.js'));            // Copy is inside Barracks, not a nav button
   } finally { await app.stop(); }
 });
 
@@ -181,4 +182,27 @@ test('routes: automatic copying is allowed once the Deriv account is linked', as
     assert.equal(r.following[0].mode, 'auto');
     assert.equal((await call(2, 'Bob', '/api/copy/me')).linked, true);
   } finally { await app.stop(); }
+});
+
+test('risk settings and feed: defaults are cautious, values are validated, a bad value changes nothing', () => {
+  const s = setup(); s.follow(2, 1);
+  assert.deepEqual([s.following(2)[0].maxOpen, s.following(2)[0].dailyLoss, s.following(2)[0].feed], [3, 20, 'demo']);
+  assert.deepEqual([s.me(1).master.feed, s.masters({}).masters[0].feed, s.feedOf(1)], ['demo', 'demo', 'demo']);
+  assert.ok(s.setSettings(2, 1, { maxOpen: 5, dailyLoss: '12.5' }).ok);
+  assert.deepEqual([s.following(2)[0].maxOpen, s.following(2)[0].dailyLoss], [5, 12.5]);
+  for (const bad of [{ maxOpen: 0 }, { maxOpen: 21 }, { maxOpen: 'x' }, { dailyLoss: 0 }, { dailyLoss: 99999 }, { dailyLoss: 'x' }]) assert.equal(s.setSettings(2, 1, { stake: 9, ...bad }).ok, false);
+  assert.deepEqual([s.following(2)[0].maxOpen, s.following(2)[0].dailyLoss, s.following(2)[0].stake], [5, 12.5, 1]);   // nothing half applied
+  assert.equal(s.activate(1, 'master', { feed: 'paper' }).ok, false);
+  assert.ok(s.activate(1, 'master', { feed: 'live' }).ok); assert.equal(s.feedOf(1), 'live'); assert.equal(s.following(2)[0].feed, 'live');
+  assert.ok(s.activate(1, 'master', { headline: 'new' }).ok); assert.equal(s.feedOf(1), 'live');                    // changing the headline keeps the feed
+  assert.deepEqual(s.activeMasters(), [1]); s.unfollow(2, 1); assert.deepEqual(s.activeMasters(), []);
+  assert.equal(s.nameOf(1), 'Alice'); assert.equal(s.nameOf(99), 'Trader');
+});
+
+test('risk settings and feed: saved and restored, junk falls back to the safe defaults', () => {
+  const s = setup(); s.follow(2, 1); s.setSettings(2, 1, { maxOpen: 7, dailyLoss: 33 }); s.activate(1, 'master', { feed: 'live' });
+  const r = mk(); r.importState(JSON.parse(JSON.stringify(s.exportState())));
+  assert.deepEqual([r.following(2)[0].maxOpen, r.following(2)[0].dailyLoss, r.feedOf(1)], [7, 33, 'live']);
+  const j = mk(); j.importState({ profiles: { 1: { name: 'A', master: { feed: 'paper' } }, 2: { name: 'B', follower: {} } }, follows: [{ follower: 2, master: 1, maxOpen: 500, dailyLoss: -4 }] });
+  assert.deepEqual([j.following(2)[0].maxOpen, j.following(2)[0].dailyLoss, j.feedOf(1)], [3, 20, 'demo']);
 });
