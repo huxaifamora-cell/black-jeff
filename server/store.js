@@ -1,5 +1,6 @@
 // In-memory SQLite (Node's built-in node:sqlite): alert feed and Telegram users. Nothing is written to disk;
 // users survive restarts through backup.js and ALERT_CHAT_IDS, alerts are rebuilt from the market feed.
+import { PRIVATE_IDS, PRIVATE_ONLY_KINDS } from './privatealerts.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -23,7 +24,7 @@ CREATE INDEX IF NOT EXISTS sniper_flows_symbol ON sniper_flows(symbol);
 CREATE TABLE IF NOT EXISTS user_rank(tg_id INTEGER PRIMARY KEY, tag TEXT, applied INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS users(
   tg_id INTEGER PRIMARY KEY, chat_id INTEGER, name TEXT, subscribed INTEGER DEFAULT 1,
-  muted TEXT DEFAULT '[]', concepts TEXT DEFAULT '[]', created INTEGER);
+  muted TEXT DEFAULT '[]', concepts TEXT DEFAULT '[]', created INTEGER, private_alerts TEXT DEFAULT '[]');
 `;
 
 export class Store {
@@ -31,6 +32,7 @@ export class Store {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
     this.db.exec(SCHEMA);
+    try { this.db.exec("ALTER TABLE users ADD COLUMN private_alerts TEXT DEFAULT '[]'"); } catch { /* column already there */ }   // databases made before private alerts
     this.onUsersChanged = null;                       // set by the app to back users up
   }
 
@@ -50,6 +52,7 @@ export class Store {
     if (symbol) { q += ' AND symbol=?'; args.push(symbol); }
     if (concept) { q += ' AND concept=?'; args.push(concept); }
     if (before) { q += ' AND id<?'; args.push(Number(before)); }
+    q += ` AND kind NOT IN (${PRIVATE_ONLY_KINDS.map((k) => `'${k}'`).join(',')}) AND payload NOT LIKE '%"dup":true%'`;   // private-only alerts and repeats are not listed
     if (smcOnly) q += " AND key LIKE '%|smc|%'";                // SMC alerts carry `smc` in their key (older non-SMC rows are hidden)
     q += ' ORDER BY id DESC LIMIT ?';
     args.push(Math.max(1, Math.min(Number(limit) || 50, 200)));
@@ -84,10 +87,11 @@ export class Store {
   getUser(tgId) {
     const r = this.db.prepare('SELECT * FROM users WHERE tg_id=?').get(tgId);
     const concepts = JSON.parse(r.concepts || '[]');
-    return { ...r, muted: JSON.parse(r.muted || '[]'), concepts: concepts.length ? concepts : [...ALL_CONCEPTS], subscribed: !!r.subscribed };
+    return { ...r, private_alerts: JSON.parse(r.private_alerts || '[]').filter((x) => PRIVATE_IDS.has(x)), muted: JSON.parse(r.muted || '[]'), concepts: concepts.length ? concepts : [...ALL_CONCEPTS], subscribed: !!r.subscribed };
   }
 
-  updateSettings(tgId, { subscribed, muted, concepts } = {}) {
+  updateSettings(tgId, { subscribed, muted, concepts, private_alerts } = {}) {
+    if (Array.isArray(private_alerts)) this.db.prepare('UPDATE users SET private_alerts=? WHERE tg_id=?').run(JSON.stringify([...new Set(private_alerts.filter((x) => PRIVATE_IDS.has(x)))]), tgId);
     if (subscribed !== undefined && subscribed !== null) this.db.prepare('UPDATE users SET subscribed=? WHERE tg_id=?').run(subscribed ? 1 : 0, tgId);
     if (Array.isArray(muted)) this.db.prepare('UPDATE users SET muted=? WHERE tg_id=?').run(JSON.stringify(muted), tgId);
     if (Array.isArray(concepts)) this.db.prepare('UPDATE users SET concepts=? WHERE tg_id=?').run(JSON.stringify(concepts.filter((c) => ALL_CONCEPTS.includes(c))), tgId);
@@ -96,15 +100,15 @@ export class Store {
   }
 
   // ---- user backup (see backup.js)
-  exportUsers() { return this.db.prepare('SELECT tg_id, chat_id, name, subscribed, muted, concepts, created FROM users').all(); }
+  exportUsers() { return this.db.prepare('SELECT tg_id, chat_id, name, subscribed, muted, concepts, created, private_alerts FROM users').all(); }
 
   importUsers(rows) {
-    const ins = this.db.prepare('INSERT OR IGNORE INTO users(tg_id,chat_id,name,subscribed,muted,concepts,created) VALUES(?,?,?,?,?,?,?)');
+    const ins = this.db.prepare('INSERT OR IGNORE INTO users(tg_id,chat_id,name,subscribed,muted,concepts,created,private_alerts) VALUES(?,?,?,?,?,?,?,?)');
     let n = 0;
     for (const u of rows) {
       if (!Number.isInteger(u.tg_id)) continue;
       n += ins.run(u.tg_id, Number.isInteger(u.chat_id) ? u.chat_id : u.tg_id, String(u.name || ''), u.subscribed ? 1 : 0,
-        typeof u.muted === 'string' ? u.muted : '[]', typeof u.concepts === 'string' ? u.concepts : '[]', u.created || 0).changes;
+        typeof u.muted === 'string' ? u.muted : '[]', typeof u.concepts === 'string' ? u.concepts : '[]', u.created || 0, typeof u.private_alerts === 'string' ? u.private_alerts : '[]').changes;
     }
     return n;
   }
@@ -224,6 +228,7 @@ export class Store {
     return n;
   }
 
+  // People who are subscribed (older all-or-nothing setting; kept for ALERT_CHAT_IDS seeding and its tests). Private alerts use privateRecipients.
   recipients(symbolId, concept) {
     const out = [];
     for (const r of this.db.prepare('SELECT chat_id, muted, concepts FROM users WHERE subscribed=1').all()) {
@@ -231,6 +236,18 @@ export class Store {
       const c = JSON.parse(r.concepts || '[]');
       if (c.length && !c.includes(concept)) continue;
       out.push(r.chat_id);
+    }
+    return out;
+  }
+
+  // Who gets this alert in a private message: people who switched on at least one of its private types (all are off by default) and have not muted the symbol.
+  privateRecipients(symbolId, typeIds) {
+    const out = [];
+    if (!typeIds.length) return out;
+    for (const r of this.db.prepare("SELECT chat_id, muted, private_alerts FROM users WHERE private_alerts <> '[]'").all()) {
+      if (JSON.parse(r.muted || '[]').includes(symbolId)) continue;
+      const on = JSON.parse(r.private_alerts || '[]');
+      if (typeIds.some((t) => on.includes(t))) out.push(r.chat_id);
     }
     return out;
   }

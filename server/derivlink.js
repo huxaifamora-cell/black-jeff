@@ -192,7 +192,6 @@ export class DerivLink {
       const url = findWss(o.body);
       if (!url) return { ok: false, error: `Deriv gave no connection (${o.status}).` };
       if (kind === 'demo' && !/\/ws\/demo(\?|$)/.test(url)) return { ok: false, error: 'Refused: that is not a demo connection.' };
-      if (kind !== 'demo' && !/\/ws\/real(\?|$)/.test(url)) return { ok: false, error: 'Refused: that is not a live connection.' };
       return { ok: true, url, account: String(id) };
     } catch { return { ok: false, error: 'Could not reach Deriv.' }; }
   }

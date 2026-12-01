@@ -2,6 +2,7 @@
 import { H1, H4, M5, defaultParams, evaluate, closedOnly, manualOrderFlow } from './engine.js';
 import { smcFlow } from './smcflow.js';
 import { SYMBOLS, norm } from './symbols.js';
+import { PRIVATE_ONLY_KINDS } from './privatealerts.js';
 
 // H1 needs the last 6 months (h1Days x 24 candles, the Deriv indices trade round the clock) plus a small margin; H4 covers the same span.
 // Deriv returns at most 5000 candles per request, so the counts are capped there.
@@ -31,8 +32,14 @@ export function statusOf(a) {
     case 'reclamation': return `Valid ${buy ? 'bullish' : 'bearish'} reclamation`;
     case 'kl_valid': return `Valid ${sub} (${sd} setup)`;
     case 'kl_unmitigated': return `Unmitigated ${sub} (${sd} setup)`;
+    case 'kl_forming': return `Key level forming (${sd} setup)`;
+    case 'kl_mitigated': return `Mitigated ${sub} (${sd} setup)`;
     case 'kl_invalid': return `${sub} invalidated`;
     case 'qml_valid': return `Valid QML (${sd} setup)`;
+    case 'qml_forming': return `QML forming (${sd} setup)`;
+    case 'qml_invalid': return `QML invalidated`;
+    case 'qml_mitigated': return `Mitigated QML (${sd} setup)`;
+    case 'qml_unmitigated': return `Unmitigated QML (${sd} setup)`;
     case 'bjeff_valid': return `Bjeff zone active (${sd} setup)`;
     case 'kl_entry': case 'qml_entry': case 'adv_entry': return `Entry confirmation${p.conf ? ': ' + p.conf : ''} (${sd})`;
     default: return String(a.title || '').replace(/^[A-Z]+:\s*/, '');
@@ -45,10 +52,10 @@ export function statusOf(a) {
 // The dot matches the button colour: green bullish, red bearish, white for invalidations and alerts with no direction.
 // The type is the kind of alert: RECLAMATION, KEY LEVEL, QML, BJEFF ZONE or 50% KEYLEVEL POI (structure and order flow alerts
 // keep their own names). The button under the message is added by the caller and is not part of this text.
-const KIND_TYPE = { reclamation: 'RECLAMATION', kl_valid: 'KEY LEVEL', kl_unmitigated: 'KEY LEVEL', kl_entry: 'KEY LEVEL', kl_invalid: 'KEY LEVEL',
+const KIND_TYPE = { reclamation: 'RECLAMATION', kl_valid: 'KEY LEVEL', kl_unmitigated: 'KEY LEVEL', kl_forming: 'KEY LEVEL', kl_mitigated: 'KEY LEVEL', qml_forming: 'QML', qml_invalid: 'QML', qml_mitigated: 'QML', qml_unmitigated: 'QML', kl_entry: 'KEY LEVEL', kl_invalid: 'KEY LEVEL',
   qml_valid: 'QML', qml_entry: 'QML', bjeff_valid: 'BJEFF ZONE', adv_entry: '50% KEYLEVEL POI',
   bos: 'BREAK OF STRUCTURE', choch: 'CHANGE OF STRUCTURE' };      // bos / choch / invalidated(ORDER FLOW) come from Sniper Mode flows
-const INVALID_KINDS = new Set(['kl_invalid', 'invalidated']);
+const INVALID_KINDS = new Set(['kl_invalid', 'invalidated', 'qml_invalid']);
 export const isSmcAlert = (a) => !!(a && ((a.payload && a.payload.src === 'smc') || String(a.key || '').includes('|smc|')));
 export const alertType = (a) => KIND_TYPE[a.kind] || String(TYPE_NAME[a.concept] || a.concept || 'ALERT').toUpperCase();
 // Key level and QML alerts name the candle confirmation: an entry alert carries it (" · BULLISH ENGULF"), a freshly detected key level / QML that has no
@@ -56,7 +63,9 @@ export const alertType = (a) => KIND_TYPE[a.kind] || String(TYPE_NAME[a.concept]
 const confSuffix = (a) => {
   const conf = a.payload && a.payload.conf;
   if ((a.kind === 'kl_entry' || a.kind === 'qml_entry') && conf) return ' · ' + String(conf).toUpperCase();
-  if (a.kind === 'kl_unmitigated') return ' · UNMITIGATED';
+  if (a.kind === 'kl_unmitigated' || a.kind === 'qml_unmitigated') return ' · UNMITIGATED';
+  if (a.kind === 'kl_mitigated' || a.kind === 'qml_mitigated') return ' · MITIGATED';
+  if (a.kind === 'kl_forming' || a.kind === 'qml_forming') return ' · FORMING';
   if (a.kind === 'kl_valid' && a.payload && a.payload.low_prob) return ' · LOW PROBABILITY';
   if (a.kind === 'kl_valid' || a.kind === 'qml_valid') return ' · CONFIRMED';
   return '';
@@ -155,7 +164,8 @@ export class Service {
         kind: ev.kind, dir: ev.dir, title: ev.title, body: ev.body,
         payload: { ...ev.extra, tf: ev.tf, bias: res.state.s ? res.state.s.bias : 0 },
       };
-      if (ev.kind === 'kl_unmitigated' && this.store.hasAlert(a.key.replace('|kl_unmitigated|', '|kl_valid|'))) continue;   // already announced when it formed: no second alert for the same level
+      if (ev.kind === 'kl_unmitigated' && this.store.hasAlert(a.key.replace('|kl_unmitigated|', '|kl_valid|'))) a.payload.dup = true;   // already announced when it formed: not posted to the channel again and not listed (private messages still go out)
+      if (ev.kind === 'qml_unmitigated' && this.store.hasAlert(a.key.replace('|qml_unmitigated|', '|qml_valid|').replace('-unmit', ''))) a.payload.dup = true;
       a.id = this.store.addAlert(a);
       if (a.id) {
         try { a.snap = chartSnap(a, ev, ev.tf === M5 ? m5 : ev.tf === H4 ? h4 : h1, digits); } catch (e) { this.log.warn('chart data for', a.key, 'failed:', e.message); }
@@ -226,7 +236,8 @@ export class Service {
         kind: ev.kind, dir: ev.dir, title: ev.title, body: ev.body,
         payload: { ...ev.extra, tf: ev.tf, bias: res.state.s ? res.state.s.bias : 0, src: 'smc' },
       };
-      if (ev.kind === 'kl_unmitigated' && this.store.hasAlert(a.key.replace('|kl_unmitigated|', '|kl_valid|'))) continue;   // already announced when it formed: no second alert for the same level
+      if (ev.kind === 'kl_unmitigated' && this.store.hasAlert(a.key.replace('|kl_unmitigated|', '|kl_valid|'))) a.payload.dup = true;   // already announced when it formed: not posted to the channel again and not listed (private messages still go out)
+      if (ev.kind === 'qml_unmitigated' && this.store.hasAlert(a.key.replace('|qml_unmitigated|', '|qml_valid|').replace('-unmit', ''))) a.payload.dup = true;
       a.id = this.store.addAlert(a);
       if (a.id) {
         try { a.snap = chartSnap(a, ev, ev.tf === M5 ? m5 : ev.tf === H4 ? h4 : h1, digits); } catch (e) { this.log.warn('chart data for', a.key, 'failed:', e.message); }
@@ -269,7 +280,7 @@ export class Service {
     const res = evaluate(h4, h1, m5, this.p, digits, { manual });
     const iv = res.state.o && res.state.o.invalidated, invT = iv ? iv.t + H1 : null, alerts = [];
     for (const ev of res.events) {
-      if (ev.kind === 'kl_unmitigated') continue;                                      // Sniper Mode keeps its own alert list
+      if (ev.kind === 'kl_unmitigated' || (PRIVATE_ONLY_KINDS.includes(ev.kind) && ev.kind !== 'bos')) continue;   // Sniper Mode keeps its own alert list
       if (ev.t < flow.created || now - ev.t > 3 * ev.tf) continue;
       if (invT !== null && ev.kind !== 'invalidated' && ev.t >= invT) continue;       // the flow is over: nothing more is said about it
       const a = { key: `${flow.id}|${ev.concept}|${ev.kind}|${ev.uid}`, ts: Math.min(ev.t, Math.floor(now)), symbol: sid, symbol_name: s.name, concept: ev.concept,

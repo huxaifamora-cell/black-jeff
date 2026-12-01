@@ -454,6 +454,13 @@ export function klInvalidation(kl, h1, m5) {
   return null;
 }
 
+// First M5 candle at or after `from` whose wick reached the POI box (buy: low at or below the top of the box; sell: high at or above the bottom of it).
+// The forming candle counts, so a touch is seen at once. Returns its open time, or null while the box is untouched.
+export function boxTouch(m5, lo, hi, d, from) {
+  for (const c of m5) if (c.t >= from && (d === 1 ? c.l <= hi : c.h >= lo)) return c.t;
+  return null;
+}
+
 // Fallback when a key level has no M5 order block. Mitigated = after the key level became valid, a wick came back into its POI box (buy: a low at or below the top of the box; sell: a high at or
 // above the bottom of it). Unmitigated = price has not touched the box since. The forming M5 candle counts, so a touch is seen at once.
 export function klMitigation(kl, h1, m5) {
@@ -782,7 +789,7 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
       iv.by === 'key_level'
         ? `The key level in the ${iv.dir === 1 ? 'up' : 'down'}trend was invalidated, so the trend flips to ${iv.dir === 1 ? 'down' : 'up'} at once. The new order flow is mapped from the most current breaks of structure.`
         : opts.flowOf ? `An H1 body closed beyond the DISR zone, so the SMC trend flips to ${iv.dir === 1 ? 'down' : 'up'}. The new IDM and DISR are mapped in the new direction.`
-        : `An H1 candle went beyond the disruption POI (a wick is enough), so the trend flips to ${iv.dir === 1 ? 'down' : 'up'} at once. The new order flow is mapped from the most current breaks of structure.`, `inv-${iv.t}`));
+        : `An H1 candle went beyond the disruption POI (a wick is enough), so the trend flips to ${iv.dir === 1 ? 'down' : 'up'} at once. The new order flow is mapped from the most current breaks of structure.`, `inv-${iv.t}`, { by: iv.by === 'key_level' ? 'key_level' : 'disruption' }));
   }
 
   // ---- S (Sniper Mode only): breaks of structure on H1 after the person's POIs were set. A valid BOS with the flow = break of structure,
@@ -795,6 +802,16 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
       events.push(ev('S', same ? 'bos' : 'choch', b.dir, b.t + H1, H1, same ? `S: break of structure (${side(b.dir)} side)` : 'S: change of structure',
         same ? `An H1 body closed beyond ${f(b.level)}: the order flow is making a new ${b.dir === 1 ? 'higher high' : 'lower low'}.`
           : `An H1 body closed beyond ${f(b.level)} against your order flow. Watch your disruption POI: if it breaks, the flow is over.`, `${same ? 'bos' : 'choch'}-${b.t}`, { level: b.level }));
+    }
+  }
+
+  // ---- S: a valid H1 break of structure with the order flow (private alert "valid break of structure"). Same structural-liquidity rule as everywhere else.
+  if (!opts.manual && of.dir) {
+    const from = of.pois.length ? Math.min(...of.pois.map((x) => x.bos_t)) : Infinity;
+    for (const b of markValid(h1, findBos(h1, p.swingK, p.bosStructural !== false))) {
+      if (!b.valid || b.dir !== of.dir || b.t < from) continue;
+      events.push(ev('S', 'bos', b.dir, b.t + H1, H1, `S: break of structure (${side(b.dir)} side)`,
+        `An H1 body closed beyond ${f(b.level)}: the order flow is making a new ${b.dir === 1 ? 'higher high' : 'lower low'}.`, `bos-${b.t}`, { level: b.level }));
     }
   }
 
@@ -814,6 +831,15 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
   const kl = klFor(of, bias, since), valid = kl.valid;
   state.k_bias = bias;
   if (kl.pbState) state.pullback = kl.pbState;
+  // Key levels forming: two opposite bodies side by side that agree with the order flow, still waiting for the candle that closes beyond the tip (private alert "key level forming").
+  if (kl.hasFlow) {
+    for (const k of vk.filter((x) => x.status === 'pending' && x.t1 >= h1[h1.length - 1].t - 2 * H1)) {
+      const d = k.kind === 'R' ? 1 : -1;
+      if ((p.klWithBias && (bias === 0 || d !== bias)) || !klFitsOrderFlow({ ...k, dir: d }, of, livePx)) continue;
+      events.push(ev('K', 'kl_forming', d, k.t1 + H1, H1, `K: key level forming (${side(d)} setup)`,
+        `Two opposite candle bodies formed a possible ${side(d)} key level, POI ${f(k.lo)} to ${f(k.hi)}. It is valid once a candle body closes beyond ${f(k.tip)}.`, `kf-${k.kind}-${k.t1}`, { lo: k.lo, hi: k.hi, t0: k.t0 }));
+    }
+  }
   const kState = { active: null, pending: [] };      // RKL/SKL (levels not yet valid) are not shown or alerted
   state.k = kState;
   const acts = [];
@@ -837,6 +863,24 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
       if (q) {
         state.qml = q;
         overlays.push({ type: 'box', lo: q.lo, hi: q.hi, t0: q.t, label: 'QML', tone: q.invalidated_t ? 'dead' : 'qml' });
+        // QML lifecycle for the private alerts: forming (reversal found, not at a point of liquidity yet), invalidated, mitigated (a wick came back
+        // into the QML POI) and unmitigated (valid QML, POI not touched yet; sent once, see Service).
+        {
+          const qLast = m5c.length ? m5c[m5c.length - 1].t + M5 : q.t, qd = q.dir, qx = { lo: q.lo, hi: q.hi, t0: q.t, sub: 'QML' };
+          if (!q.at_liquidity) {
+            if (!q.invalidated_t) events.push(ev('QML', 'qml_forming', qd, q.t, M5, `QML: ${side(qd)} Quasimodo level forming`,
+              `Reversal at ${f(q.extreme)}. QML POI ${f(q.lo)} to ${f(q.hi)}. It is only valid when the reversal is at or close to an H1 point of liquidity.`, `qml-${q.t}-forming`, qx));
+          } else if (q.invalidated_t) {
+            events.push(ev('QML', 'qml_invalid', qd, q.invalidated_t, M5, `QML: ${side(qd)} Quasimodo level invalidated`,
+              `An M5 body closed beyond the QML POI (${f(q.lo)} to ${f(q.hi)}).`, `qml-${q.t}-inv`, qx));
+          } else {
+            const qpl = tradePlan(q.lo, q.hi, qd, atr5, p), tq = boxTouch(m5, q.lo, q.hi, qd, q.t + M5);
+            if (tq !== null) events.push(ev('QML', 'qml_mitigated', qd, tq + M5, M5, `QML: ${side(qd)} Quasimodo level mitigated`,
+              `Price came back into the QML POI (${f(q.lo)} to ${f(q.hi)}). ${cap(side(qd))} limit ${f(qpl.entry)}, SL ${f(qpl.sl)}, TP ${f(qpl.tp)}.`, `qml-${q.t}-mit`, { ...qx, ...qpl }));
+            else events.push(ev('QML', 'qml_unmitigated', qd, qLast, M5, `QML: unmitigated Quasimodo level (${side(qd)} setup)`,
+              `QML POI ${f(q.lo)} to ${f(q.hi)}. Price has not come back into it since it formed. ${cap(side(qd))} limit ${f(qpl.entry)}, SL ${f(qpl.sl)}, TP (1:${p.rr}) ${f(qpl.tp)}.`, `qml-${q.t}-unmit`, { ...qx, ...qpl }));
+          }
+        }
         if (q.at_liquidity && !q.invalidated_t) {
           const qp = tradePlan(q.lo, q.hi, q.dir, atr5, p);
           q.plan = qp;
@@ -865,6 +909,12 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
         events.push(ev('K', 'kl_entry', act.dir, cf.t + M5, M5, `K: ${side(act.dir)} confirmation on key level (${nice(cf.type, act.dir)})`,
           `${cap(nice(cf.type, act.dir))} inside the M5 key level POI. ${cap(side(act.dir))} limit ${f(plan.entry)}, SL ${f(plan.sl)}, TP ${f(plan.tp)}.`,
           `${uid}-${cf.t}-${cf.type}`, { lo: act.lo, hi: act.hi, t0: act.t0, ...plan, sub: act.type, conf: nice(cf.type, act.dir) }));
+      }
+      // Mitigated: a wick came back into the M5 key level POI box (private alert "key level entries: mitigated"). Once per key level.
+      const tm = boxTouch(m5, kb.lo, kb.hi, act.dir, Math.max(act.t_valid + H1, mp ? mp.t + 2 * M5 : 0));
+      if (tm !== null) {
+        events.push(ev('K', 'kl_mitigated', act.dir, tm + M5, M5, `K: key level mitigated (${side(act.dir)} setup)`,
+          `Price came back into the M5 key level POI (${f(kb.lo)} to ${f(kb.hi)}). ${cap(side(act.dir))} limit ${f(plan.entry)}, SL ${f(plan.sl)}, TP ${f(plan.tp)}.`, `${uid}-mit`, { lo: act.lo, hi: act.hi, t0: act.t0, ...plan, sub: act.type }));
       }
       // The 50% POI sits inside the key level POI box DRAWN ON M5 (the M5 order block box; the H1 box when there is no M5 order block).
       const adv = advanced(mp ? { ...act, lo: mp.lo, hi: mp.hi } : act, m5, p, null);

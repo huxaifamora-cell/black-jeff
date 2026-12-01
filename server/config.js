@@ -53,14 +53,6 @@ export function loadConfig() {
     derivOauthRedirect: (e.DERIV_OAUTH_REDIRECT || ((e.WEBAPP_URL || e.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '') && (e.WEBAPP_URL || e.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '') + '/link/callback') || '').trim(),
     derivLinkKey: (e.DERIV_LINK_KEY || '').trim(),                  // long random secret (32+ characters) that encrypts the login tokens
     derivOauthScope: (e.DERIV_OAUTH_SCOPE || 'trade').trim(),
-    // "Link cTrader" (cTrader Open API). Register an app at openapi.ctrader.com/apps; its redirect must match CTRADER_REDIRECT exactly.
-    ctraderClientId: (e.CTRADER_CLIENT_ID || '').trim(),
-    ctraderClientSecret: (e.CTRADER_CLIENT_SECRET || '').trim(),
-    ctraderRedirect: (e.CTRADER_REDIRECT || ((e.WEBAPP_URL || e.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '') && (e.WEBAPP_URL || e.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '') + '/ctrader/callback') || '').trim(),
-    ctraderKey: (e.CTRADER_LINK_KEY || e.DERIV_LINK_KEY || '').trim(),          // 32+ random characters; may be the same as DERIV_LINK_KEY
-    ctraderScope: ['accounts', 'trading'].includes((e.CTRADER_SCOPE || '').trim()) ? (e.CTRADER_SCOPE || '').trim() : 'accounts',
-    // Copy trading engine switch: off (default) = nothing is copied, demo = copies go to demo accounts only, live = live accounts too.
-    copyEngine: ['off', 'demo', 'live'].includes((e.COPY_ENGINE || '').trim().toLowerCase()) ? (e.COPY_ENGINE || '').trim().toLowerCase() : 'off',
     smcPinned: (e.SMC_SYMBOLS || '').split(',').map((x) => x.trim()).filter(Boolean),    // symbol ids (V75, V100s ...) that are always watched, even with nobody on the chart
   };
 }
