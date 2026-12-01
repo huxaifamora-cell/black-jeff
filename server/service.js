@@ -55,7 +55,7 @@ export function statusOf(a) {
 const KIND_TYPE = { reclamation: 'RECLAMATION', kl_valid: 'KEY LEVEL', kl_unmitigated: 'KEY LEVEL', kl_forming: 'KEY LEVEL', kl_mitigated: 'KEY LEVEL', qml_forming: 'QML', qml_invalid: 'QML', qml_mitigated: 'QML', qml_unmitigated: 'QML', kl_entry: 'KEY LEVEL', kl_invalid: 'KEY LEVEL',
   qml_valid: 'QML', qml_entry: 'QML', bjeff_valid: 'BJEFF ZONE', adv_entry: '50% KEYLEVEL POI',
   bos: 'BREAK OF STRUCTURE', choch: 'CHANGE OF STRUCTURE' };      // bos / choch / invalidated(ORDER FLOW) come from Sniper Mode flows
-const INVALID_KINDS = new Set(['kl_invalid', 'invalidated', 'qml_invalid']);
+const INVALID_KINDS = new Set(['kl_invalid', 'invalidated', 'qml_invalid', 'inducement_invalid']);
 export const isSmcAlert = (a) => !!(a && ((a.payload && a.payload.src === 'smc') || String(a.key || '').includes('|smc|')));
 export const alertType = (a) => KIND_TYPE[a.kind] || String(TYPE_NAME[a.concept] || a.concept || 'ALERT').toUpperCase();
 // Key level and QML alerts name the candle confirmation: an entry alert carries it (" · BULLISH ENGULF"), a freshly detected key level / QML that has no

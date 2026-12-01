@@ -792,6 +792,17 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
         : `An H1 candle went beyond the disruption POI (a wick is enough), so the trend flips to ${iv.dir === 1 ? 'down' : 'up'} at once. The new order flow is mapped from the most current breaks of structure.`, `inv-${iv.t}`, { by: iv.by === 'key_level' ? 'key_level' : 'disruption' }));
   }
 
+  // ---- O: the inducement is invalidated (private alert "invalidated inducement"): an H1 WICK goes beyond the inducement POI box after it formed
+  // (bullish: below the box, bearish: above it). Once per inducement. It can happen before the disruption breaks, so it does not flip the trend by itself.
+  if (!opts.manual) {
+    const ind = of.pois.find((x) => x.role === 'inducement');
+    if (ind) {
+      const c = h1.find((x) => x.t > ind.bos_t && (ind.dir === 1 ? x.l < ind.lo : x.h > ind.hi));
+      if (c) events.push(ev('O', 'inducement_invalid', ind.dir, c.t + H1, H1, `O: ${ind.dir === 1 ? 'bullish' : 'bearish'} inducement invalidated`,
+        `An H1 wick went ${ind.dir === 1 ? 'below' : 'above'} the inducement POI (${f(ind.lo)} to ${f(ind.hi)}), so this inducement is no longer valid.`, `indinv-${ind.bos_t}`, { lo: ind.lo, hi: ind.hi, t0: ind.ob_t }));
+    }
+  }
+
   // ---- S (Sniper Mode only): breaks of structure on H1 after the person's POIs were set. A valid BOS with the flow = break of structure,
   // a valid BOS against it = change of structure. (Same structural-liquidity rule as everywhere else: a small break with no liquidity does not count.)
   if (opts.manual) {

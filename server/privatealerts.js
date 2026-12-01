@@ -52,9 +52,10 @@ export function privateTypesOf(a) {
   switch (a.kind) {
     case 'trend_valid': return ['trend_valid'];
     case 'inducement': return ['inducement_valid'];
+    case 'inducement_invalid': return ['inducement_invalid'];
     case 'disruption': return ['disruption_valid'];
     case 'bos': return ['bos_valid'];
-    case 'invalidated': return p.by === 'key_level' ? ['trend_invalid'] : ['trend_invalid', 'disruption_invalid', 'inducement_invalid'];   // the disruption breaking is what flips (invalidates) the trend; an invalidated inducement follows the same rule as an invalidated disruption
+    case 'invalidated': return p.by === 'key_level' ? ['trend_invalid'] : ['trend_invalid', 'disruption_invalid'];   // the disruption breaking is what flips (invalidates) the trend
     case 'reclamation': return ['reclamation_valid'];
     case 'kl_forming': return ['kl_forming'];
     case 'kl_valid': return ['kl_valid'];
@@ -75,4 +76,4 @@ export function privateTypesOf(a) {
 }
 
 // Alerts that exist only for private messages: never posted to the Telegram channel or group, and kept out of the Alerts lists.
-export const PRIVATE_ONLY_KINDS = ['bos', 'kl_forming', 'kl_mitigated', 'qml_forming', 'qml_invalid', 'qml_mitigated', 'qml_unmitigated'];
+export const PRIVATE_ONLY_KINDS = ['bos', 'inducement_invalid', 'kl_forming', 'kl_mitigated', 'qml_forming', 'qml_invalid', 'qml_mitigated', 'qml_unmitigated'];
