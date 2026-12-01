@@ -13,6 +13,9 @@ const ICON = {
   drill: '<path d="M4 17V10l2.5-6H9l1 6M20 17V10l-2.5-6H15l-1 6M10 12h4"/><circle cx="7" cy="17" r="3.5"/><circle cx="17" cy="17" r="3.5"/>',                   // binoculars
   guide: '<path d="M6 3h12v18H6z"/><path d="M9 3v18"/><g transform="translate(2.5 -1.5)">' + STAR + '</g>',                                                    // field manual
   exam: '<circle cx="11" cy="13" r="8"/><circle cx="11" cy="13" r="4"/><circle cx="11" cy="13" r=".8"/><path d="M12 12l8-8M16.5 4H20v3.5"/>',                  // target with arrow
+  balance: '<path d="M3 11h18v9H3zM3 11l1.5-4h15L21 11M9 7V4h6v3"/><g transform="translate(0 4.6) scale(1)">' + STAR + '</g>',                                // ammo crate with star: the war chest
+  lock: '<rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V8a4 4 0 018 0v3"/>',                                                         // padlock
+  check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
   first: '<path d="M3 19h18M6 19a6 6 0 0112 0M12 5V2.5M4.5 9.5L3 8M19.5 9.5L21 8"/>',                                                                           // first light: sunrise
   wk7: '<path d="M4.5 14.5C4.5 8.5 8 5 12 5s7.5 3.5 7.5 9.5"/><path d="M2 14.5h20l-2.5 4h-15zM8 9.5h8"/>',                                                                                     // helmet
   wk30: '<path d="M6 21V3M6 4h13l-3.5 4 3.5 4H6"/>',                                                                                                               // flag
@@ -134,6 +137,12 @@ const RANK_XP = [40, 120, 250, 450, 550, 680, 840, 1050, 1250, 1550, 1900, 2350,
 // Live Deriv balance that lifts a person straight to each rank (the same targets as BALANCE_XP in server/balancerank.js), keyed by the rank's XP.
 const BAL_USD = { 550: 50, 680: 100, 840: 500, 1050: 1000, 1250: 5000, 1550: 8000, 1900: 10000, 2350: 20000, 2900: 50000, 3550: 75000, 4350: 100000, 5400: 500000, 6600: 800000, 8100: 1000000, 10000: 10000000 };
 const usdTag = xp => { const n = BAL_USD[xp]; return n ? '$' + (n >= 1e6 ? n / 1e6 + 'M' : n >= 1e3 ? n / 1e3 + 'k' : n) : ''; };   // $50, $1k, $10k, $1M, $10M
+// Live balance missions, lowest target first. A mission is cleared once the person's verified live balance has reached it (s.bal never goes down), and
+// a mission can only be opened when every mission below it is cleared, so the targets are taken strictly in order.
+const BAL_STEPS = Object.keys(BAL_USD).map(Number).sort((a, b) => a - b).map(xp => ({ xp, usd: BAL_USD[xp] }));
+const balDone = (s, st) => (s.bal || 0) >= st.xp;
+const balNext = s => BAL_STEPS.findIndex(st => !balDone(s, st));   // index of the mission to do now; -1 when all are cleared
+const usdFull = n => '$' + n.toLocaleString('en-US');
 const withXp = names => names.map((n, k) => [n, RANK_XP[k]]);
 const BRANCHES = {
   army: { name: 'Army', ico: 'army', blurb: 'Land forces', ranks: withXp(['Private', 'Lance Corporal', 'Corporal', 'Sergeant', 'Staff Sergeant', 'Warrant Officer', 'Master Warrant Officer', 'Army Warrant Officer', 'Second Lieutenant', 'Lieutenant', 'Captain', 'Major', 'Lieutenant Colonel', 'Colonel', 'Brigadier General', 'Major General', 'Lieutenant General', 'General', 'Field Marshal']) },
@@ -633,7 +642,7 @@ const XPHEAD = {
   air: '<svg viewBox="0 0 56 28"><g class="ct"><path d="M0 13h24" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M6 17h18" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/><path d="M10 9h14" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/></g><path d="M55 14L41 12 31 3h-4l5 9h-8l-3-4h-2l2 6-2 6h2l3-4h8l-5 9h4l10-9 14-2z" fill="#E4ECF3" stroke="#0B2540" stroke-width="1.1" stroke-linejoin="round"/><path d="M44 13.2l5 .8-5 .8z" fill="#0B2540"/></svg>',
   navy: '<svg viewBox="0 0 56 28"><g class="wk"><path d="M0 22q4-3 8 0t8 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M4 26q4-3 8 0t8 0" stroke="#fff" stroke-width="1.5" fill="none" stroke-linecap="round" opacity=".7"/></g><g class="ship"><path d="M14 17h40l-5 6H19z" fill="#6B7886" stroke="#1F2A36" stroke-width="1"/><path d="M22 17v-4h9v4M31 17v-7h6v7M37 17v-3h5v3" fill="#8D99A6" stroke="#1F2A36" stroke-width="1"/><path d="M42 14.5h11" stroke="#1F2A36" stroke-width="2" stroke-linecap="round"/><path d="M34 10V4M31 6h6" stroke="#1F2A36" stroke-width="1.2"/></g></svg>',
 };
-let rkSub = 'rank', ldSub = null;   // ldSub: the open page of the Rank ladder tab (shared ranks, one service, or missions); null = your own service
+let rkSub = 'rank', ldSub = null, balPage = false;   // balPage: the War Chest missions list is open under Missions   // ldSub: the open page of the Rank ladder tab (shared ranks, one service, or missions); null = your own service
 const LADTABS = [
   ['base', 'Shared ranks', '<path d="M5 10.5l7-5 7 5M5 15.5l7-5 7 5M5 20.5l7-5 7 5M12 1.5v2"/>'],
   ['army', 'Army rank', ICON.army], ['navy', 'Navy rank', ICON.navy], ['air', 'Air Force rank', ICON.air],
@@ -666,27 +675,44 @@ async function renderRank() {
       ${sv.ranks.map((r, n) => lrow(r, n + 1, ld, s.branch === ld && n + 1 <= i, n < GATES.length ? GATES[n].short : '')).join('')}
       ${s.branch ? '' : `<p class="small">Finish the Field guide to choose your service.</p>`}`;
   };
+  // The War Chest missions: one per live balance target, taken strictly in order. Cleared = target reached; open = the next one to do; locked = a lower mission is still open.
+  const balPageHtml = () => {
+    const nx = balNext(s), cleared = nx < 0 ? BAL_STEPS.length : nx;
+    const cards = BAL_STEPS.map((st, k) => {
+      const pos = RANK_XP.indexOf(st.xp) + 1, rn = s.branch ? rankName(pos, s) : `Rank ${pos + 1}`;
+      const state = k < cleared ? 'done' : k === nx ? 'open' : 'lock';
+      const tag = state === 'done' ? `${ico('check')}CLEARED` : state === 'open' ? 'ACTIVE' : `${ico('lock')}LOCKED`;
+      const body = state === 'done' ? `<p class="small">Target reached. You hold at least the rank of ${esc(rn)} (${st.xp.toLocaleString('en-US')} XP).</p>`
+        : state === 'open' ? `<p class="small"><b>Objective:</b> bring your live USD balance to ${usdFull(st.usd)}. Reaching it promotes you to <b>${esc(rn)}</b> (${st.xp.toLocaleString('en-US')} XP) and waives the missions below that rank.</p><div id="mdacct"></div><div class="row"><button class="btn" id="bchk">Check my balance</button></div>`
+        : `<p class="small">Target ${usdFull(st.usd)} for the rank of ${esc(rn)}. Clear Mission ${k} first to unlock this one.</p>`;
+      return `<div class="card bm ${state}" data-bm="${k}"><h4>Mission ${k + 1} &middot; ${usdFull(st.usd)} <span class="px">${tag}</span></h4>${body}</div>`;
+    }).join('');
+    return `<div class="row"><button class="back" id="bback">&#8249; Missions</button><span class="px">${cleared}/${BAL_STEPS.length} cleared</span></div>
+      <h3 class="ctr">${ico('balance')}War Chest missions</h3>
+      <p class="small">Clear these in order, lowest target first. A higher mission stays locked until every mission below it is cleared, so you cannot skip ahead.</p>${cards}`;
+  };
   const pages = {
     rank: `<h3 class="ctr" style="margin-top:0">Service record</h3>
       <div class="card prof">${insignia(i, 56, s.branch)}<div style="flex:1"><div class="small">RANK AND CALLSIGN</div><div class="rname">${rankName(i, s)}</div><div class="callsign">${esc(name)}</div>${br ? `<div class="svc">${ico(br.ico)}${br.name}</div>` : ''}</div></div>
       ${xpGauge(pct, s.xp, rankName(i, s))}
       <div class="small xpl">${nx ? `Next Rank: ${nxName} at ${nx[1]} XP${usdTag(nx[1]) ? ` or ${usdTag(nx[1])} live balance` : ''}` : `Highest rank &middot; XP keeps counting beyond ${cur.toLocaleString('en-US')}`}</div>${xpCareer(s, i, pct)}${gate ? `<div class="card req tap" id="reqgo" role="button" tabindex="0" aria-label="Open the promotion requirement: ${esc(gate.short)}"><small>PROMOTION REQUIREMENT${held ? ' &middot; XP STOPPED AT THE PROMOTION LINE' : ''}</small>${esc(gate.text(s))}${held ? `<br>Your XP has stopped counting at ${s.xp}. Finish this to be promoted.` : ''}<span class="reqgo">${s.ch.length >= CHAPTERS.length && !s.branch ? 'Tap to choose your service' : 'Tap to open this mission'} &rsaquo;</span></div>` : ''}`,
-    missions: `<h3 class="ctr" style="margin-top:0">Missions</h3>
+    missions: balPage ? balPageHtml() : `<h3 class="ctr" style="margin-top:0">Missions</h3>
       <div class="plan"><div><small>ROLL CALL STREAK</small><span class="px">${s.streak} d</span></div><div><small>CHAPTERS</small><span class="px">${s.ch.length}/${CHAPTERS.length}</span></div><div><small>EXAMS</small><span class="px">${examsPassed}/${CHAPTERS.length}</span></div></div>
       ${m('Roll Call', 'Report in once a day. 7, 30 and 90 days earn a medal and bonus XP.', `best ${s.best} d`, null, null, 'roll')}
-      ${m('Intercept Analysis', `Open a new alert that is still active on the radar from its Open chart button in the Telegram channel: +${ALERT_XP} XP each. Required for rank 5: ${ANALYSES_REQ}.`, `${Math.min(s.anTotal || 0, ANALYSES_REQ)}/${ANALYSES_REQ}`, 'How it works', 'g5', 'intercept')}
-      ${m('Chart reading drill', `SMC chart reading with the marks hidden: tap the BOS, IDM, DISR, KLV, the QML and the candle that completes a reclamation; read the trend, the BOS direction, the reclamation step and the QML; name the KLV entry candle (engulfing, harami or star). Required for rank 3: pass ${DRILLS_REQ} drills (daily XP limit ${DAILY_CAP.drill}, but every pass counts). At rank 2 you may miss at most ${DRILL_MISS_MAX}: missing more than 30% fails you and restarts the drills from 0.`, `${Math.min(s.drillOk || 0, DRILLS_REQ)}/${DRILLS_REQ}`, 'Start a drill', 'g3', 'drill')}
       ${m('Field guide', 'Finish a chapter (scroll to its end) for a stripe and XP. Required to leave Recruit: finish all chapters, then choose your service.', `${s.ch.length}/${CHAPTERS.length}`, 'Open the guide', 'g1', 'guide')}
+      ${m('Chart reading drills', `SMC chart reading with the marks hidden: tap the BOS, IDM, DISR, KLV, the QML and the candle that completes a reclamation; read the trend, the BOS direction, the reclamation step and the QML; name the KLV entry candle (engulfing, harami or star). Required for rank 3: pass ${DRILLS_REQ} drills (daily XP limit ${DAILY_CAP.drill}, but every pass counts). At rank 2 you may miss at most ${DRILL_MISS_MAX}: missing more than 30% fails you and restarts the drills from 0.`, `${Math.min(s.drillOk || 0, DRILLS_REQ)}/${DRILLS_REQ}`, 'Start a drill', 'g3', 'drill')}
       ${m('Proficiency Exam', 'Three questions per chapter. Pass with all 3 right for XP. Required for rank 4: pass every chapter. Failing more than 30% of any chapter exam fails you and restarts the exam from chapter 1.', `${examsPassed}/${CHAPTERS.length}`, 'Sit the exam', 'g2', 'exam')}
-      <div class="card"><h4>Live balance <span class="px">from $50</span></h4>
-        <p class="small">Link your live Deriv account and your balance can promote you. Once your live balance reaches an amount below, your XP is raised to that rank's XP, and the missions below that rank are waived. ${Object.entries(BAL_USD).map(([xp, u]) => `${usdTag(+xp)} = ${(+xp).toLocaleString('en-US')} XP`).join(', ')}.</p>
-        <p class="small">If you already have more XP, nothing is taken away. Your highest target is kept even if your balance falls later. Only live USD accounts count (demo accounts and other currencies do not), and the balance is checked each time you open the app.</p>
-        <div id="mdacct"></div></div>`,
+      ${m('Intercept Analysis', `Open a new alert that is still active on the radar from its Open chart button in the Telegram channel: +${ALERT_XP} XP each. Required for rank 5: ${ANALYSES_REQ}.`, `${Math.min(s.anTotal || 0, ANALYSES_REQ)}/${ANALYSES_REQ}`, 'How it works', 'g5', 'intercept')}
+      <div class="card"><h4>${ico('balance')}War Chest <span class="px">from $50</span></h4>
+        <p class="small">Fast-track your rank with your live trading capital. Link your live Deriv account and the app reads your balance. Every rank has a balance target: when your live balance reaches it, you are promoted to that rank straight away and the missions below it are waived.</p>
+        <p class="small">Nothing is ever taken away. If you already have more XP, you keep it, and a rank you reached stays yours even if your balance drops later. Only live USD accounts count (demo accounts and other currencies do not), and your balance is checked each time you open the app.</p>
+        <div id="mdacct"></div></div>
+      <button class="btn wide" id="gbal">View War Chest missions</button>`,
     medals: `<h3 class="ctr" style="margin-top:0">Medals</h3><div class="medals">${Object.entries(MEDALS).map(([k, [t, d]]) => `<div class="medal ${s.medals.includes(k) ? 'on' : ''}">${ico(k)}<b>${t}</b><span>${d}</span></div>`).join('')}</div>`,
     ladder: `<h3 class="ctr" style="margin-top:0">Rank ladder</h3><div class="subtabs ld" role="tablist">${LADTABS.map(([k, tt, ic]) => `<button role="tab" data-ld="${k}" class="${k === ld ? 'on' : ''}" aria-selected="${k === ld}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${tt}</button>`).join('')}</div>` + ldPage(),
   };
   view.innerHTML = `<div class="subtabs" role="tablist">${SUBTABS.map(([k, t, ic]) => `<button role="tab" data-sub="${k}" class="${k === rkSub ? 'on' : ''}" aria-selected="${k === rkSub}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${t}</button>`).join('')}</div>` + pages[rkSub];
-  view.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { rkSub = b.dataset.sub; renderRank(); });
+  view.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { rkSub = b.dataset.sub; balPage = false; renderRank(); });
   view.querySelectorAll('[data-ld]').forEach(b => b.onclick = () => { ldSub = b.dataset.ld; renderRank(); });
   const dh = document.getElementById('mdacct'); if (dh && typeof DerivAcct !== 'undefined') DerivAcct.mount(dh, true);   // Link Deriv button (or the live balance once linked)
   const on = (id, f) => { const e = document.getElementById(id); if (e) e.onclick = f; };
@@ -694,6 +720,9 @@ async function renderRank() {
   const gateGo = [() => (s.ch.length >= CHAPTERS.length ? askBranch(true) : setTab('guide')), renderDrill, renderQuizMenu, renderAnalysis];
   const rq = document.getElementById('reqgo');
   if (rq && gateGo[i]) { rq.onclick = () => gateGo[i](); rq.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); gateGo[i](); } }; }
+  on('gbal', () => { balPage = true; renderRank(); }); on('bback', () => { balPage = false; renderRank(); });
+  on('bchk', async () => { await syncFloor(); renderRank(); });
+  view.querySelectorAll('.bm.lock').forEach(c => c.onclick = () => toast(`<b>Mission locked</b><br>Clear Mission ${+c.dataset.bm} first.`));
   on('g1', () => setTab('guide')); on('g2', renderQuizMenu); on('g3', renderDrill); on('g5', renderAnalysis);
 }
 

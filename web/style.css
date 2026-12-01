@@ -430,3 +430,7 @@ canvas{touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .prow{display:flex;align-items:center;gap:12px;min-height:44px;padding:6px 0;border-top:1px solid var(--edge);cursor:pointer}
 .prow input{width:20px;height:20px;flex:none;accent-color:var(--gold)}
 .rl .usd{font:700 11px var(--mono);color:var(--gold);border:1px solid var(--edge);padding:1px 6px;white-space:nowrap}
+
+.btn.wide{display:block;width:100%;margin:2px 0 14px}
+.bm.lock{opacity:.55;cursor:not-allowed}.bm.done{border-color:var(--gold)}.bm .px .ico{width:14px;height:14px;vertical-align:-2px;margin-right:4px}
+.svch .ico,h3.ctr .ico{vertical-align:-5px;margin-right:8px}
