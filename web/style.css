@@ -426,8 +426,9 @@ canvas{touch-action:pan-y;user-select:none;-webkit-user-select:none}
 #chart{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
 /* ALERTS > Private: one switch row per alert type */
+#alTabs{display:flex;width:100%}#alTabs button{flex:1;justify-content:center;text-align:center}
 .psub{display:flex;gap:6px;overflow-x:auto;margin:10px 0;padding-bottom:4px;scrollbar-width:none}.psub::-webkit-scrollbar{display:none}
-.psub button{flex:1 0 auto;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:6px 12px;border:1px solid var(--edge);background:var(--inner);color:var(--hint);font:600 12px var(--mono);white-space:nowrap}
+.psub button{flex:1 0 auto;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:6px 6px;border:1px solid var(--edge);background:var(--inner);color:var(--hint);font:600 12px var(--mono);white-space:nowrap}
 .psub button em{min-width:20px;padding:1px 6px;border:1px solid var(--edge);font:700 11px var(--mono);font-style:normal;text-align:center;color:var(--hint)}
 .psub button.has em{border-color:var(--gold);color:var(--gold)}
 .psub button.on{background:var(--chipbg);border-color:var(--tan);color:var(--chipfg);box-shadow:inset 0 -3px 0 var(--gold)}
