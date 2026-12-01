@@ -1,7 +1,7 @@
 // Deriv account card, shown at the bottom of the Barracks tab: link with one tap, see the Live and Demo balances, unlink.
 // The card hides itself when the server has linking switched off. Uses api() and esc() from app.js (called later, so load order does not matter).
 const DerivAcct = (() => {
-  let el = null, pending = false, poll = null;
+  let el = null, pending = false, poll = null, compact = false;   // compact: drawn inside another card (the Missions page), without its own card and long notes
 
   const money = (b, c) => b == null ? '-' : Number(b).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (c ? ' ' + esc(c) : '');
   const stopPoll = () => { clearInterval(poll); poll = null; };
@@ -10,11 +10,11 @@ const DerivAcct = (() => {
     if (!el) return;
     if (!rep || rep.enabled === false) { el.innerHTML = ''; return; }
     if (!rep.linked) {
-      el.innerHTML = `<div class="card"><h4>Deriv account</h4>
-        <p class="small">${rep.expired ? 'Your Deriv login ended. ' : ''}Link your Deriv account to see your Live and Demo balances here.</p>
+      const body = `<p class="small">${rep.expired ? 'Your Deriv login ended. ' : ''}${compact ? 'Your Deriv account is not linked yet.' : 'Link your Deriv account to see your Live and Demo balances here.'}</p>
         <p class="small">Deriv has no read-only login, so the link is requested with trading permission. This app only reads your balances and never trades. You can remove its access any time in your Deriv account settings.</p>
         <div class="row"><button class="btn" id="dlink">Link Deriv</button></div>
-        ${pending ? '<p class="small">Log in on the Deriv page, then come back here. Your balances load by themselves.</p>' : ''}</div>`;
+        ${pending ? '<p class="small">Log in on the Deriv page, then come back here. Your balances load by themselves.</p>' : ''}`;
+      el.innerHTML = compact ? body : `<div class="card"><h4>Deriv account</h4>${body}</div>`;
       el.querySelector('#dlink').onclick = start;
       return;
     }
@@ -23,11 +23,12 @@ const DerivAcct = (() => {
       .map((a) => `<p><b>${a.type === 'live' ? 'Live' : a.type === 'demo' ? 'Demo' : esc(a.type || 'Account')}</b> <span class="px">${money(a.balance, a.currency)}</span> <span class="small">${esc(a.id)}</span></p>`).join('');
     const days = rep.expiresAt ? Math.ceil((rep.expiresAt - Date.now()) / 864e5) : null;
     const soon = days !== null && days <= 3;
-    el.innerHTML = `<div class="card"><h4>Deriv account</h4>
+    const linkedBody = `
       ${rep.error ? `<p class="down">${esc(rep.error)}</p>` : rows || '<p class="small">No Deriv accounts were found on this login.</p>'}
       ${soon ? `<p class="small">Your login ends in ${Math.max(days, 0)} day(s). Tap Link Deriv to renew it.</p>` : ''}
       <div class="row"><button class="btn" id="drefresh">Refresh</button>${soon ? '<button class="btn" id="dlink">Link Deriv</button>' : ''}<button class="btn" id="dunlink">Unlink</button></div>
-      <p class="small">Balances are read from Deriv when you open this tab. Unlinking here forgets the login; also remove the app in your Deriv settings.</p></div>`;
+      <p class="small">Balances are read from Deriv when you open this tab. Unlinking here forgets the login; also remove the app in your Deriv settings.</p>`;
+    el.innerHTML = compact ? linkedBody : `<div class="card"><h4>Deriv account</h4>${linkedBody}</div>`;
     el.querySelector('#drefresh').onclick = load;
     const l = el.querySelector('#dlink'); if (l) l.onclick = start;
     el.querySelector('#dunlink').onclick = () => {
@@ -40,7 +41,7 @@ const DerivAcct = (() => {
     if (!el || !el.isConnected) return stopPoll();
     try {
       const rep = await api('/api/link/balances');
-      if (rep.linked) { pending = false; stopPoll(); }
+      if (rep.linked) { pending = false; stopPoll(); if (compact && typeof syncFloor === 'function') syncFloor(); }   // just linked: check the live-balance promotion now
       draw(rep);
     } catch { if (el) el.innerHTML = ''; stopPoll(); }
   }
@@ -57,5 +58,5 @@ const DerivAcct = (() => {
     } catch (e) { if (el) el.insertAdjacentHTML('beforeend', `<p class="down">${esc(e.message)}</p>`); }
   }
 
-  return { mount(host) { stopPoll(); el = host; pending = false; el.innerHTML = ''; load(); } };
+  return { mount(host, inCard) { stopPoll(); el = host; compact = !!inCard; pending = false; el.innerHTML = ''; load(); } };
 })();
