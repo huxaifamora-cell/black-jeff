@@ -435,14 +435,14 @@ canvas{touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .svch .ico,h3.ctr .ico{vertical-align:-5px;margin-right:8px}
 
 /* CONQUEST map: a live canvas (web/conquest.js) with a button row and numbered territory chips */
-.cqwrap{margin:6px 0 8px;border:1px solid var(--tan);background:#28351f;box-shadow:0 0 0 1px #05070380}
-.cqc{display:block;width:100%;height:clamp(420px,66vh,640px);cursor:grab;touch-action:none;outline:none;border:0;background:#28351f}
-.cqc:active{cursor:grabbing}.cqc:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.cqwrap{margin:6px 0 8px;border:1px solid var(--tan);background:#4aa4ec;box-shadow:0 0 0 1px #05070380}
+.cqc{display:block;width:100%;height:clamp(460px,76vh,680px);cursor:pointer;touch-action:manipulation;outline:none;border:0;background:#4aa4ec}
+.cqc:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 .cqbar{display:flex;gap:8px;margin:0 0 8px}.cqbar .cqb{flex:1;padding:9px 6px;font-size:13px;letter-spacing:1px}.cqbar .alt{background:var(--card);border:1px solid var(--edge);color:var(--hint)}
 .cqchips{display:flex;flex-wrap:wrap;gap:6px}
 .cqgroups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin:0 0 12px}
 .cqsess{border-top:2px solid var(--edge);padding-top:6px}.cqsess.done{border-top-color:#8FD14F}
-.cqsn{display:block;margin:0 0 6px;font:700 12px var(--head);letter-spacing:2px;color:var(--tan)}.cqsn small{font:500 10px var(--mono);letter-spacing:0;color:var(--hint);margin-left:4px}
+.cqsn{display:block;margin:0 0 6px;font:700 11px var(--head);letter-spacing:1px;color:var(--tan)}.cqsn small{display:block;margin:2px 0 0;font:500 10px var(--mono);letter-spacing:0;color:var(--hint)}
 .cqsess.done .cqsn{color:#8FD14F}
 @media (min-width:640px){.cqgroups{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .cqchip{min-width:36px;height:34px;padding:0 6px;background:var(--inner);border:2px solid #5d6a4c;color:#8a947a;font:700 12px var(--mono);border-radius:2px}
