@@ -87,7 +87,7 @@ async function resetOnce() {
   kvSet(RESET_FLAG, '1');
 }
 async function rk() {
-  if (RKS) return RKS;
+  if (RKS) { if (Date.now() - floorAt > 60000) syncFloor(); return RKS; }   // a live-balance promotion is re-checked at most once a minute
   await resetOnce();
   let s; try { s = JSON.parse(await kvGet('sork_rank') || 'null'); } catch { s = null; }
   if (s && s.owner && myId() && s.owner !== myId()) s = null;   // saved by another account: never show it as this person's
@@ -96,7 +96,25 @@ async function rk() {
   if (RKS.rank == null) RKS.rank = rankOf(RKS);
   if (RKS.d.date !== today()) RKS.d = { date: today(), drill: 0 };
   capXp(RKS);
+  syncFloor();   // not awaited: a balance promotion arrives a moment later as a toast
   return RKS;
+}
+// Live Deriv balance as a rank requirement: the server reads the linked LIVE balance and returns the XP floor it has earned (server/balancerank.js: $50 = 550 XP ...).
+// If the person has less XP than that floor, their XP is raised to it, and the missions below that rank are waived. The floor never goes down.
+let floorAt = 0;
+async function syncFloor() {
+  floorAt = Date.now();
+  let r; try { r = await api('/api/rank/floor'); } catch { return; }
+  const s = RKS, f = Math.floor(Number(r && r.xp) || 0); if (!s) return;
+  const hadBal = s.bal || 0;
+  if (f > hadBal) s.bal = f;
+  if (!s.bal) return;
+  const before = s.xp; if (s.xp < s.bal) s.xp = s.bal;
+  const pm = promoMsg(s);
+  if (s.xp === before && !pm && s.bal === hadBal) return;                    // nothing new
+  rkSave();
+  toast(`<b>Live balance verified</b>${s.xp > before ? `<br>XP raised to ${s.xp} (+${s.xp - before})` : ''}${pm ? '<br>' + pm : ''}`, true);
+  if (needsBranch(s)) setTimeout(() => askBranch(), 2400);
 }
 const rkSave = () => { if (myId()) RKS.owner = myId(); kvSet('sork_rank', JSON.stringify(RKS)); rkHeader(); };
 const rankIdx = (xp, s = RKS) => { let i = 0; ladder(s).forEach((r, k) => { if (xp >= r[1]) i = k; }); return i; };   // the rank XP alone would give
@@ -132,8 +150,8 @@ const GATES = [
 ];
 // The rank the person actually holds: the XP rank, held back at the first rank whose requirement is not met yet.
 function rankOf(s) {
-  const xpRank = rankIdx(s.xp, s); let i = 0;
-  while (i < xpRank && (!GATES[i] || GATES[i].ok(s))) i++;
+  const xpRank = rankIdx(s.xp, s), balRank = (s.bal || 0) > 0 ? rankIdx(s.bal, s) : 0; let i = 0;   // a live-balance promotion skips the missions below the rank it reached
+  while (i < xpRank && (i < balRank || !GATES[i] || GATES[i].ok(s))) i++;
   return i;
 }
 // XP stops counting at the promotion line: while the mission that leads out of the held rank is not done, XP cannot go past the XP of the next rank.
@@ -672,7 +690,7 @@ async function renderRank() {
 }
 
 // ---- choosing a service once the Field guide is finished: Army, Navy or Air Force (a permanent choice). Choosing it is what promotes the person out of Recruit.
-const needsBranch = s => s.ch.length >= CHAPTERS.length && !s.branch;
+const needsBranch = s => (s.ch.length >= CHAPTERS.length || (s.bal || 0) > 0) && !s.branch;   // a balance promotion also asks for the service
 let bpAsked = false;
 // What choosing a service unlocks. Shown on the service picker, the Rank page and in the confirmation. Edit this list to change the wording everywhere.
 const SERVICE_PERKS = ['Copy trading', 'Other service features'];
