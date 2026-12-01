@@ -468,18 +468,18 @@ const PA_NAME = { S: 'Structure', O: 'Order flow', R: 'Reclamation', K: 'Key lev
 let paGroup = '';   // the open submenu under Alerts > Private
 async function renderPrivateAlerts(me, types) {
   let symbols = []; try { symbols = (await api('/api/symbols')).symbols; } catch { /* the symbol list is optional: without it the alerts stay on for every symbol */ }
-  const on = new Set(me.private_alerts || []), onSym = new Set(me.private_symbols || []), pick = symbols.filter(s => s.available !== false), groups = [...new Set(types.map(t => t.group))];
+  const on = new Set(me.private_alerts || []), off = new Set(me.private_symbols_off || []), pick = symbols.filter(s => s.available !== false), groups = [...new Set(types.map(t => t.group))];
   if (!groups.includes(paGroup)) paGroup = groups[0];
   const save = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ private_alerts: [...on] }) }); };
-  const saveSym = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ private_symbols: [...onSym] }) }); };
+  const saveSym = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ private_symbols_off: [...off] }) }); };
   const inG = g => types.filter(t => t.group === g), nOn = g => inG(g).filter(t => on.has(t.id)).length;
   const count = () => {
     const n = document.getElementById('paN'); if (n) n.textContent = on.size ? ` \u00B7 ${on.size} on` : ' \u00B7 all off';
     view.querySelectorAll('#paNav button').forEach(b => { const c = nOn(b.dataset.pg); b.querySelector('em').textContent = c; b.classList.toggle('has', c > 0); });
   };
-  const symCount = () => { const n = document.getElementById('psN'); if (n) n.textContent = onSym.size ? `${onSym.size} symbol${onSym.size > 1 ? 's' : ''} picked` : 'All symbols'; };
+  const symCount = () => { const n = document.getElementById('psN'); if (n) n.textContent = `${pick.filter(s => !off.has(s.id)).length} of ${pick.length} on`; };
   const symRows = q => pick.filter(s => symHit(q, s.id, s.short, s.name))
-    .map(s => `<label class="prow"><input type="checkbox" class="ps" value="${esc(s.id)}" ${onSym.has(s.id) ? 'checked' : ''}><span>${esc(s.short)}</span></label>`).join('') || '<p class="mut small">No symbol found.</p>';
+    .map(s => `<label class="prow"><input type="checkbox" class="ps" value="${esc(s.id)}" ${off.has(s.id) ? '' : 'checked'}><span>${esc(s.short)}</span></label>`).join('') || '<p class="mut small">No symbol found.</p>';
   const body = () => `<div class="card"><h4>${esc(PA_NAME[paGroup] || paGroup)}</h4><div class="row"><button class="chip" data-g="${esc(paGroup)}" data-v="1">All on</button><button class="chip" data-g="${esc(paGroup)}" data-v="0">All off</button></div>` +
     inG(paGroup).map(t => `<label class="prow"><input type="checkbox" class="pa" value="${esc(t.id)}" ${on.has(t.id) ? 'checked' : ''}><span>${esc(t.label)}</span></label>`).join('') + '</div>';
   view.innerHTML = alTabs() + `<h3 style="margin-top:0">Private alerts<span id="paN"></span></h3>` +
@@ -487,8 +487,8 @@ async function renderPrivateAlerts(me, types) {
     `<div class="row"><button class="btn" id="paOff">Turn all off</button></div>` +
     `<div class="snav" id="paNav">${SNAV.filter(x => groups.includes(x[0])).map(([c, name, ic]) => `<button data-pg="${c}" class="${c === paGroup ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic}"/></svg><span>${name}</span><em></em></button>`).join('')}</div>` +
     `<div id="paBody">${body()}</div>` +
-    (pick.length ? `<div class="card"><h4>Symbols &middot; <span id="psN"></span></h4><p class="small">Pick the symbols you want private alerts for. Your switched-on alerts above then apply only to them. Pick none and they apply to every symbol.</p>` +
-      `<div class="row"><button class="chip" id="psAll">All symbols</button></div>${searchBox('psSearch', '', 'Search symbols (e.g. V75, 100 1s)')}<div class="plist" id="psList">${symRows('')}</div></div>` : '') +
+    (pick.length ? `<div class="card"><h4>Symbols &middot; <span id="psN"></span></h4><p class="small">All symbols are on by default. Switch off the symbols you do not want private alerts for. Your switched-on alerts above apply to the symbols that stay on.</p>` +
+      `<div class="row"><button class="chip" id="psOn">All on</button><button class="chip" id="psOff">All off</button></div>${searchBox('psSearch', '', 'Search symbols (e.g. V75, 100 1s)')}<div class="plist" id="psList">${symRows('')}</div></div>` : '') +
     (me.muted.length ? `<p class="small">Muted symbols: ${me.muted.map(esc).join(', ')} <button class="chip" id="unmute">Unmute all</button></p>` : '');
   const bindBody = () => {
     view.querySelectorAll('.pa').forEach(cb => cb.onchange = async () => { cb.checked ? on.add(cb.value) : on.delete(cb.value); count(); await save(); });
@@ -497,10 +497,11 @@ async function renderPrivateAlerts(me, types) {
       view.querySelectorAll('.pa').forEach(cb => { cb.checked = on.has(cb.value); }); count(); await save();
     });
   };
-  const bindSym = () => view.querySelectorAll('.ps').forEach(cb => cb.onchange = async () => { cb.checked ? onSym.add(cb.value) : onSym.delete(cb.value); symCount(); await saveSym(); });
+  const bindSym = () => view.querySelectorAll('.ps').forEach(cb => cb.onchange = async () => { cb.checked ? off.delete(cb.value) : off.add(cb.value); symCount(); await saveSym(); });
   symCount(); bindSym();
   const ps = document.getElementById('psSearch'); if (ps) ps.oninput = () => { document.getElementById('psList').innerHTML = symRows(ps.value); bindSym(); };   // only the list is redrawn, so the keyboard stays open
-  const pa = document.getElementById('psAll'); if (pa) pa.onclick = async () => { onSym.clear(); document.getElementById('psList').innerHTML = symRows(ps.value); bindSym(); symCount(); await saveSym(); };
+  const allSym = v => async () => { off.clear(); if (!v) pick.forEach(s => off.add(s.id)); document.getElementById('psList').innerHTML = symRows(ps.value); bindSym(); symCount(); await saveSym(); };
+  const pOn = document.getElementById('psOn'); if (pOn) { pOn.onclick = allSym(true); document.getElementById('psOff').onclick = allSym(false); }
   count(); bindAlTabs(); bindBody();
   view.querySelectorAll('#paNav button').forEach(b => b.onclick = () => {   // switching submenu only redraws the list below it
     paGroup = b.dataset.pg; document.getElementById('paBody').innerHTML = body(); bindBody();
