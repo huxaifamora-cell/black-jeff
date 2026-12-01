@@ -460,21 +460,35 @@ const alertHtml = (a, withOpen, xpb = {}) => `<details class="arow"><summary><sp
 let alTab = 'general';
 const alTabs = () => `<div class="pills" id="alTabs"><button data-at="general" class="${alTab === 'general' ? 'on' : ''}">General</button><button data-at="private" class="${alTab === 'private' ? 'on' : ''}">Private</button></div>`;
 const bindAlTabs = () => view.querySelectorAll('#alTabs button').forEach(b => b.onclick = () => { alTab = b.dataset.at; renderAlerts(); });
+let paGroup = '';   // the open submenu under Alerts > Private
 function renderPrivateAlerts(me, types) {
   const on = new Set(me.private_alerts || []), groups = [...new Set(types.map(t => t.group))];
+  if (!groups.includes(paGroup)) paGroup = groups[0];
   const save = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ private_alerts: [...on] }) }); };
-  const count = () => { const n = document.getElementById('paN'); if (n) n.textContent = on.size ? ` \u00B7 ${on.size} on` : ' \u00B7 all off'; };
+  const inG = g => types.filter(t => t.group === g), nOn = g => inG(g).filter(t => on.has(t.id)).length;
+  const count = () => {
+    const n = document.getElementById('paN'); if (n) n.textContent = on.size ? ` \u00B7 ${on.size} on` : ' \u00B7 all off';
+    view.querySelectorAll('.psub button').forEach(b => { const c = nOn(b.dataset.pg); b.querySelector('em').textContent = c; b.classList.toggle('has', c > 0); });
+  };
+  const body = () => `<div class="card"><h4>${esc(paGroup)}</h4><div class="row"><button class="chip" data-g="${esc(paGroup)}" data-v="1">All on</button><button class="chip" data-g="${esc(paGroup)}" data-v="0">All off</button></div>` +
+    inG(paGroup).map(t => `<label class="prow"><input type="checkbox" class="pa" value="${esc(t.id)}" ${on.has(t.id) ? 'checked' : ''}><span>${esc(t.label)}</span></label>`).join('') + '</div>';
   view.innerHTML = alTabs() + `<h3 style="margin-top:0">Private alerts<span id="paN"></span></h3>` +
     `<p class="small">Switch on the alerts you want as private messages from the bot. They are all off until you turn them on. General alerts (channel and group) are not affected.</p>` +
     `<div class="row"><button class="btn" id="paOff">Turn all off</button></div>` +
-    groups.map(g => `<div class="card"><h4>${esc(g)}</h4><div class="row"><button class="chip" data-g="${esc(g)}" data-v="1">All on</button><button class="chip" data-g="${esc(g)}" data-v="0">All off</button></div>` +
-      types.filter(t => t.group === g).map(t => `<label class="prow"><input type="checkbox" class="pa" value="${esc(t.id)}" ${on.has(t.id) ? 'checked' : ''}><span>${esc(t.label)}</span></label>`).join('') + '</div>').join('') +
+    `<div class="psub">${groups.map(g => `<button data-pg="${esc(g)}" class="${g === paGroup ? 'on' : ''}"><span>${esc(g)}</span><em></em></button>`).join('')}</div>` +
+    `<div id="paBody">${body()}</div>` +
     (me.muted.length ? `<p class="small">Muted symbols: ${me.muted.map(esc).join(', ')} <button class="chip" id="unmute">Unmute all</button></p>` : '');
-  count(); bindAlTabs();
-  view.querySelectorAll('.pa').forEach(cb => cb.onchange = async () => { cb.checked ? on.add(cb.value) : on.delete(cb.value); count(); await save(); });
-  view.querySelectorAll('[data-g]').forEach(b => b.onclick = async () => {
-    types.filter(t => t.group === b.dataset.g).forEach(t => b.dataset.v === '1' ? on.add(t.id) : on.delete(t.id));
-    view.querySelectorAll('.pa').forEach(cb => { cb.checked = on.has(cb.value); }); count(); await save();
+  const bindBody = () => {
+    view.querySelectorAll('.pa').forEach(cb => cb.onchange = async () => { cb.checked ? on.add(cb.value) : on.delete(cb.value); count(); await save(); });
+    view.querySelectorAll('[data-g]').forEach(b => b.onclick = async () => {
+      inG(b.dataset.g).forEach(t => b.dataset.v === '1' ? on.add(t.id) : on.delete(t.id));
+      view.querySelectorAll('.pa').forEach(cb => { cb.checked = on.has(cb.value); }); count(); await save();
+    });
+  };
+  count(); bindAlTabs(); bindBody();
+  view.querySelectorAll('.psub button').forEach(b => b.onclick = () => {   // switching submenu only redraws the list below it
+    paGroup = b.dataset.pg; document.getElementById('paBody').innerHTML = body(); bindBody();
+    view.querySelectorAll('.psub button').forEach(x => x.classList.toggle('on', x === b));
   });
   document.getElementById('paOff').onclick = async () => { on.clear(); view.querySelectorAll('.pa').forEach(cb => { cb.checked = false; }); count(); await save(); };
   const um = document.getElementById('unmute'); if (um) um.onclick = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ muted: [] }) }); renderAlerts(); };
