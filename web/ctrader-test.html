@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Link cTrader (test)</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 16px; font: 15px/1.45 system-ui, sans-serif; background: #0b0f14; color: #e6edf3; }
+  h1 { font-size: 18px; margin: 0 0 4px; } h2 { font-size: 14px; margin: 18px 0 6px; color: #9fb3c8; text-transform: uppercase; letter-spacing: .05em; }
+  p.s { margin: 0 0 12px; color: #9fb3c8; }
+  button { font: inherit; padding: 10px 14px; margin: 0 8px 8px 0; border: 0; border-radius: 8px; background: #2f81f7; color: #fff; }
+  button.g { background: #30363d; }
+  .card { background: #151b23; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+  .ok { color: #3fb950; } .bad { color: #f85149; }
+  pre { margin: 0; white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; color: #c9d1d9; }
+  details { margin-top: 12px; } summary { color: #9fb3c8; }
+</style>
+</head>
+<body>
+<h1>Link cTrader (test)</h1>
+<p class="s">Sign in with your cTrader ID, then see what comes back. Read-only unless the server is set to the trading scope. Nothing here is traded.</p>
+<div>
+  <button id="link">Link cTrader</button>
+  <button id="refresh" class="g">Refresh</button>
+  <button id="unlink" class="g">Unlink</button>
+</div>
+<div id="out"><div class="card">Loading…</div></div>
+<script>
+  const tg = window.Telegram && Telegram.WebApp;
+  if (tg) { tg.ready(); tg.expand(); }
+  const out = document.getElementById('out');
+  async function api(path, method) {
+    const r = await fetch(path, { method: method || 'GET', headers: { 'x-telegram-init-data': (tg && tg.initData) || '' } });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || ('error ' + r.status));
+    return data;
+  }
+  // Everything is shown with textContent, never as HTML.
+  const card = (text, cls) => { const d = document.createElement('div'); d.className = 'card' + (cls ? ' ' + cls : ''); d.textContent = text; return d; };
+  const head = (text) => { const h = document.createElement('h2'); h.textContent = text; return h; };
+  const raw = (obj, label) => { const d = document.createElement('details'), s = document.createElement('summary'), p = document.createElement('pre');
+    s.textContent = label || 'Raw answer (secrets hidden)'; p.textContent = JSON.stringify(obj, null, 2); d.append(s, p); return d; };
+
+  function render(rep) {
+    out.replaceChildren();
+    if (rep.enabled === false) { out.append(card('cTrader linking is not set up on this server (needs CTRADER_CLIENT_ID, CTRADER_CLIENT_SECRET and a 32+ character link key).', 'bad')); return; }
+    if (!rep.linked) { out.append(card(rep.expired ? 'The cTrader login ended. Tap Link cTrader again.' : 'Not linked yet. Tap Link cTrader.')); return; }
+    out.append(card('Linked. Scope requested: ' + rep.scopeRequested + '. Permission cTrader reports: ' + (rep.permissionScope === undefined ? 'unknown' : rep.permissionScope) + '. Login valid until ' + new Date(rep.expiresAt).toLocaleString()));
+    out.append(head('Steps'));
+    for (const s of rep.steps) out.append(card((s.ok ? 'OK  ' : 'FAILED  ') + s.name + (s.detail ? ': ' + s.detail : ''), s.ok ? 'ok' : 'bad'));
+    out.append(head('Accounts'));
+    if (!rep.accounts.length) out.append(card('No accounts came back. If your Deriv cTrader account is not listed, Deriv may not allow Open API access.', 'bad'));
+    for (const a of rep.accounts) {
+      out.append(card((a.live ? 'LIVE' : 'DEMO') + '  id ' + a.id + '  login ' + a.login + '  ' + (a.broker || a.brokerName || '') + '  balance ' + (a.balance !== undefined ? a.balance : 'unknown') + (a.error ? '  (' + a.error + ')' : ''), a.error ? 'bad' : 'ok'));
+      if (a.positions) {
+        if (!a.positions.length) out.append(card('No open positions on ' + a.id + '.'));
+        for (const p of a.positions) out.append(card(['position ' + p.positionId, p.symbol, 'side ' + p.side, 'volume ' + p.volume, 'price ' + p.price, 'SL ' + p.stopLoss, 'TP ' + p.takeProfit].join('   ')));
+        if (a.positionFields && a.positionFields.length) out.append(card('Position fields: ' + a.positionFields.join(', ')));
+      }
+    }
+    out.append(raw(rep.accounts, 'Raw accounts (secrets hidden)'));
+  }
+  async function load() { try { render(await api('/api/ctrader/accounts')); } catch (e) { out.replaceChildren(card(e.message, 'bad')); } }
+  document.getElementById('refresh').onclick = load;
+  document.getElementById('link').onclick = async () => {
+    try { const { url } = await api('/api/ctrader/start'); if (tg && tg.openLink) tg.openLink(url); else window.open(url, '_blank'); out.replaceChildren(card('Log in on the cTrader page, then come back here and tap Refresh.')); }
+    catch (e) { out.replaceChildren(card(e.message, 'bad')); }
+  };
+  document.getElementById('unlink').onclick = async () => { try { await api('/api/ctrader/unlink', 'POST'); } catch (e) { /* shown by load */ } load(); };
+  load();
+</script>
+</body>
+</html>
