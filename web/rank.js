@@ -142,6 +142,7 @@ const usdTag = xp => { const n = BAL_USD[xp]; return n ? '$' + (n >= 1e6 ? n / 1
 const BAL_STEPS = Object.keys(BAL_USD).map(Number).sort((a, b) => a - b).map(xp => ({ xp, usd: BAL_USD[xp] }));
 const balDone = (s, st) => (s.bal || 0) >= st.xp;
 const balNext = s => BAL_STEPS.findIndex(st => !balDone(s, st));   // index of the mission to do now; -1 when all are cleared
+const TERRITORY = ['Beachhead', 'Outpost', 'Ridgeline', 'Crossroads', 'River Crossing', 'Forward Base', 'Fortress', 'Harbor', 'Airfield', 'Stronghold', 'Highlands', 'Citadel', 'Iron Gate', 'Command Bunker', 'Supreme HQ'];   // one per BAL_STEPS entry, lowest first
 const usdFull = n => '$' + n.toLocaleString('en-US');
 const withXp = names => names.map((n, k) => [n, RANK_XP[k]]);
 const BRANCHES = {
@@ -642,7 +643,7 @@ const XPHEAD = {
   air: '<svg viewBox="0 0 56 28"><g class="ct"><path d="M0 13h24" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M6 17h18" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/><path d="M10 9h14" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/></g><path d="M55 14L41 12 31 3h-4l5 9h-8l-3-4h-2l2 6-2 6h2l3-4h8l-5 9h4l10-9 14-2z" fill="#E4ECF3" stroke="#0B2540" stroke-width="1.1" stroke-linejoin="round"/><path d="M44 13.2l5 .8-5 .8z" fill="#0B2540"/></svg>',
   navy: '<svg viewBox="0 0 56 28"><g class="wk"><path d="M0 22q4-3 8 0t8 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M4 26q4-3 8 0t8 0" stroke="#fff" stroke-width="1.5" fill="none" stroke-linecap="round" opacity=".7"/></g><g class="ship"><path d="M14 17h40l-5 6H19z" fill="#6B7886" stroke="#1F2A36" stroke-width="1"/><path d="M22 17v-4h9v4M31 17v-7h6v7M37 17v-3h5v3" fill="#8D99A6" stroke="#1F2A36" stroke-width="1"/><path d="M42 14.5h11" stroke="#1F2A36" stroke-width="2" stroke-linecap="round"/><path d="M34 10V4M31 6h6" stroke="#1F2A36" stroke-width="1.2"/></g></svg>',
 };
-let rkSub = 'rank', ldSub = null, balPage = false;   // balPage: the War Chest missions list is open under Missions   // ldSub: the open page of the Rank ladder tab (shared ranks, one service, or missions); null = your own service
+let rkSub = 'rank', ldSub = null, balPage = false, balSel = null;   // balPage: the CONQUEST missions list is open under Missions   // ldSub: the open page of the Rank ladder tab (shared ranks, one service, or missions); null = your own service
 const LADTABS = [
   ['base', 'Shared ranks', '<path d="M5 10.5l7-5 7 5M5 15.5l7-5 7 5M5 20.5l7-5 7 5M12 1.5v2"/>'],
   ['army', 'Army rank', ICON.army], ['navy', 'Navy rank', ICON.navy], ['air', 'Air Force rank', ICON.air],
@@ -675,21 +676,35 @@ async function renderRank() {
       ${sv.ranks.map((r, n) => lrow(r, n + 1, ld, s.branch === ld && n + 1 <= i, n < GATES.length ? GATES[n].short : '')).join('')}
       ${s.branch ? '' : `<p class="small">Finish the Field guide to choose your service.</p>`}`;
   };
-  // The War Chest missions: one per live balance target, taken strictly in order. Cleared = target reached; open = the next one to do; locked = a lower mission is still open.
+  // The CONQUEST map: one territory per live balance target, taken strictly in order (see BAL_STEPS). Conquered = target reached; contested = the next one to take;
+  // fogged = a lower territory is still held by the enemy, so it cannot be opened yet.
   const balPageHtml = () => {
     const nx = balNext(s), cleared = nx < 0 ? BAL_STEPS.length : nx;
-    const cards = BAL_STEPS.map((st, k) => {
-      const pos = RANK_XP.indexOf(st.xp) + 1, rn = s.branch ? rankName(pos, s) : `Rank ${pos + 1}`;
-      const state = k < cleared ? 'done' : k === nx ? 'open' : 'lock';
-      const tag = state === 'done' ? `${ico('check')}CLEARED` : state === 'open' ? 'ACTIVE' : `${ico('lock')}LOCKED`;
-      const body = state === 'done' ? `<p class="small">Target reached. You hold at least the rank of ${esc(rn)} (${st.xp.toLocaleString('en-US')} XP).</p>`
-        : state === 'open' ? `<p class="small"><b>Objective:</b> bring your live USD balance to ${usdFull(st.usd)}. Reaching it promotes you to <b>${esc(rn)}</b> (${st.xp.toLocaleString('en-US')} XP) and waives the missions below that rank.</p><div id="mdacct"></div><div class="row"><button class="btn" id="bchk">Check my balance</button></div>`
-        : `<p class="small">Target ${usdFull(st.usd)} for the rank of ${esc(rn)}. Clear Mission ${k} first to unlock this one.</p>`;
-      return `<div class="card bm ${state}" data-bm="${k}"><h4>Mission ${k + 1} &middot; ${usdFull(st.usd)} <span class="px">${tag}</span></h4>${body}</div>`;
+    if (balSel == null || balSel > Math.min(cleared, BAL_STEPS.length - 1)) balSel = Math.min(cleared, BAL_STEPS.length - 1);
+    const R = 31, XS = [62, 180, 298], pos = k => { const row = Math.floor(k / 3), c = k % 3; return [XS[row % 2 ? 2 - c : c], 452 - row * 98]; };
+    const hex = (x, y) => [[0, -R], [.866 * R, -R / 2], [.866 * R, R / 2], [0, R], [-.866 * R, R / 2], [-.866 * R, -R / 2]].map(([dx, dy]) => `${(x + dx).toFixed(1)},${(y + dy).toFixed(1)}`).join(' ');
+    let road = '', roadDone = '';
+    for (let k = 1; k < BAL_STEPS.length; k++) { const [x0, y0] = pos(k - 1), [x1, y1] = pos(k), seg = `M${x0} ${y0}L${x1} ${y1}`; if (k <= cleared) roadDone += seg; else road += seg; }
+    const nodes = BAL_STEPS.map((st, k) => {
+      const [x, y] = pos(k), state = k < cleared ? 'done' : k === nx ? 'open' : 'lock';
+      const badge = state === 'done' ? ICON.wk30 : state === 'lock' ? ICON.lock : ICON.drill.slice(0, 0) + '<circle cx="12" cy="12" r="3"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>';   // flag / padlock / crosshair
+      return `<g class="tr ${state}${k === balSel ? ' sel' : ''}" data-bm="${k}" role="button" tabindex="0" aria-label="${esc(TERRITORY[k])}: ${usdFull(st.usd)}, ${state === 'done' ? 'conquered' : state === 'open' ? 'contested' : 'locked'}">
+        <polygon points="${hex(x, y)}"/><text x="${x}" y="${y + 5}" class="tv">${usdTag(st.xp)}</text>
+        <g class="tb" transform="translate(${x - 8} ${y - R - 3}) scale(.66)">${badge}</g><text x="${x}" y="${y + R + 13}" class="tn">${esc(TERRITORY[k])}</text></g>`;
     }).join('');
-    return `<div class="row"><button class="back" id="bback">&#8249; Missions</button><span class="px">${cleared}/${BAL_STEPS.length} cleared</span></div>
-      <h3 class="ctr">${ico('balance')}War Chest missions</h3>
-      <p class="small">Clear these in order, lowest target first. A higher mission stays locked until every mission below it is cleared, so you cannot skip ahead.</p>${cards}`;
+    const map = `<svg class="tmap" viewBox="0 0 360 500" role="group" aria-label="CONQUEST map: ${cleared} of ${BAL_STEPS.length} territories conquered">
+      <g class="grid">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<path d="M${i * 40} 0V500"/>`).join('')}${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => `<path d="M0 ${i * 40}H360"/>`).join('')}</g>
+      <path class="road" d="${road}"/><path class="road done" d="${roadDone}"/>${nodes}</svg>`;
+    const st = BAL_STEPS[balSel], k = balSel, rp = RANK_XP.indexOf(st.xp) + 1, rn = s.branch ? rankName(rp, s) : `Rank ${rp + 1}`;
+    const state = k < cleared ? 'done' : 'open', xpTxt = st.xp.toLocaleString('en-US');
+    const detail = state === 'done'
+      ? `<p class="small">Territory conquered. Your live balance has reached ${usdFull(st.usd)}, so you hold at least the rank of <b>${esc(rn)}</b> (${xpTxt} XP).</p>`
+      : `<p class="small"><b>Objective:</b> bring your live USD balance to ${usdFull(st.usd)}. Taking this territory promotes you to <b>${esc(rn)}</b> (${xpTxt} XP) and waives the missions below that rank.</p><div id="mdacct"></div><div class="row"><button class="btn" id="bchk">Check my balance</button></div>`;
+    return `<div class="row"><button class="back" id="bback">&#8249; Missions</button><span class="px">${cleared}/${BAL_STEPS.length} conquered</span></div>
+      <h3 class="ctr">${ico('balance')}CONQUEST</h3>
+      <p class="small">Take the territories in order, from the beachhead up to Supreme Headquarters. A territory stays fogged until every one below it is conquered, so you cannot skip ahead. Tap a territory to read its orders.</p>
+      ${map}
+      <div class="card tdet ${state}"><h4>Mission ${k + 1} &middot; ${esc(TERRITORY[k])} <span class="px">${usdFull(st.usd)}</span></h4>${detail}</div>`;
   };
   const pages = {
     rank: `<h3 class="ctr" style="margin-top:0">Service record</h3>
@@ -703,11 +718,11 @@ async function renderRank() {
       ${m('Chart reading drills', `SMC chart reading with the marks hidden: tap the BOS, IDM, DISR, KLV, the QML and the candle that completes a reclamation; read the trend, the BOS direction, the reclamation step and the QML; name the KLV entry candle (engulfing, harami or star). Required for rank 3: pass ${DRILLS_REQ} drills (daily XP limit ${DAILY_CAP.drill}, but every pass counts). At rank 2 you may miss at most ${DRILL_MISS_MAX}: missing more than 30% fails you and restarts the drills from 0.`, `${Math.min(s.drillOk || 0, DRILLS_REQ)}/${DRILLS_REQ}`, 'Start a drill', 'g3', 'drill')}
       ${m('Proficiency Exam', 'Three questions per chapter. Pass with all 3 right for XP. Required for rank 4: pass every chapter. Failing more than 30% of any chapter exam fails you and restarts the exam from chapter 1.', `${examsPassed}/${CHAPTERS.length}`, 'Sit the exam', 'g2', 'exam')}
       ${m('Intercept Analysis', `Open a new alert that is still active on the radar from its Open chart button in the Telegram channel: +${ALERT_XP} XP each. Required for rank 5: ${ANALYSES_REQ}.`, `${Math.min(s.anTotal || 0, ANALYSES_REQ)}/${ANALYSES_REQ}`, 'How it works', 'g5', 'intercept')}
-      <div class="card"><h4>${ico('balance')}War Chest <span class="px">from $50</span></h4>
+      <div class="card"><h4>${ico('balance')}CONQUEST <span class="px">from $50</span></h4>
         <p class="small">Fast-track your rank with your live trading capital. Link your live Deriv account and the app reads your balance. Every rank has a balance target: when your live balance reaches it, you are promoted to that rank straight away and the missions below it are waived.</p>
         <p class="small">Nothing is ever taken away. If you already have more XP, you keep it, and a rank you reached stays yours even if your balance drops later. Only live USD accounts count (demo accounts and other currencies do not), and your balance is checked each time you open the app.</p>
         <div id="mdacct"></div></div>
-      <button class="btn wide" id="gbal">View War Chest missions</button>`,
+      <button class="btn wide" id="gbal">View CONQUEST missions</button>`,
     medals: `<h3 class="ctr" style="margin-top:0">Medals</h3><div class="medals">${Object.entries(MEDALS).map(([k, [t, d]]) => `<div class="medal ${s.medals.includes(k) ? 'on' : ''}">${ico(k)}<b>${t}</b><span>${d}</span></div>`).join('')}</div>`,
     ladder: `<h3 class="ctr" style="margin-top:0">Rank ladder</h3><div class="subtabs ld" role="tablist">${LADTABS.map(([k, tt, ic]) => `<button role="tab" data-ld="${k}" class="${k === ld ? 'on' : ''}" aria-selected="${k === ld}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${tt}</button>`).join('')}</div>` + ldPage(),
   };
@@ -720,9 +735,12 @@ async function renderRank() {
   const gateGo = [() => (s.ch.length >= CHAPTERS.length ? askBranch(true) : setTab('guide')), renderDrill, renderQuizMenu, renderAnalysis];
   const rq = document.getElementById('reqgo');
   if (rq && gateGo[i]) { rq.onclick = () => gateGo[i](); rq.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); gateGo[i](); } }; }
-  on('gbal', () => { balPage = true; renderRank(); }); on('bback', () => { balPage = false; renderRank(); });
+  on('gbal', () => { balPage = true; balSel = null; renderRank(); }); on('bback', () => { balPage = false; renderRank(); });
   on('bchk', async () => { await syncFloor(); renderRank(); });
-  view.querySelectorAll('.bm.lock').forEach(c => c.onclick = () => toast(`<b>Mission locked</b><br>Clear Mission ${+c.dataset.bm} first.`));
+  view.querySelectorAll('.tr[data-bm]').forEach(c => {
+    const go = () => { const k = +c.dataset.bm; if (c.classList.contains('lock')) toast(`<b>Territory fogged</b><br>Conquer ${esc(TERRITORY[k - 1])} (Mission ${k}) first.`); else { balSel = k; renderRank(); } };
+    c.onclick = go; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+  });
   on('g1', () => setTab('guide')); on('g2', renderQuizMenu); on('g3', renderDrill); on('g5', renderAnalysis);
 }
 
