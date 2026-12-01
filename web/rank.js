@@ -144,6 +144,48 @@ const balDone = (s, st) => (s.bal || 0) >= st.xp;
 const balNext = s => BAL_STEPS.findIndex(st => !balDone(s, st));   // index of the mission to do now; -1 when all are cleared
 const TERRITORY = ['Beachhead', 'Outpost', 'Ridgeline', 'Crossroads', 'River Crossing', 'Forward Base', 'Fortress', 'Harbor', 'Airfield', 'Stronghold', 'Highlands', 'Citadel', 'Iron Gate', 'Command Bunker', 'Supreme HQ'];   // one per BAL_STEPS entry, lowest first
 const usdFull = n => '$' + n.toLocaleString('en-US');
+// ---- CONQUEST map (drawn like the Route to target map): terrain with contour lines, one territory per live balance target, square waypoints, flags planted on
+// the territories already taken, a dashed road to the next one and fog over the rest. Territory k (0-based) is BAL_STEPS[k] / TERRITORY[k].
+const CQ_POS = (() => { const xs = [96, 262, 118, 246, 84, 270, 122, 240, 92, 268, 132, 228, 98, 262, 180]; return xs.map((x, k) => [x, k === xs.length - 1 ? 84 : 664 - k * 40.8]); })();
+function cqBlob(cx, cy, r, seed) {   // a closed, smooth, irregular outline: a territory border or a contour line
+  const n = 14, pts = [];
+  for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI, w = 1 + .2 * Math.sin(a * 3 + seed) + .1 * Math.sin(a * 5 + seed * 2.3); pts.push([cx + Math.cos(a) * r * w * 1.2, cy + Math.sin(a) * r * w * .9]); }
+  const f = v => v.toFixed(1); let d = `M${f(pts[0][0])} ${f(pts[0][1])}`;
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i + n - 1) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+    d += `C${f(p1[0] + (p2[0] - p0[0]) / 6)} ${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`;
+  }
+  return d + 'Z';
+}
+function conquestMapSvg(cleared, nx, sel) {
+  const W = 360, H = 744, total = BAL_STEPS.length;
+  const grid = [1, 2, 3, 4, 5].map(i => `<path d="M${i * 60} 0V${H}"/>`).join('') + Array.from({ length: 11 }, (_, i) => `<path d="M0 ${(i + 1) * 61}H${W}"/>`).join('');
+  const coords = 'ABCDEF'.split('').map((c, i) => `<text x="${i * 60 + 4}" y="12">${c}</text>`).join('') + Array.from({ length: 11 }, (_, i) => `<text x="3" y="${(i + 1) * 61 + 11}">${String(i + 2).padStart(2, '0')}</text>`).join('');
+  const contours = [[74, 175, 5, 1], [292, 330, 5, 2], [70, 560, 4, 3], [300, 640, 3, 4]].map(([cx, cy, n, sd]) => Array.from({ length: n }, (_, i) => `<path d="${cqBlob(cx, cy, 14 + i * 15, sd + i * .35)}"/>`).join('')).join('');
+  let road = '';
+  for (let k = 1; k < total; k++) {
+    const [x0, y0] = CQ_POS[k - 1], [x1, y1] = CQ_POS[k], cy = (y0 + y1) / 2, st = k < cleared ? 'done' : k === nx ? 'now' : 'todo';
+    road += `<path class="rd ${st}" d="M${x0} ${y0}C${x0} ${cy} ${x1} ${cy} ${x1} ${y1}"/>`;
+  }
+  const nodes = BAL_STEPS.map((st, k) => {
+    const [x, y] = CQ_POS[k], state = k < cleared ? 'done' : k === nx ? 'open' : 'lock', hq = k === total - 1, left = x < 180 || hq;
+    const name = TERRITORY[k].toUpperCase(), r = hq ? 40 : 30, fs = hq ? 1.35 : 1, fy = y - 11;
+    const flag = state === 'lock' && !hq ? '' : `<path class="fp" d="M${x} ${fy}V${fy - 22 * fs}"/><path class="ff" d="M${x} ${fy - 22 * fs}h${15 * fs}l${-4.5 * fs} ${5.5 * fs}l${4.5 * fs} ${5.5 * fs}H${x}z"/>`;
+    const mark = state === 'lock' ? `<g transform="translate(${x - 7} ${y - 7}) scale(.58)" class="tk">${ICON.lock}</g>` : `<text x="${x}" y="${y + 4}" class="tnum">${k + 1}</text>`;
+    const lx = left ? x + 19 : x - 19, la = left ? 'start' : 'end', ly = y - 1;
+    return `<g class="tr ${state}${k === sel ? ' sel' : ''}" data-bm="${k}" role="button" tabindex="0" aria-label="Mission ${k + 1}, ${esc(TERRITORY[k])}, ${usdFull(st.usd)}: ${state === 'done' ? 'conquered' : state === 'open' ? 'contested' : 'fogged'}">
+      <path class="tb" d="${cqBlob(x, y, r, k * 1.7 + 1)}"/>${state === 'open' ? `<circle class="pulse" cx="${x}" cy="${y}" r="15"/>` : ''}${flag}
+      <rect class="tm" x="${x - 11}" y="${y - 11}" width="22" height="22" rx="2"/>${mark}
+      <path class="tsel" d="M${x - 16} ${y - 9}V${y - 16}H${x - 9}M${x + 9} ${y - 16}H${x + 16}V${y - 9}M${x + 16} ${y + 9}V${y + 16}H${x + 9}M${x - 9} ${y + 16}H${x - 16}V${y + 9}"/>
+      <text x="${lx}" y="${ly}" text-anchor="${la}" class="tn">${esc(name)}</text><text x="${lx}" y="${ly + 12}" text-anchor="${la}" class="tu">${usdFull(st.usd)}</text></g>`;
+  }).join('');
+  return `<svg class="cmap" viewBox="0 0 ${W} ${H}" role="group" aria-label="CONQUEST map: ${cleared} of ${total} territories conquered">
+    <g class="grid">${grid}</g><g class="coord">${coords}</g><g class="contour">${contours}</g>${road}${nodes}
+    <rect class="frame" x=".5" y=".5" width="${W - 1}" height="${H - 1}"/>
+    <text class="mt" x="26" y="30">CONQUEST &middot; ${cleared} OF ${total} TAKEN</text>
+    <g transform="translate(${W - 24} 22)"><path class="nar" d="M0 8V-6M-4 -2L0 -8L4 -2"/><text class="coord2" y="19" text-anchor="middle">N</text></g>
+    <g class="leg" transform="translate(12 ${H - 10})"><rect class="ld" y="-8" width="8" height="8"/><text x="12">CONQUERED</text><rect class="ln" x="84" y="-8" width="8" height="8"/><text x="96">CONTESTED</text><rect class="lf" x="170" y="-8" width="8" height="8"/><text x="182">FOGGED</text></g></svg>`;
+}
 const withXp = names => names.map((n, k) => [n, RANK_XP[k]]);
 const BRANCHES = {
   army: { name: 'Army', ico: 'army', blurb: 'Land forces', ranks: withXp(['Private', 'Lance Corporal', 'Corporal', 'Sergeant', 'Staff Sergeant', 'Warrant Officer', 'Master Warrant Officer', 'Army Warrant Officer', 'Second Lieutenant', 'Lieutenant', 'Captain', 'Major', 'Lieutenant Colonel', 'Colonel', 'Brigadier General', 'Major General', 'Lieutenant General', 'General', 'Field Marshal']) },
@@ -681,20 +723,7 @@ async function renderRank() {
   const balPageHtml = () => {
     const nx = balNext(s), cleared = nx < 0 ? BAL_STEPS.length : nx;
     if (balSel == null || balSel > Math.min(cleared, BAL_STEPS.length - 1)) balSel = Math.min(cleared, BAL_STEPS.length - 1);
-    const R = 31, XS = [62, 180, 298], pos = k => { const row = Math.floor(k / 3), c = k % 3; return [XS[row % 2 ? 2 - c : c], 452 - row * 98]; };
-    const hex = (x, y) => [[0, -R], [.866 * R, -R / 2], [.866 * R, R / 2], [0, R], [-.866 * R, R / 2], [-.866 * R, -R / 2]].map(([dx, dy]) => `${(x + dx).toFixed(1)},${(y + dy).toFixed(1)}`).join(' ');
-    let road = '', roadDone = '';
-    for (let k = 1; k < BAL_STEPS.length; k++) { const [x0, y0] = pos(k - 1), [x1, y1] = pos(k), seg = `M${x0} ${y0}L${x1} ${y1}`; if (k <= cleared) roadDone += seg; else road += seg; }
-    const nodes = BAL_STEPS.map((st, k) => {
-      const [x, y] = pos(k), state = k < cleared ? 'done' : k === nx ? 'open' : 'lock';
-      const badge = state === 'done' ? ICON.wk30 : state === 'lock' ? ICON.lock : ICON.drill.slice(0, 0) + '<circle cx="12" cy="12" r="3"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>';   // flag / padlock / crosshair
-      return `<g class="tr ${state}${k === balSel ? ' sel' : ''}" data-bm="${k}" role="button" tabindex="0" aria-label="${esc(TERRITORY[k])}: ${usdFull(st.usd)}, ${state === 'done' ? 'conquered' : state === 'open' ? 'contested' : 'locked'}">
-        <polygon points="${hex(x, y)}"/><text x="${x}" y="${y + 5}" class="tv">${usdTag(st.xp)}</text>
-        <g class="tb" transform="translate(${x - 8} ${y - R - 3}) scale(.66)">${badge}</g><text x="${x}" y="${y + R + 13}" class="tn">${esc(TERRITORY[k])}</text></g>`;
-    }).join('');
-    const map = `<svg class="tmap" viewBox="0 0 360 500" role="group" aria-label="CONQUEST map: ${cleared} of ${BAL_STEPS.length} territories conquered">
-      <g class="grid">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<path d="M${i * 40} 0V500"/>`).join('')}${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => `<path d="M0 ${i * 40}H360"/>`).join('')}</g>
-      <path class="road" d="${road}"/><path class="road done" d="${roadDone}"/>${nodes}</svg>`;
+    const map = conquestMapSvg(cleared, nx, balSel);
     const st = BAL_STEPS[balSel], k = balSel, rp = RANK_XP.indexOf(st.xp) + 1, rn = s.branch ? rankName(rp, s) : `Rank ${rp + 1}`;
     const state = k < cleared ? 'done' : 'open', xpTxt = st.xp.toLocaleString('en-US');
     const detail = state === 'done'
