@@ -469,14 +469,14 @@ function renderPrivateAlerts(me, types) {
   const inG = g => types.filter(t => t.group === g), nOn = g => inG(g).filter(t => on.has(t.id)).length;
   const count = () => {
     const n = document.getElementById('paN'); if (n) n.textContent = on.size ? ` \u00B7 ${on.size} on` : ' \u00B7 all off';
-    view.querySelectorAll('.psub button').forEach(b => { const c = nOn(b.dataset.pg); b.querySelector('em').textContent = c; b.classList.toggle('has', c > 0); });
+    view.querySelectorAll('#paNav button').forEach(b => { const c = nOn(b.dataset.pg); b.querySelector('em').textContent = c; b.classList.toggle('has', c > 0); });
   };
   const body = () => `<div class="card"><h4>${esc(PA_NAME[paGroup] || paGroup)}</h4><div class="row"><button class="chip" data-g="${esc(paGroup)}" data-v="1">All on</button><button class="chip" data-g="${esc(paGroup)}" data-v="0">All off</button></div>` +
     inG(paGroup).map(t => `<label class="prow"><input type="checkbox" class="pa" value="${esc(t.id)}" ${on.has(t.id) ? 'checked' : ''}><span>${esc(t.label)}</span></label>`).join('') + '</div>';
   view.innerHTML = alTabs() + `<h3 style="margin-top:0">Private alerts<span id="paN"></span></h3>` +
     `<p class="small">Switch on the alerts you want as private messages from the bot. They are all off until you turn them on. General alerts (channel and group) are not affected.</p>` +
     `<div class="row"><button class="btn" id="paOff">Turn all off</button></div>` +
-    `<div class="psub">${groups.map(g => `<button data-pg="${esc(g)}" class="${g === paGroup ? 'on' : ''}"><span>${esc(g)}</span><em></em></button>`).join('')}</div>` +
+    `<div class="snav" id="paNav">${SNAV.filter(x => groups.includes(x[0])).map(([c, name, ic]) => `<button data-pg="${c}" class="${c === paGroup ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic}"/></svg><span>${name}</span><em></em></button>`).join('')}</div>` +
     `<div id="paBody">${body()}</div>` +
     (me.muted.length ? `<p class="small">Muted symbols: ${me.muted.map(esc).join(', ')} <button class="chip" id="unmute">Unmute all</button></p>` : '');
   const bindBody = () => {
@@ -487,9 +487,9 @@ function renderPrivateAlerts(me, types) {
     });
   };
   count(); bindAlTabs(); bindBody();
-  view.querySelectorAll('.psub button').forEach(b => b.onclick = () => {   // switching submenu only redraws the list below it
+  view.querySelectorAll('#paNav button').forEach(b => b.onclick = () => {   // switching submenu only redraws the list below it
     paGroup = b.dataset.pg; document.getElementById('paBody').innerHTML = body(); bindBody();
-    view.querySelectorAll('.psub button').forEach(x => x.classList.toggle('on', x === b));
+    view.querySelectorAll('#paNav button').forEach(x => x.classList.toggle('on', x === b));
   });
   document.getElementById('paOff').onclick = async () => { on.clear(); view.querySelectorAll('.pa').forEach(cb => { cb.checked = false; }); count(); await save(); };
   const um = document.getElementById('unmute'); if (um) um.onclick = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ muted: [] }) }); renderAlerts(); };
@@ -510,7 +510,7 @@ async function renderAlerts() {
     };
     const first = await build();
     const last = alerts[0], lastHtml = last ? `<div class="latest"><span>LATEST</span><span style="flex:1">${esc(last.title)}</span><span class="mut">${T(last.ts)}</span></div>` : '';
-    view.innerHTML = `${alTabs()}<h3 style="margin-top:0">General alerts<span id="alN">${first.n ? ` &middot; ${first.n}` : ''}</span></h3>${lastHtml}${searchBox('alSearch', alQuery, 'Search alerts by symbol (e.g. V75, 100 1s)')}${snavHtml(alerts, concept)}` +
+    view.innerHTML = `${alTabs()}<h3 style="margin-top:0">General alerts<span id="alN">${first.n ? ` &middot; ${first.n}` : ''}</span></h3><p class="small">These are the public alerts the bot posts to the Telegram channel and group, the same for everyone there. For alerts sent only to you, use the Private tab.</p>${lastHtml}${searchBox('alSearch', alQuery, 'Search alerts by symbol (e.g. V75, 100 1s)')}${snavHtml(alerts, concept)}` +
       `<div id="alList">${first.html}</div>`;
     view.querySelectorAll('.snav button').forEach(b => b.onclick = () => { concept = concept === b.dataset.sc ? '' : b.dataset.sc; renderAlerts(); });
     view.querySelectorAll('.ksub button').forEach(b => b.onclick = () => { kSub = b.dataset.ks; renderAlerts(); });   // tap the active menu again to see every alert
