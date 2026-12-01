@@ -173,7 +173,7 @@ function drawSymbol(v, alerts) {
   const mute = document.getElementById('mute'); if (mute) mute.onclick = async () => {
     const { me } = await api('/api/me'); const m = new Set(me.muted); m.add(current);
     await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ muted: [...m] }) });
-    if (tg) tg.showAlert('Muted. You can unmute in the Alerts tab.'); else alert('Muted.');
+    if (tg) tg.showAlert('Muted. You can unmute in Alerts, then Private.'); else alert('Muted.');
   };
   liveCtx = { id: current, name: v.short, sig: v.status + '|' + v.steps.map(x => x.state).join(''), s };
   redraw();
@@ -456,11 +456,35 @@ const dayLabel = ts => { const d = new Date(ts * 1000), n = new Date(), ymd = x 
 const clock = ts => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const alertHtml = (a, withOpen, xpb = {}) => `<details class="arow"><summary><span class="bdg">${esc(a.concept || '')}</span><span class="at"><b>${esc(a.title.replace(/^[A-Z]+: /, ''))}</b><span class="m">${esc(a.symbol_name.replace('Volatility ', 'V').replace(' Index', ''))}</span>${xpb[a.oid] || ''}</span><span class="tm">${clock(a.ts)}</span></summary>
   <div class="ab">${esc(a.body)}${withOpen ? `<div><button class="btn" data-open="${esc(a.symbol)}">Open chart</button></div>` : ''}</div></details>`;
+// ALERTS menu: General = what the bot posts to the Telegram channel and group, Private = what you switch on for your own private messages from the bot.
+let alTab = 'general';
+const alTabs = () => `<div class="pills" id="alTabs"><button data-at="general" class="${alTab === 'general' ? 'on' : ''}">General</button><button data-at="private" class="${alTab === 'private' ? 'on' : ''}">Private</button></div>`;
+const bindAlTabs = () => view.querySelectorAll('#alTabs button').forEach(b => b.onclick = () => { alTab = b.dataset.at; renderAlerts(); });
+function renderPrivateAlerts(me, types) {
+  const on = new Set(me.private_alerts || []), groups = [...new Set(types.map(t => t.group))];
+  const save = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ private_alerts: [...on] }) }); };
+  const count = () => { const n = document.getElementById('paN'); if (n) n.textContent = on.size ? ` \u00B7 ${on.size} on` : ' \u00B7 all off'; };
+  view.innerHTML = alTabs() + `<h3 style="margin-top:0">Private alerts<span id="paN"></span></h3>` +
+    `<p class="small">Switch on the alerts you want as private messages from the bot. They are all off until you turn them on. General alerts (channel and group) are not affected.</p>` +
+    `<div class="row"><button class="btn" id="paOff">Turn all off</button></div>` +
+    groups.map(g => `<div class="card"><h4>${esc(g)}</h4><div class="row"><button class="chip" data-g="${esc(g)}" data-v="1">All on</button><button class="chip" data-g="${esc(g)}" data-v="0">All off</button></div>` +
+      types.filter(t => t.group === g).map(t => `<label class="prow"><input type="checkbox" class="pa" value="${esc(t.id)}" ${on.has(t.id) ? 'checked' : ''}><span>${esc(t.label)}</span></label>`).join('') + '</div>').join('') +
+    (me.muted.length ? `<p class="small">Muted symbols: ${me.muted.map(esc).join(', ')} <button class="chip" id="unmute">Unmute all</button></p>` : '');
+  count(); bindAlTabs();
+  view.querySelectorAll('.pa').forEach(cb => cb.onchange = async () => { cb.checked ? on.add(cb.value) : on.delete(cb.value); count(); await save(); });
+  view.querySelectorAll('[data-g]').forEach(b => b.onclick = async () => {
+    types.filter(t => t.group === b.dataset.g).forEach(t => b.dataset.v === '1' ? on.add(t.id) : on.delete(t.id));
+    view.querySelectorAll('.pa').forEach(cb => { cb.checked = on.has(cb.value); }); count(); await save();
+  });
+  document.getElementById('paOff').onclick = async () => { on.clear(); view.querySelectorAll('.pa').forEach(cb => { cb.checked = false; }); count(); await save(); };
+  const um = document.getElementById('unmute'); if (um) um.onclick = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ muted: [] }) }); renderAlerts(); };
+}
 async function renderAlerts() {
   const SHOWN = 40;
   view.innerHTML = '<p class="mut">Loading...</p>';
   try {
-    const [{ alerts }, { me, concepts }] = await Promise.all([api('/api/alerts?limit=100'), api('/api/me')]);
+    const [{ alerts }, { me, private_types }] = await Promise.all([api('/api/alerts?limit=100'), api('/api/me')]);
+    if (alTab === 'private') return renderPrivateAlerts(me, private_types);
     // the list is built from the symbol search box (alQuery) and the open concept menu; searching looks through the latest 100 alerts
     const build = async () => {
       const a2 = alerts.filter(a => (!concept || inView(a, concept)) && symHit(alQuery, a.symbol, a.symbol_name)).slice(0, SHOWN);
@@ -471,12 +495,8 @@ async function renderAlerts() {
     };
     const first = await build();
     const last = alerts[0], lastHtml = last ? `<div class="latest"><span>LATEST</span><span style="flex:1">${esc(last.title)}</span><span class="mut">${T(last.ts)}</span></div>` : '';
-    view.innerHTML = `<h3 style="margin-top:0">Alerts<span id="alN">${first.n ? ` &middot; ${first.n}` : ''}</span></h3>${lastHtml}${searchBox('alSearch', alQuery, 'Search alerts by symbol (e.g. V75, 100 1s)')}${snavHtml(alerts, concept)}` +
-      `<div id="alList">${first.html}</div>` +
-      `<details class="more"><summary>Alert settings</summary><div class="card"><h4>Alert messages in Telegram</h4>
-      <div class="row"><button class="btn" id="sub">${me.subscribed ? 'On: tap to pause' : 'Paused: tap to turn on'}</button></div>
-      <p class="small">Send me alerts for:</p><div class="row">${concepts.map(c => `<label><input type="checkbox" class="cc" value="${c}" ${me.concepts.includes(c) ? 'checked' : ''}> ${c}</label>`).join(' ')}</div>
-      ${me.muted.length ? `<p class="small">Muted: ${me.muted.join(', ')} <button class="chip" id="unmute">Unmute all</button></p>` : ''}</div></details>`;
+    view.innerHTML = `${alTabs()}<h3 style="margin-top:0">General alerts<span id="alN">${first.n ? ` &middot; ${first.n}` : ''}</span></h3>${lastHtml}${searchBox('alSearch', alQuery, 'Search alerts by symbol (e.g. V75, 100 1s)')}${snavHtml(alerts, concept)}` +
+      `<div id="alList">${first.html}</div>`;
     view.querySelectorAll('.snav button').forEach(b => b.onclick = () => { concept = concept === b.dataset.sc ? '' : b.dataset.sc; renderAlerts(); });
     view.querySelectorAll('.ksub button').forEach(b => b.onclick = () => { kSub = b.dataset.ks; renderAlerts(); });   // tap the active menu again to see every alert
     view.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openSymbol(b.dataset.open));
@@ -488,12 +508,7 @@ async function renderAlerts() {
         l.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openSymbol(b.dataset.open));
       }, 120);
     };
-    document.getElementById('sub').onclick = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ subscribed: !me.subscribed }) }); renderAlerts(); };
-    view.querySelectorAll('.cc').forEach(cb => cb.onchange = async () => {
-      const sel = [...view.querySelectorAll('.cc:checked')].map(x => x.value);
-      await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ concepts: sel.length === concepts.length ? [] : sel }) });
-    });
-    const um = document.getElementById('unmute'); if (um) um.onclick = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ muted: [] }) }); renderAlerts(); };
+    bindAlTabs();
   } catch (e) { view.innerHTML = `<p class="down">${esc(e.message)}</p>`; }
 }
 

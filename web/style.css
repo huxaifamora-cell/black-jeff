@@ -424,3 +424,7 @@ canvas{touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .snipe .pp-act{margin-top:10px}
 
 #chart{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+/* ALERTS > Private: one switch row per alert type */
+.prow{display:flex;align-items:center;gap:12px;min-height:44px;padding:6px 0;border-top:1px solid var(--edge);cursor:pointer}
+.prow input{width:20px;height:20px;flex:none;accent-color:var(--gold)}
