@@ -458,7 +458,11 @@ const alertHtml = (a, withOpen, xpb = {}) => `<details class="arow"><summary><sp
   <div class="ab">${esc(a.body)}${withOpen ? `<div><button class="btn" data-open="${esc(a.symbol)}">Open chart</button></div>` : ''}</div></details>`;
 // ALERTS menu: General = what the bot posts to the Telegram channel and group, Private = what you switch on for your own private messages from the bot.
 let alTab = 'general';
-const alTabs = () => `<div class="pills" id="alTabs"><button data-at="general" class="${alTab === 'general' ? 'on' : ''}">General</button><button data-at="private" class="${alTab === 'private' ? 'on' : ''}">Private</button></div>`;
+const AL_ICON = {   // General = loudspeaker (broadcast to the channel and group), Private = padlock (sealed dispatch, for you only)
+  general: '<path d="M3 10v4h4l7 4V6L7 10z"/><path d="M17 9a4 4 0 010 6M19.5 6.5a8 8 0 010 11"/>',
+  private: '<path d="M6 11h12v9H6z"/><path d="M8.5 11V8a3.5 3.5 0 017 0v3"/><path d="M12 15v2"/>',
+};
+const alTabs = () => `<div class="rtabs" id="alTabs">${[['general', 'General'], ['private', 'Private']].map(([k, n]) => `<button data-at="${k}" class="${alTab === k ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${AL_ICON[k]}</svg><em>${n}</em></button>`).join('')}</div>`;
 const bindAlTabs = () => view.querySelectorAll('#alTabs button').forEach(b => b.onclick = () => { alTab = b.dataset.at; renderAlerts(); });
 const PA_NAME = { S: 'Structure', O: 'Order flow', R: 'Reclamation', K: 'Key level and QML' };   // the submenu buttons are one letter; the card below spells it out
 let paGroup = '';   // the open submenu under Alerts > Private
@@ -533,12 +537,16 @@ const BARRACKS_ICON = {
   channel: '<path d="M12 21V9M8 21h8M12 9l-3 12M12 9l3 12"/><circle cx="12" cy="6.5" r="1.8"/><path d="M7.6 4.2a6 6 0 000 4.6M16.4 4.2a6 6 0 010 4.6M4.9 2.4a9.5 9.5 0 000 8.2M19.1 2.4a9.5 9.5 0 010 8.2"/>',
   group: '<path d="M5 11a4 4 0 018 0v1H5zM4 12h10M9 7V5.5"/><path d="M13.5 18v-1a3.2 3.2 0 013.2-3.2h.6A3.2 3.2 0 0120.5 17v1"/><path d="M15.3 10.5a2.2 2.2 0 014.4 0v.8h-4.4z"/><path d="M3 19.5h8"/>',
 };
+const BAR_TAB_ICON = {   // Posts = field radio mast (orders broadcast from command), Copy = sergeant stripes (follow the ranks)
+  posts: '<path d="M12 11v10M8 21h8"/><circle cx="12" cy="9" r="2"/><path d="M7.5 5.5a6.5 6.5 0 019 0M4.5 2.5a11 11 0 0115 0"/>',
+  copy: '<path d="M5 8l7-5 7 5M5 14l7-5 7 5M5 20l7-5 7 5"/>',
+};
 let bSub = 'posts', bLinks = null;   // which part of Barracks is open, and the channel / group links (fetched once)
 async function renderBarracks() {
   view.innerHTML = '<p class="mut">Loading...</p>';
   if (!bLinks) { try { bLinks = (await api('/api/me')).links || {}; } catch { bLinks = {}; } }
   const links = bLinks;
-  const head = `<h3 class="ctr" style="margin-top:0">Barracks</h3><div class="rtabs">${[['posts', 'Posts'], ['copy', 'Copy']].map(([k, n]) => `<button data-b="${k}" class="${bSub === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  const head = `<h3 class="ctr" style="margin-top:0">Barracks</h3><div class="rtabs">${[['posts', 'Posts'], ['copy', 'Copy']].map(([k, n]) => `<button data-b="${k}" class="${bSub === k ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${BAR_TAB_ICON[k]}</svg><em>${n}</em></button>`).join('')}</div>`;
   const tabs = () => view.querySelectorAll('.rtabs [data-b]').forEach(b => b.onclick = () => { bSub = b.dataset.b; renderBarracks(); });
   if (bSub === 'copy') {                       // Copy trading lives inside Barracks (web/copy.js)
     view.innerHTML = head + '<div id="bhost"></div>'; tabs(); CopyTab.mount(document.getElementById('bhost')); return;

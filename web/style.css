@@ -426,6 +426,5 @@ canvas{touch-action:pan-y;user-select:none;-webkit-user-select:none}
 #chart{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
 /* ALERTS > Private: one switch row per alert type */
-#alTabs{display:flex;width:100%}#alTabs button{flex:1;justify-content:center;text-align:center}
 .prow{display:flex;align-items:center;gap:12px;min-height:44px;padding:6px 0;border-top:1px solid var(--edge);cursor:pointer}
 .prow input{width:20px;height:20px;flex:none;accent-color:var(--gold)}
