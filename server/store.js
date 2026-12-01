@@ -24,7 +24,7 @@ CREATE INDEX IF NOT EXISTS sniper_flows_symbol ON sniper_flows(symbol);
 CREATE TABLE IF NOT EXISTS user_rank(tg_id INTEGER PRIMARY KEY, tag TEXT, applied INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS users(
   tg_id INTEGER PRIMARY KEY, chat_id INTEGER, name TEXT, subscribed INTEGER DEFAULT 1,
-  muted TEXT DEFAULT '[]', concepts TEXT DEFAULT '[]', created INTEGER, private_alerts TEXT DEFAULT '[]');
+  muted TEXT DEFAULT '[]', concepts TEXT DEFAULT '[]', created INTEGER, private_alerts TEXT DEFAULT '[]', private_symbols TEXT DEFAULT '[]');
 `;
 
 export class Store {
@@ -33,6 +33,7 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec(SCHEMA);
     try { this.db.exec("ALTER TABLE users ADD COLUMN private_alerts TEXT DEFAULT '[]'"); } catch { /* column already there */ }   // databases made before private alerts
+    try { this.db.exec("ALTER TABLE users ADD COLUMN private_symbols TEXT DEFAULT '[]'"); } catch { /* column already there */ }   // databases made before symbol-specific private alerts
     this.onUsersChanged = null;                       // set by the app to back users up
   }
 
@@ -87,10 +88,11 @@ export class Store {
   getUser(tgId) {
     const r = this.db.prepare('SELECT * FROM users WHERE tg_id=?').get(tgId);
     const concepts = JSON.parse(r.concepts || '[]');
-    return { ...r, private_alerts: JSON.parse(r.private_alerts || '[]').filter((x) => PRIVATE_IDS.has(x)), muted: JSON.parse(r.muted || '[]'), concepts: concepts.length ? concepts : [...ALL_CONCEPTS], subscribed: !!r.subscribed };
+    return { ...r, private_alerts: JSON.parse(r.private_alerts || '[]').filter((x) => PRIVATE_IDS.has(x)), private_symbols: JSON.parse(r.private_symbols || '[]'), muted: JSON.parse(r.muted || '[]'), concepts: concepts.length ? concepts : [...ALL_CONCEPTS], subscribed: !!r.subscribed };
   }
 
-  updateSettings(tgId, { subscribed, muted, concepts, private_alerts } = {}) {
+  updateSettings(tgId, { subscribed, muted, concepts, private_alerts, private_symbols } = {}) {
+    if (Array.isArray(private_symbols)) this.db.prepare('UPDATE users SET private_symbols=? WHERE tg_id=?').run(JSON.stringify([...new Set(private_symbols.filter((x) => typeof x === 'string' && x && x.length <= 60))].slice(0, 500)), tgId);   // [] = every symbol
     if (Array.isArray(private_alerts)) this.db.prepare('UPDATE users SET private_alerts=? WHERE tg_id=?').run(JSON.stringify([...new Set(private_alerts.filter((x) => PRIVATE_IDS.has(x)))]), tgId);
     if (subscribed !== undefined && subscribed !== null) this.db.prepare('UPDATE users SET subscribed=? WHERE tg_id=?').run(subscribed ? 1 : 0, tgId);
     if (Array.isArray(muted)) this.db.prepare('UPDATE users SET muted=? WHERE tg_id=?').run(JSON.stringify(muted), tgId);
@@ -100,15 +102,15 @@ export class Store {
   }
 
   // ---- user backup (see backup.js)
-  exportUsers() { return this.db.prepare('SELECT tg_id, chat_id, name, subscribed, muted, concepts, created, private_alerts FROM users').all(); }
+  exportUsers() { return this.db.prepare('SELECT tg_id, chat_id, name, subscribed, muted, concepts, created, private_alerts, private_symbols FROM users').all(); }
 
   importUsers(rows) {
-    const ins = this.db.prepare('INSERT OR IGNORE INTO users(tg_id,chat_id,name,subscribed,muted,concepts,created,private_alerts) VALUES(?,?,?,?,?,?,?,?)');
+    const ins = this.db.prepare('INSERT OR IGNORE INTO users(tg_id,chat_id,name,subscribed,muted,concepts,created,private_alerts,private_symbols) VALUES(?,?,?,?,?,?,?,?,?)');
     let n = 0;
     for (const u of rows) {
       if (!Number.isInteger(u.tg_id)) continue;
       n += ins.run(u.tg_id, Number.isInteger(u.chat_id) ? u.chat_id : u.tg_id, String(u.name || ''), u.subscribed ? 1 : 0,
-        typeof u.muted === 'string' ? u.muted : '[]', typeof u.concepts === 'string' ? u.concepts : '[]', u.created || 0, typeof u.private_alerts === 'string' ? u.private_alerts : '[]').changes;
+        typeof u.muted === 'string' ? u.muted : '[]', typeof u.concepts === 'string' ? u.concepts : '[]', u.created || 0, typeof u.private_alerts === 'string' ? u.private_alerts : '[]', typeof u.private_symbols === 'string' ? u.private_symbols : '[]').changes;
     }
     return n;
   }
@@ -240,12 +242,14 @@ export class Store {
     return out;
   }
 
-  // Who gets this alert in a private message: people who switched on at least one of its private types (all are off by default) and have not muted the symbol.
+  // Who gets this alert in a private message: people who switched on at least one of its private types (all are off by default) and have not muted the symbol. A person who picked symbols (ALERTS > Private > Symbols) only gets alerts for those; none picked = every symbol.
   privateRecipients(symbolId, typeIds) {
     const out = [];
     if (!typeIds.length) return out;
-    for (const r of this.db.prepare("SELECT chat_id, muted, private_alerts FROM users WHERE private_alerts <> '[]'").all()) {
+    for (const r of this.db.prepare("SELECT chat_id, muted, private_alerts, private_symbols FROM users WHERE private_alerts <> '[]'").all()) {
       if (JSON.parse(r.muted || '[]').includes(symbolId)) continue;
+      const only = JSON.parse(r.private_symbols || '[]');
+      if (only.length && !only.includes(symbolId)) continue;
       const on = JSON.parse(r.private_alerts || '[]');
       if (typeIds.some((t) => on.includes(t))) out.push(r.chat_id);
     }

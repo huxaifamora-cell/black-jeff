@@ -239,7 +239,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
     if (path === '/api/me/settings' && req.method === 'POST') {
       store.upsertUser(user.id, user.first_name || '');
       const b = await readJson(req);
-      return json(res, 200, { me: store.updateSettings(user.id, { subscribed: b.subscribed, muted: b.muted, concepts: b.concepts, private_alerts: b.private_alerts }) });
+      return json(res, 200, { me: store.updateSettings(user.id, { subscribed: b.subscribed, muted: b.muted, concepts: b.concepts, private_alerts: b.private_alerts, private_symbols: b.private_symbols }) });
     }
     return json(res, 404, { error: 'not found' });
   }
