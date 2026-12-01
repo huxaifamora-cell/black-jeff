@@ -2,8 +2,9 @@
 // network: follow, unfollow, counts, a list of masters to discover. Each follow has its own copy settings (manual or automatic).
 // This module places NO trades. The trade engine (later) only asks copyTargets(master) who should copy a master's trade.
 // State is small and lives in memory; exportState/importState save it in the Telegram backup file (no database).
-export const LIMITS = { follows: 100, page: 25, headline: 80, name: 30, stakeMin: 1, stakeMax: 1000 };
-const ROLES = ['follower', 'master'], MODES = ['manual', 'auto'], ACCOUNTS = ['demo', 'live'];
+export const LIMITS = { follows: 100, page: 25, headline: 80, name: 30, stakeMin: 1, stakeMax: 1000, openMin: 1, openMax: 20, lossMin: 1, lossMax: 10000 };
+export const DEFAULTS = { stake: 1, maxOpen: 3, dailyLoss: 20 };   // safe starting points for every new follow
+const ROLES = ['follower', 'master'], MODES = ['manual', 'auto'], ACCOUNTS = ['demo', 'live'], FEEDS = ['demo', 'live'];
 
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
 const fail = (reason) => ({ ok: false, reason });
@@ -30,13 +31,15 @@ export class CopySocial {
   }
 
   // ---- roles
-  activate(id, role, { headline, name } = {}) {
+  activate(id, role, { headline, name, feed } = {}) {
     if (!ROLES.includes(role)) return fail('Unknown role.');
     const ent = this.entitlement(id, role);
     if (!ent || ent.ok !== true) return fail((ent && ent.reason) || 'This role needs an active subscription.');
     const p = this.#profile(id);
     if (name != null && clean(name, LIMITS.name)) { p.name = clean(name, LIMITS.name); p.nameSet = true; }
-    if (role === 'master') p.master = { headline: headline != null ? clean(headline, LIMITS.headline) : (p.master && p.master.headline) || '', since: (p.master && p.master.since) || this.now() };
+    if (feed !== undefined && !FEEDS.includes(feed)) return fail('Feed must be demo or live.');
+    if (role === 'master') p.master = { headline: headline != null ? clean(headline, LIMITS.headline) : (p.master && p.master.headline) || '', since: (p.master && p.master.since) || this.now(),
+      feed: feed || (p.master && p.master.feed) || 'demo' };   // which of the master's accounts is watched for copying: demo until the master chooses live
     else p.follower = { since: (p.follower && p.follower.since) || this.now() };
     this.#changed();
     return { ok: true };
@@ -59,7 +62,7 @@ export class CopySocial {
     const k = key(f, m);
     if (this.follows.has(k)) return { ok: true, follow: this.follows.get(k), already: true };
     if ((this.byFollower.get(f) || new Set()).size >= LIMITS.follows) return fail(`You can follow at most ${LIMITS.follows} masters.`);
-    const fo = { follower: f, master: m, mode: 'manual', stake: 1, account: 'demo', since: this.now() };   // safest defaults: ask each time, demo account
+    const fo = { follower: f, master: m, mode: 'manual', stake: DEFAULTS.stake, account: 'demo', maxOpen: DEFAULTS.maxOpen, dailyLoss: DEFAULTS.dailyLoss, since: this.now() };   // safest defaults: ask each time, demo account
     this.follows.set(k, fo);
     if (!this.byMaster.has(m)) this.byMaster.set(m, new Set());
     if (!this.byFollower.has(f)) this.byFollower.set(f, new Set());
@@ -73,7 +76,7 @@ export class CopySocial {
     this.#changed();
     return true;
   }
-  setSettings(f, m, { mode, stake, account } = {}) {
+  setSettings(f, m, { mode, stake, account, maxOpen, dailyLoss } = {}) {
     const fo = this.follows.get(key(f, m));
     if (!fo) return fail('You are not following this master.');
     if (mode !== undefined && !MODES.includes(mode)) return fail('Mode must be manual or auto.');
@@ -83,9 +86,14 @@ export class CopySocial {
       s = Math.round(Number(stake) * 100) / 100;
       if (!Number.isFinite(s) || s < LIMITS.stakeMin || s > LIMITS.stakeMax) return fail(`Stake must be between ${LIMITS.stakeMin} and ${LIMITS.stakeMax}.`);
     }
+    let mo, dl;
+    if (maxOpen !== undefined) { mo = Math.floor(Number(maxOpen)); if (!Number.isFinite(mo) || mo < LIMITS.openMin || mo > LIMITS.openMax) return fail(`Max open copies must be between ${LIMITS.openMin} and ${LIMITS.openMax}.`); }
+    if (dailyLoss !== undefined) { dl = Math.round(Number(dailyLoss) * 100) / 100; if (!Number.isFinite(dl) || dl < LIMITS.lossMin || dl > LIMITS.lossMax) return fail(`Daily loss limit must be between ${LIMITS.lossMin} and ${LIMITS.lossMax}.`); }
     if (mode !== undefined) fo.mode = mode;
     if (account !== undefined) fo.account = account;
     if (s !== undefined) fo.stake = s;
+    if (mo !== undefined) fo.maxOpen = mo;
+    if (dl !== undefined) fo.dailyLoss = dl;
     this.#changed();
     return { ok: true, follow: fo };
   }
@@ -94,7 +102,7 @@ export class CopySocial {
   #followerCount(m) { let n = 0; for (const f of this.byMaster.get(m) || []) { const p = this.profiles.get(f); if (p && p.follower) n++; } return n; }
   #card(id, viewer) {
     const p = this.profiles.get(id);
-    return { id, name: p.name, headline: p.master.headline, followers: this.#followerCount(id), since: p.master.since, you: id === viewer, following: this.follows.has(key(viewer, id)) };
+    return { id, name: p.name, headline: p.master.headline, feed: p.master.feed, followers: this.#followerCount(id), since: p.master.since, you: id === viewer, following: this.follows.has(key(viewer, id)) };
   }
   // Masters to discover: most followed first. q matches the name or headline. Pages of 25.
   masters({ q = '', offset = 0, viewer } = {}) {
@@ -107,12 +115,12 @@ export class CopySocial {
   following(id) {
     return [...(this.byFollower.get(id) || [])].map((m) => {
       const fo = this.follows.get(key(id, m)), mp = this.profiles.get(m);
-      return { master: m, name: mp ? mp.name : 'Trader', headline: mp && mp.master ? mp.master.headline : '', masterActive: !!(mp && mp.master), followers: this.#followerCount(m), mode: fo.mode, stake: fo.stake, account: fo.account, since: fo.since };
+      return { master: m, name: mp ? mp.name : 'Trader', headline: mp && mp.master ? mp.master.headline : '', masterActive: !!(mp && mp.master), followers: this.#followerCount(m), mode: fo.mode, stake: fo.stake, account: fo.account, maxOpen: fo.maxOpen, dailyLoss: fo.dailyLoss, feed: mp && mp.master ? mp.master.feed : 'demo', since: fo.since };
     }).sort((a, b) => a.since - b.since);
   }
   me(id) {
     const p = this.profiles.get(id);
-    return { name: p ? p.name : 'Trader', follower: !!(p && p.follower), master: p && p.master ? { headline: p.master.headline, since: p.master.since, followers: this.#followerCount(id) } : null,
+    return { name: p ? p.name : 'Trader', follower: !!(p && p.follower), master: p && p.master ? { headline: p.master.headline, since: p.master.since, feed: p.master.feed, followers: this.#followerCount(id) } : null,
       following: this.following(id), followingCount: (this.byFollower.get(id) || new Set()).size };
   }
   // For the trade engine: who should copy a trade the master just made. Only followers whose role is on, following an active master.
@@ -120,8 +128,12 @@ export class CopySocial {
     const mp = this.profiles.get(m);
     if (!mp || !mp.master) return [];
     return [...(this.byMaster.get(m) || [])].filter((f) => { const p = this.profiles.get(f); return p && p.follower; })
-      .map((f) => { const fo = this.follows.get(key(f, m)); return { follower: f, mode: fo.mode, stake: fo.stake, account: fo.account }; });
+      .map((f) => { const fo = this.follows.get(key(f, m)); return { follower: f, mode: fo.mode, stake: fo.stake, account: fo.account, maxOpen: fo.maxOpen, dailyLoss: fo.dailyLoss }; });
   }
+  feedOf(m) { const p = this.profiles.get(m); return p && p.master ? p.master.feed : 'demo'; }
+  // Masters the trade engine should watch: role on and at least one follower who can copy.
+  activeMasters() { return [...this.profiles].filter(([, p]) => p.master).map(([id]) => id).filter((id) => this.copyTargets(id).length > 0); }
+  nameOf(id) { const p = this.profiles.get(id); return p ? p.name : 'Trader'; }
 
   // ---- saving (Telegram backup file). Only people with a role or a follow are written.
   exportState() {
@@ -138,7 +150,7 @@ export class CopySocial {
       if (!Number.isInteger(id) || !v || typeof v !== 'object') continue;
       const p = this.#profile(id);
       p.name = clean(v.name, LIMITS.name) || 'Trader'; if (v.nameSet) p.nameSet = true;
-      if (v.master && typeof v.master === 'object') p.master = { headline: clean(v.master.headline, LIMITS.headline), since: Number(v.master.since) || this.now() };
+      if (v.master && typeof v.master === 'object') p.master = { headline: clean(v.master.headline, LIMITS.headline), since: Number(v.master.since) || this.now(), feed: FEEDS.includes(v.master.feed) ? v.master.feed : 'demo' };
       if (v.follower && typeof v.follower === 'object') p.follower = { since: Number(v.follower.since) || this.now() };
       n++;
     }
@@ -147,7 +159,9 @@ export class CopySocial {
       if (!Number.isInteger(f) || !Number.isInteger(m) || f === m || !this.profiles.has(f) || !this.profiles.has(m)) continue;
       const stake = Math.round(Number(v.stake) * 100) / 100;
       this.follows.set(key(f, m), { follower: f, master: m, mode: MODES.includes(v.mode) ? v.mode : 'manual', account: ACCOUNTS.includes(v.account) ? v.account : 'demo',
-        stake: Number.isFinite(stake) && stake >= LIMITS.stakeMin && stake <= LIMITS.stakeMax ? stake : 1, since: Number(v.since) || this.now() });
+        stake: Number.isFinite(stake) && stake >= LIMITS.stakeMin && stake <= LIMITS.stakeMax ? stake : DEFAULTS.stake,
+        maxOpen: Number.isInteger(v.maxOpen) && v.maxOpen >= LIMITS.openMin && v.maxOpen <= LIMITS.openMax ? v.maxOpen : DEFAULTS.maxOpen,
+        dailyLoss: Number(v.dailyLoss) >= LIMITS.lossMin && Number(v.dailyLoss) <= LIMITS.lossMax ? Math.round(Number(v.dailyLoss) * 100) / 100 : DEFAULTS.dailyLoss, since: Number(v.since) || this.now() });
       if (!this.byMaster.has(m)) this.byMaster.set(m, new Set());
       if (!this.byFollower.has(f)) this.byFollower.set(f, new Set());
       this.byMaster.get(m).add(f); this.byFollower.get(f).add(m);
