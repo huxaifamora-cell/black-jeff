@@ -1,6 +1,7 @@
 // In-memory SQLite (Node's built-in node:sqlite): alert feed and Telegram users. Nothing is written to disk;
 // users survive restarts through backup.js and ALERT_CHAT_IDS, alerts are rebuilt from the market feed.
 import { PRIVATE_IDS, PRIVATE_ONLY_KINDS } from './privatealerts.js';
+import { balanceXp } from './balancerank.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -21,6 +22,7 @@ CREATE INDEX IF NOT EXISTS price_alerts_symbol ON price_alerts(symbol);
 CREATE TABLE IF NOT EXISTS sniper_flows(id TEXT PRIMARY KEY, tg_id INTEGER, symbol TEXT, dir INTEGER, ind_lo REAL, ind_hi REAL, ind_t INTEGER,
   dis_lo REAL, dis_hi REAL, dis_t INTEGER, created INTEGER, status TEXT DEFAULT 'active', seen TEXT DEFAULT '[]');
 CREATE INDEX IF NOT EXISTS sniper_flows_symbol ON sniper_flows(symbol);
+CREATE TABLE IF NOT EXISTS balance_floor(tg_id INTEGER PRIMARY KEY, xp INTEGER DEFAULT 0, usd REAL DEFAULT 0, ts INTEGER);
 CREATE TABLE IF NOT EXISTS user_rank(tg_id INTEGER PRIMARY KEY, tag TEXT, applied INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS users(
   tg_id INTEGER PRIMARY KEY, chat_id INTEGER, name TEXT, subscribed INTEGER DEFAULT 1,
@@ -141,6 +143,21 @@ export class Store {
   }
   rankGet(tgId) { return this.db.prepare('SELECT tag, applied FROM user_rank WHERE tg_id=?').get(tgId) || null; }
   rankApplied(tgId) { this.db.prepare('UPDATE user_rank SET applied=1 WHERE tg_id=?').run(tgId); this.onUsersChanged?.(); }
+  // ---- rank by live balance: the highest XP floor the person's live balance ever reached. It only goes up, so a later drop in balance never demotes them.
+  balanceFloorBump(tgId, usd) {
+    const xp = balanceXp(usd), cur = this.balanceFloorGet(tgId);
+    if (xp > cur) this.db.prepare('INSERT INTO balance_floor(tg_id,xp,usd,ts) VALUES(?,?,?,?) ON CONFLICT(tg_id) DO UPDATE SET xp=excluded.xp, usd=excluded.usd, ts=excluded.ts').run(tgId, xp, usd, Math.floor(Date.now() / 1000));
+    return Math.max(xp, cur);
+  }
+  balanceFloorGet(tgId) { const r = this.db.prepare('SELECT xp FROM balance_floor WHERE tg_id=?').get(tgId); return r ? r.xp : 0; }
+  exportBalanceFloors() { return this.db.prepare('SELECT tg_id, xp, usd, ts FROM balance_floor').all(); }
+  importBalanceFloors(rows) {
+    const ins = this.db.prepare('INSERT OR IGNORE INTO balance_floor(tg_id,xp,usd,ts) VALUES(?,?,?,?)');
+    let n = 0;
+    for (const x of Array.isArray(rows) ? rows : []) if (Number.isInteger(x.tg_id) && Number.isInteger(x.xp) && x.xp >= 0) n += ins.run(x.tg_id, x.xp, Number(x.usd) || 0, x.ts || 0).changes;
+    return n;
+  }
+
   exportRanks() { return this.db.prepare('SELECT tg_id, tag, applied FROM user_rank').all(); }
   importRanks(rows) {
     const ins = this.db.prepare('INSERT OR IGNORE INTO user_rank(tg_id,tag,applied) VALUES(?,?,?)');

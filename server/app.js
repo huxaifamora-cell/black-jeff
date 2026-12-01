@@ -19,6 +19,7 @@ import { SmcFeed, TF_SECONDS as SMC_TF } from './smcfeed.js';
 import { alertParam, alertId, checkParam, isAlertId, xpStatusText } from './alertlink.js';
 import { alertStatus } from './alertstatus.js';
 import { rankTag } from './ranks.js';
+import { liveUsd } from './balancerank.js';
 import { PRIVATE_TYPES, PRIVATE_ONLY_KINDS, privateTypesOf } from './privatealerts.js';
 import { ALL_CONCEPTS, MAX_PRICE_ALERTS, MAX_SNIPER_FLOWS, Store } from './store.js';
 
@@ -230,7 +231,15 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
       if (!link.enabled) return json(res, 503, { error: 'Linking is not set up on this server yet.' });
       return json(res, 200, { url: link.start(user.id).url });
     }
-    if (path === '/api/link/balances' && req.method === 'GET') return json(res, 200, link.enabled ? await link.balances(user.id) : { enabled: false });   // the Barracks card
+    if (path === '/api/link/balances' && req.method === 'GET') {                                  // the Barracks card
+      const r = link.enabled ? await link.balances(user.id) : { enabled: false };
+      if (r.linked && !r.error) store.balanceFloorBump(user.id, liveUsd(r.accounts));            // a new live-balance target may have been reached
+      return json(res, 200, r);
+    }
+    if (path === '/api/rank/floor' && req.method === 'GET') {                                      // XP floor earned by the live balance (0 when not linked); only ever goes up
+      if (link.enabled && link.status(user.id).linked) { const r = await link.balances(user.id); if (r.linked && !r.error) store.balanceFloorBump(user.id, liveUsd(r.accounts)); }
+      return json(res, 200, { xp: store.balanceFloorGet(user.id) });
+    }
     if ((path === '/api/link/engine-test' || path === '/api/link/engine-watch') && req.method === 'POST') return engineRun(res, user, path.endsWith('test') ? 'test' : 'watch', await readJson(req));
     if (path === '/api/link/accounts' && req.method === 'GET') return json(res, 200, link.enabled ? await link.report(user.id) : { enabled: false });
     if (path === '/api/link/unlink' && req.method === 'POST') return json(res, 200, { ok: link.unlink(user.id), note: 'Also revoke the app in your Deriv account settings.' });
@@ -430,11 +439,11 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
     }
     for (const id of cfg.alertChatIds || []) store.upsertUser(id, '');
     if (!backup) return;
-    store.importXp((backup.extra || {}).xp); store.importRanks((backup.extra || {}).ranks); store.importPriceAlerts((backup.extra || {}).pa); store.importSniper((backup.extra || {}).sf);
+    store.importXp((backup.extra || {}).xp); store.importRanks((backup.extra || {}).ranks); store.importBalanceFloors((backup.extra || {}).bf); store.importPriceAlerts((backup.extra || {}).pa); store.importSniper((backup.extra || {}).sf);
     log.info(`restored ${link.importLinks((backup.extra || {}).dl)} Deriv links (encrypted) from the Telegram backup`);
     log.info(`restored ${social.importState((backup.extra || {}).cs)} copy-trading profiles from the Telegram backup`);
     // dl = the linked Deriv logins, ENCRYPTED with DERIV_LINK_KEY. Without that key the file is useless to anyone. With linking off, the saved ones are carried over untouched.
-    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), pa: store.exportPriceAlerts(), sf: store.exportSniper(), dl: link.enabled ? link.exportLinks() : ((backup.extra || {}).dl || {}), cs: social.exportState() });
+    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), bf: store.exportBalanceFloors(), pa: store.exportPriceAlerts(), sf: store.exportSniper(), dl: link.enabled ? link.exportLinks() : ((backup.extra || {}).dl || {}), cs: social.exportState() });
     store.onUsersChanged = () => backup.schedule(() => store.exportUsers(), extra);
     link.onChange = () => backup.schedule(() => store.exportUsers(), extra);
     social.onChange = () => backup.schedule(() => store.exportUsers(), extra);
