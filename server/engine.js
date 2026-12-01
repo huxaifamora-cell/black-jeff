@@ -22,6 +22,7 @@ export const defaultParams = {
   klWithBias: true,     // trend continuation: only key levels in the direction of the internal (H1) order flow count (RBS when it is bullish, SBR when it is bearish). QML is the exception.
   m5PoiNearAtr: 2.0,    // an unmitigated M5 order block is "close to" the original M5 order block when the gap between the two boxes is at most this x the M5 ATR
   m5PoiLongMult: 1.5,   // an M5 order block candle is "too long" when its full range (wick + body) is more than this x the average M5 range
+  klUnmitMax: 3,        // unmitigated key level alerts: at most this many per symbol (the ones nearest to price)
   maxScanH1: 4320,      // H1 candles scanned for reclamations (after the inducement / disruption BOS); 6 months of H1
 };
 
@@ -453,6 +454,19 @@ export function klInvalidation(kl, h1, m5) {
   return null;
 }
 
+// Fallback when a key level has no M5 order block. Mitigated = after the key level became valid, a wick came back into its POI box (buy: a low at or below the top of the box; sell: a high at or
+// above the bottom of it). Unmitigated = price has not touched the box since. The forming M5 candle counts, so a touch is seen at once.
+export function klMitigation(kl, h1, m5) {
+  const { lo, hi, dir: d } = kl;
+  const tFrom = kl.t_valid + H1, m5Start = m5.length ? m5[0].t : null;
+  const hit = (c) => (d === 1 ? c.l <= hi : c.h >= lo);
+  for (const c of h1) {            // older part, where the M5 history does not reach
+    if (c.t > kl.t_valid && (m5Start === null || c.t + H1 <= m5Start) && hit(c)) return { t: c.t + H1 };
+  }
+  for (const c of m5) if (c.t >= tFrom && hit(c)) return { t: c.t + M5 };
+  return null;
+}
+
 // Entry confirmations on M5 inside the POI box: move out of the box, engulf, harami.
 // d=+1 looks for buys (move out of the top), d=-1 for sells (move out of the bottom).
 export function confirmations(m5, lo, hi, d, sinceT) {
@@ -668,6 +682,7 @@ export function advanced(kl, m5, p, invT) {
 const ev = (concept, kind, dir, t, tf, title, body, uid, extra = {}) =>
   ({ concept, kind, dir, t: Math.trunc(t), tf, title, body, uid: String(uid), extra });
 const side = (d) => (d === 1 ? 'buy' : 'sell');
+const mp5t = (box, k) => (box.t != null ? box.t : k.t0);       // start time of an M5 POI box (the H1 box has t0)
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 // A move out of the box is named after the trade direction (dir = 1 buy -> bullish breakout, -1 sell -> bearish breakout).
 export const nice = (s, dir = 0) => s === 'move_out' ? (dir === 1 ? 'bullish breakout' : dir === -1 ? 'bearish breakout' : 'breakout') : s.replace('_', ' ');
@@ -866,6 +881,29 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
         events.push(ev('ADV', 'adv_entry', act.dir, sg.t + M5, M5, `ADV: ${side(act.dir)} confirmation in the bjeff zone (${nice(sg.type, act.dir)})`,
           `${cap(nice(sg.type, act.dir))} after a body closed inside the bjeff zone. SL slightly outside the POI, TP by your risk reward ratio.`, `bj-${act.t_valid}-${sg.t}-${sg.type}`, { sub: act.type, conf: nice(sg.type, act.dir), lo: adv.half[0], hi: adv.half[1], t0: mp ? mp.t : act.t0 }));
       }
+    }
+  }
+  // Unmitigated key levels: every valid, high probability key level whose M5 POI (the M5 order block box, see m5Poi) price has not come back to.
+  // Mitigation is judged on M5, not on the H1 box. A key level with no M5 order block at all falls back to its H1 box, checked against the M5 candles.
+  // Sent once per key level, nearest to price first (at most p.klUnmitMax). Only while the latest valid key level is still alive: its invalidation kills the older ones too.
+  state.k_unmitigated = [];
+  if (valid.length && !klInvalidation(latestKl(valid), h1, m5) && m5c.length) {
+    const tNow = m5c[m5c.length - 1].t + M5;
+    const un = [];
+    for (const k of valid) {
+      if (!k.high_prob || klInvalidation(k, h1, m5)) continue;
+      const mp5 = m5Poi(k, m5, atr5, p);
+      if (mp5 ? mp5.mitigated : klMitigation(k, [], m5)) continue;       // a wick came back into the M5 POI: mitigated
+      const box = mp5 || k;
+      un.push({ k, box, gap: Math.abs(k.dir === 1 ? livePx - box.hi : box.lo - livePx) });
+    }
+    un.sort((x, y) => x.gap - y.gap);
+    for (const { k, box } of un.slice(0, p.klUnmitMax)) {
+      const pl = tradePlan(k.lo, k.hi, k.dir, atr5, p);
+      state.k_unmitigated.push({ type: k.type, dir: k.dir, lo: box.lo, hi: box.hi, t0: mp5t(box, k), t_valid: k.t_valid });
+      events.push(ev('K', 'kl_unmitigated', k.dir, tNow, M5, `K: unmitigated key level (${side(k.dir)} setup)`,
+        `M5 POI ${f(box.lo)} to ${f(box.hi)}. Price has not come back into it since it formed. ${cap(side(k.dir))} limit ${f(pl.entry)}, SL ${f(pl.sl)}, TP (1:${p.rr}) ${f(pl.tp)}.`,
+        `${k.type}-${k.t_valid}`, { lo: box.lo, hi: box.hi, t0: mp5t(box, k), ...pl, sub: k.type }));
     }
   }
   Object.assign(state, { candles: { m5: tail(m5, 300), h1: tail(h1Live, 300), h4: tail(h4Live, 200) }, overlays, digits, atr: { h1: atr1, m5: atr5 } });

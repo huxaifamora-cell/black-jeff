@@ -42,6 +42,8 @@ export class Store {
     return r.changes ? Number(r.lastInsertRowid) : null;      // null = duplicate
   }
 
+  hasAlert(key) { return !!this.db.prepare('SELECT 1 FROM alerts WHERE key=?').get(key); }
+
   recentAlerts({ symbol, concept, limit = 50, before, smcOnly = false } = {}) {
     let q = 'SELECT * FROM alerts WHERE 1=1';
     const args = [];
