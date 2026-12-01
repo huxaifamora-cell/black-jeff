@@ -8,19 +8,20 @@ const CONF = [['harami_bull', 'Bullish harami'], ['harami_bear', 'Bearish harami
   ['evening_star', 'Evening star'], ['morning_star', 'Morning star']];
 
 export const PRIVATE_TYPES = [
-  { id: 'trend_valid', label: 'Valid trend', group: 'Structure and order flow' },
+  { id: 'trend_valid', label: 'New trend', group: 'Structure and order flow' },
   { id: 'trend_invalid', label: 'Invalidated trend', group: 'Structure and order flow' },
-  { id: 'inducement_valid', label: 'Valid inducement', group: 'Structure and order flow' },
-  { id: 'disruption_valid', label: 'Valid disruption', group: 'Structure and order flow' },
+  { id: 'inducement_valid', label: 'New inducement', group: 'Structure and order flow' },
+  { id: 'inducement_invalid', label: 'Invalidated inducement', group: 'Structure and order flow' },
+  { id: 'disruption_valid', label: 'New disruption', group: 'Structure and order flow' },
   { id: 'disruption_invalid', label: 'Invalidated disruption', group: 'Structure and order flow' },
-  { id: 'bos_valid', label: 'Valid break of structure', group: 'Structure and order flow' },
+  { id: 'bos_valid', label: 'New break of structure', group: 'Structure and order flow' },
   { id: 'reclamation_valid', label: 'Valid reclamation', group: 'Reclamation' },
   { id: 'kl_forming', label: 'Key level forming', group: 'Key level' },
   { id: 'kl_valid', label: 'Valid key level', group: 'Key level' },
   { id: 'kl_invalid', label: 'Invalidated key level', group: 'Key level' },
-  { id: 'kl_entry_unmitigated', label: 'Entry: unmitigated', group: 'Key level entries' },
-  { id: 'kl_entry_mitigated', label: 'Entry: mitigated', group: 'Key level entries' },
-  ...CONF.map(([k, l]) => ({ id: `kl_entry_${k}`, label: `Entry: ${l.toLowerCase()}`, group: 'Key level entries' })),
+  { id: 'kl_entry_unmitigated', label: 'Entry: unmitigated', group: 'Key level' },
+  { id: 'kl_entry_mitigated', label: 'Entry: mitigated', group: 'Key level' },
+  ...CONF.map(([k, l]) => ({ id: `kl_entry_${k}`, label: `Entry: ${l.toLowerCase()}`, group: 'Key level' })),
   { id: 'kl_bjeff', label: 'Key level B-Jeff zone', group: 'Key level' },
   { id: 'kl_poi50', label: '50% key level POI', group: 'Key level' },
   { id: 'qml_forming', label: 'QML forming', group: 'QML' },
@@ -28,9 +29,9 @@ export const PRIVATE_TYPES = [
   { id: 'qml_invalid', label: 'Invalidated QML', group: 'QML' },
   { id: 'qml_mitigated', label: 'Mitigated QML', group: 'QML' },
   { id: 'qml_unmitigated', label: 'Unmitigated QML', group: 'QML' },
-  { id: 'qml_entry_unmitigated', label: 'Entry: unmitigated', group: 'QML entries' },
-  { id: 'qml_entry_mitigated', label: 'Entry: mitigated', group: 'QML entries' },
-  ...CONF.map(([k, l]) => ({ id: `qml_entry_${k}`, label: `Entry: ${l.toLowerCase()}`, group: 'QML entries' })),
+  { id: 'qml_entry_unmitigated', label: 'Entry: unmitigated', group: 'QML' },
+  { id: 'qml_entry_mitigated', label: 'Entry: mitigated', group: 'QML' },
+  ...CONF.map(([k, l]) => ({ id: `qml_entry_${k}`, label: `Entry: ${l.toLowerCase()}`, group: 'QML' })),
 ];
 export const PRIVATE_IDS = new Set(PRIVATE_TYPES.map((t) => t.id));
 
@@ -53,7 +54,7 @@ export function privateTypesOf(a) {
     case 'inducement': return ['inducement_valid'];
     case 'disruption': return ['disruption_valid'];
     case 'bos': return ['bos_valid'];
-    case 'invalidated': return p.by === 'key_level' ? ['trend_invalid'] : ['trend_invalid', 'disruption_invalid'];   // the disruption breaking is what flips (invalidates) the trend
+    case 'invalidated': return p.by === 'key_level' ? ['trend_invalid'] : ['trend_invalid', 'disruption_invalid', 'inducement_invalid'];   // the disruption breaking is what flips (invalidates) the trend; an invalidated inducement follows the same rule as an invalidated disruption
     case 'reclamation': return ['reclamation_valid'];
     case 'kl_forming': return ['kl_forming'];
     case 'kl_valid': return ['kl_valid'];
