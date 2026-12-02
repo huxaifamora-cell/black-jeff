@@ -398,7 +398,7 @@ function drillQuestions(cv, map, sm, fl) {
       hit: (x, p) => p >= z.lo - tol && p <= z.hi + tol && x >= xl(z.t0) - 2 * step, reveal: [{ k: 'box', lo: z.lo, hi: z.hi, t0: z.t0, label: role.toUpperCase(), col: DRILL_COL[role] }] });
   };
   zoneQ('idm', 'idm', 'Tap the IDM zone', 'The IDM is the demand (or supply) zone of the most recent HH/HL leg (LH/LL in a downtrend): the pullback low that led into the latest BOS in the trend direction.');
-  zoneQ('disr', 'disr', 'Tap the DISR zone', 'The DISR is the zone of the leg before the IDM, from the stepping HH/HL (LH/LL) sequence. In an uptrend it sits below the IDM, in a downtrend above it. A body close through its far side flips the trend.');
+  zoneQ('disr', 'disr', 'Tap the DISR zone', 'The DISR is the zone of the break right before the IDM. In an uptrend it normally sits below the IDM, in a downtrend above it. A body close through its far side flips the trend.');
   const k = fl && fl.state && (fl.state.overlays || []).find(o => o.type === 'box' && o.grp === 'k' && o.tone !== 'dead' && inView(o.t0));
   if (k) out.push({ kind: 'klv', type: 'tap', title: 'Tap the KLV (key level)', hint: 'The SMC marks are hidden. Tap the price zone where you think the key level sits.', why: 'The KLV is the key level zone the SORK rules take from the IDM and DISR order flow. It is the area price is expected to react from.',
     hit: (x, p) => p >= k.lo - tol && p <= k.hi + tol && x >= xl(k.t0) - 2 * step, reveal: [{ k: 'box', lo: k.lo, hi: k.hi, t0: k.t0, label: 'KLV', col: DRILL_COL.klv }] });
