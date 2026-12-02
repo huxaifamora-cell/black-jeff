@@ -200,7 +200,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
     if (path === '/api/sniper' && req.method === 'GET') {
       store.upsertUser(user.id, user.first_name || '');
       const sid = q.get('symbol') || '', flow = store.sniperList(user.id, sid)[0] || null;
-      const pois = ((svc.states.get(sid) || {}).o || {}).pois || [], I = pois.find((x) => x.role === 'inducement'), D = pois.find((x) => x.role === 'disruption');
+      const pois = ((svc.viewState(sid) || {}).o || {}).pois || [], I = pois.find((x) => x.role === 'inducement'), D = pois.find((x) => x.role === 'disruption');
       const suggest = I && D ? { dir: I.dir, ind: { lo: I.lo, hi: I.hi, t: I.ob_t }, dis: { lo: D.lo, hi: D.hi, t: D.ob_t } } : null;     // the bot's own reading: a starting point
       return json(res, 200, { flow, suggest });
     }

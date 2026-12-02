@@ -299,10 +299,21 @@ export class Service {
     return !!manualOrderFlow(closedOnly(ent.cs), spec).invalidated;
   }
 
+  // ONE source of truth for every screen (radar, watchlist, symbol page, checklist, cards, Sniper suggestion): when the SMC flow runs, its state is the
+  // state. The old SORK engine (this.states) is then only used for what the SMC state does not carry: the candles the chart draws.
+  // SMC flow on but not computed yet for this symbol = no data (never the old engine's trend, which can disagree).
+  viewState(sid) {
+    const old = this.states.get(sid) || null;
+    if (!this.smcAlerts) return old;
+    const sm = this.smcStates.get(sid);
+    if (!sm) return null;
+    return { ...sm, candles: old ? old.candles : sm.candles };
+  }
+
   overview() {
     const last = this.store.lastAlertTs(this.smcOnly);
     return this.symbols.map((s) => {
-      const st = this.states.get(s.id);
+      const st = this.viewState(s.id);
       const row = { id: s.id, name: s.name, short: s.short, available: !!s.available, trend: null, k: null, qml: false,
         price: null, updated: null, last_alert: last[s.id] ?? null, digits: 3 };
       if (st) {
@@ -326,6 +337,7 @@ export class Service {
 
   symbolView(sid) {
     const s = this.byId.get(sid);
-    return s ? { id: sid, name: s.name, short: s.short, available: !!s.available, state: this.states.get(sid) || null, ...stepsOf(this.states.get(sid)) } : null;
+    const st = this.viewState(sid);
+    return s ? { id: sid, name: s.name, short: s.short, available: !!s.available, state: st, ...stepsOf(st) } : null;
   }
 }
