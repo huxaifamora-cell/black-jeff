@@ -449,3 +449,10 @@ canvas{touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .cqchip.done{border-color:#8FD14F;color:#8FD14F}.cqchip.open{border-color:#E3C16A;color:#E3C16A}.cqchip.sel{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px #F4F2E2}
 .cqchip:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .tdet.done{border-color:var(--gold)}
+
+/* progress bars: missions, the CONQUEST page and each operation */
+.mbar{position:relative;height:18px;margin:8px 0 4px;background:var(--inner);border:1px solid var(--edge);overflow:hidden}
+.mbar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#4c7d2a,var(--btn));box-shadow:0 0 8px rgba(143,209,79,.35);transition:width .8s cubic-bezier(.2,.7,.2,1)}
+.mbar span{position:relative;display:block;text-align:center;font:700 10px/18px var(--mono);letter-spacing:.3px;color:#fff;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
+.mbar.ok i{background:linear-gradient(90deg,#5e9b34,#8FD14F)}
+.mbar.sm{height:6px;margin:3px 0 6px}.mbar.sm span{display:none}
