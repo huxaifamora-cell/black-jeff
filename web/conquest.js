@@ -1,12 +1,12 @@
 'use strict';
-/* CONQUEST map (v0.61.0, LIBERATION): every territory is a walled, fortified fortress held by a foreign occupier; reaching its target LIBERATES it (the occupier's dark banners come down, the home banner goes up, the gate opens).
+/* CONQUEST map (v0.62.0, LIBERATION): every territory is a fenced military base held by a foreign occupier; reaching its target LIBERATES it (the occupier's dark banners come down, the home banner goes up, the gate opens).
    The camera is low and oblique (the island is seen in perspective, near edge wide and tall, far edge narrow, so walls, towers and keeps are seen from the front like a strategy game), not a flat top-down view.
    ONE operation on screen at a time, drawn as a floating war-zone island in a realistic but anime-lit style (hill-shaded terrain, rendered rock, water and metal, volumetric cloud,
    warm rim light, bloom and lens flare, a dramatic sky per operation, drifting cloud and smoke, a military HUD with progress bars). The four operations are Falcon, Cobra, Raven and Titan, taken in that order; swipe sideways,
    tap a tab, or use the arrow keys to move between them. All territories of the operation shown are in view at once.
-   - An operation stays padlocked until every territory of the one before it is conquered. A padlocked island still shows its land, roads and territories, darkened, with a padlock on it.
-   - Each operation has its own landscape, base and sky (airfield meadow at dawn / river delta at dusk / mountain fortress in the cold / lake harbour under a red sky). The layout is random per seed.
-   - Inside an operation a dirt road winds from each territory to the next, in the order they are taken.
+   - An operation stays padlocked until every territory of the one before it is conquered. A padlocked island still shows its land and bases, darkened, with a padlock on it.
+   - Each operation has its own landscape, camp and sky (airfield meadow at dawn / wetland ponds at dusk / mountain pines in the cold / lake shore under a red sky). The layout is random per seed.
+   - The bases of an operation are spread wide apart across open country, with no roads or rivers between them: each one sits on its own cleared ground.
    - A conquered territory flies a waving war banner; the contested one (next to take) pulses behind targeting brackets; a territory not yet open carries a small padlock.
    Public API: CQ.mount(canvas, { total, names, usd (each territory's USD target), bal (live USD balance or null), cleared, nx, sel, onPick(k), onLocked(op) }), CQ.setBalance(usd), CQ.goto(k), CQ.reroll(), CQ.destroy(), CQ.remember(k),
    CQ.SESSIONS (the operations: [{ name }]), CQ.sessionOf(k, total) (the operation of territory k), CQ.isOpen(op, total, cleared), CQ.opRange(op, total). */
@@ -43,62 +43,48 @@ const CQ = (() => {
   // ---------- the scene of one operation, in unit coordinates (0..1 across the slab). Pure: no canvas, so it can be tested.
   function pip(poly, x, y) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
   function blob(R) { R(); return [[0, 0], [1, 0], [1, 1], [0, 1]]; }   // the map is the whole page: a plain rectangle, no floating island
-  const catmull = (p0, p1, p2, p3, t) => [0, 1].map(i => .5 * (2 * p1[i] + (p2[i] - p0[i]) * t + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * t * t + (3 * p1[i] - p0[i] - 3 * p2[i] + p3[i]) * t * t * t));
-  // what each landscape holds: lakes [rx, ry], rivers, mountain sizes, farm blocks, houses, pines, trees
+  // what each landscape holds: lakes [rx, ry], mountain sizes, farm blocks, a few scattered outbuildings, pines, trees (no rivers, no roads)
   const BIOME = {
-    meadow: { lakes: [[.13, .09]], rivers: 0, mts: [.8], fields: 4, base: ['hangar', 'barracks', 'barracks', 'helipad', 'tank', 'truck'], pines: 2, trees: 15 },    // an airfield camp on rolling ground
-    delta: { lakes: [[.07, .05]], rivers: 2, mts: [], fields: 6, base: ['barracks', 'tower', 'truck', 'tank'], pines: 0, trees: 9, paddy: true },    // two rivers crossing flooded land
-    peaks: { lakes: [[.10, .07]], rivers: 1, mts: [1.25, 1, 1.1, .85], fields: 1, base: ['tower', 'radar', 'bunker', 'bunker', 'tank'], pines: 18, trees: 4 },    // a mountain fortress and a pine forest
-    lakes: { lakes: [[.20, .15]], rivers: 0, mts: [.9], fields: 2, base: ['barracks', 'hangar', 'fuel', 'fuel', 'tower', 'radar', 'truck', 'tank', 'bunker'], pines: 8, trees: 16, island: true },    // a big lake with a fortified island, a harbour base and woods
+    meadow: { lakes: [[.12, .08]], mts: [.8], fields: 4, base: ['helipad', 'truck'], pines: 2, trees: 15 },    // rolling airfield country
+    delta: { lakes: [[.09, .06], [.06, .045]], mts: [], fields: 6, base: ['tower', 'truck'], pines: 0, trees: 9, paddy: true },    // flooded paddies and ponds
+    peaks: { lakes: [[.10, .07]], mts: [1.25, 1, 1.1, .85], fields: 1, base: ['radar', 'bunker'], pines: 18, trees: 4 },    // mountains and a pine forest
+    lakes: { lakes: [[.19, .13]], mts: [.9], fields: 2, base: ['fuel', 'truck', 'tower'], pines: 8, trees: 16, island: true },    // a big lake with a small island, and woods
   };
 
   function makeScene(seed, op, total) {
     const R = rng((hash(op + 11, total, seed) * 4294967296) | 0), [first, end] = opRange(op, total), n = end - first, bio = BIOME[OPS[op].biome];
     const poly = blob(R), inner = poly.map(p => [.5 + (p[0] - .5) * .86, .5 + (p[1] - .5) * .86]), flip = Math.floor(R() * 4);
-    // territories, zig-zagging across the slab in the order they are taken (the order of the road)
-    const nodes = [];
-    for (let i = 0; i < n; i++) {
-      const t = n > 1 ? i / (n - 1) : .5;
-      let u = .18 + .64 * t + (R() - .5) * .05, v = (i % 2 ? .76 : .35) + (R() - .5) * .06;
-      if (flip & 1) u = 1 - u; if (flip & 2) v = 1.06 - v;
-      nodes.push({ k: first + i, u, v: clamp(v, .32, .8) });
+    // territories: the bases are scattered with a wide gap between any two of them (never in a tidy zig-zag), taken left to right (or right to left)
+    const gap = ps => { let m = 9; for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) m = Math.min(m, Math.hypot(ps[i][0] - ps[j][0], (ps[i][1] - ps[j][1]) * .85)); return m; };
+    let pts = [], bestGap = -1;
+    for (let at = 0; at < 24; at++) {   // 24 random layouts: keep the one whose two closest bases are farthest apart
+      const cand = []; while (cand.length < n) cand.push([.17 + R() * .66, .3 + R() * .5]);
+      for (let it = 0; it < 30 && n > 1; it++) {   // nudge the closest pair apart
+        let bi = 0, bj = 1, bm = 9; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const d = Math.hypot(cand[i][0] - cand[j][0], (cand[i][1] - cand[j][1]) * .85); if (d < bm) { bm = d; bi = i; bj = j; } }
+        const dx = cand[bj][0] - cand[bi][0], dy = (cand[bj][1] - cand[bi][1]) * .85, L = Math.hypot(dx, dy) || 1, st = .02;
+        cand[bi][0] = clamp(cand[bi][0] - dx / L * st, .17, .83); cand[bi][1] = clamp(cand[bi][1] - dy / L * st / .85, .3, .8); cand[bj][0] = clamp(cand[bj][0] + dx / L * st, .17, .83); cand[bj][1] = clamp(cand[bj][1] + dy / L * st / .85, .3, .8);
+      }
+      const gp = gap(cand); if (gp > bestGap) { bestGap = gp; pts = cand; }
     }
-    // the road: a smooth winding curve through every territory in turn, one leg per pair
-    const ctrl = [];
-    nodes.forEach((p, i) => { ctrl.push([p.u, p.v]); if (i < n - 1) { const q = nodes[i + 1], dx = q.u - p.u, dy = q.v - p.v, L = Math.hypot(dx, dy) || 1, o = (R() - .5) * .16; ctrl.push([(p.u + q.u) / 2 - dy / L * o, (p.v + q.v) / 2 + dx / L * o]); } });
-    const P = j => ctrl[clamp(j, 0, ctrl.length - 1)], legs = [], road = [];
-    for (let i = 0; i < n - 1; i++) {
-      const leg = [];
-      for (let sg = 2 * i; sg < 2 * i + 2; sg++) for (let q = 0; q < 8; q++) leg.push(catmull(P(sg - 1), P(sg), P(sg + 1), P(sg + 2), q / 8));
-      leg.push(ctrl[2 * i + 2]); legs.push(leg); leg.forEach(p => road.push(p));
-    }
-    // everything else is placed where it does not touch a territory, the road or something already placed
-    const placed = nodes.map(p => ({ u: p.u, v: p.v, r: .105 }));
-    road.forEach((p, i) => { if (i % 2 === 0) placed.push({ u: p[0], v: p[1], r: .02 }); });
+    pts.sort((p, q) => p[0] - q[0]); if (flip & 1) pts.reverse();
+    const nodes = pts.map((q, i) => ({ k: first + i, u: q[0], v: clamp(q[1], .3, .82) }));
+    // everything else is placed where it does not touch a territory or something already placed
+    const placed = nodes.map(p => ({ u: p.u, v: p.v, r: .095 }));
     const free = (u, v, r) => pip(inner, u, v) && !placed.some(p => Math.hypot(p.u - u, p.v - v) < p.r + r);
     const put = (r, ok) => { for (let t = 0; t < 80; t++) { const u = .06 + R() * .88, v = .08 + R() * .84; if (free(u, v, r) && (!ok || ok(u, v))) { placed.push({ u, v, r }); return { u, v, r }; } } return null; };
     const ell = (u, v, rx, ry, m, pts) => pts.every(p => ((p[0] - u) / (rx + m)) ** 2 + ((p[1] - v) / (ry + m)) ** 2 > 1);
-    const lakes = [], rivers = [], mts = [], fields = [], houses = [], pines = [], trees = [];
+    const lakes = [], mts = [], fields = [], houses = [], pines = [], trees = [];
     for (const [rx0, ry0] of bio.lakes) {
-      for (const f of [1, .85, .7, .55]) {
+      for (const f of [1, .85, .7, .55, .42]) {
         let ok = null; const rx = rx0 * f, ry = ry0 * f;
         for (let t = 0; t < 60 && !ok; t++) {
           const u = .22 + R() * .56, v = .24 + R() * .52;
-          if ([[rx, 0], [-rx, 0], [0, ry], [0, -ry]].every(d => pip(inner, u + d[0], v + d[1])) && ell(u, v, rx, ry, .05, nodes.map(p => [p.u, p.v])) && ell(u, v, rx, ry, .02, road)) ok = { u, v, rx, ry };
+          if ([[rx, 0], [-rx, 0], [0, ry], [0, -ry]].every(d => pip(inner, u + d[0], v + d[1])) && ell(u, v, rx * 1.25, ry * 1.25, .045, nodes.map(p => [p.u, p.v]))) ok = { u, v, rx, ry };
         }
         if (ok) { lakes.push(ok); for (let x = -ok.rx + ok.ry; x <= ok.rx - ok.ry + 1e-9; x += ok.ry) placed.push({ u: ok.u + x, v: ok.v, r: ok.ry + .01 }); if (ok.rx <= ok.ry) placed.push({ u: ok.u, v: ok.v, r: ok.ry + .01 }); break; }
       }
     }
-    if (bio.island && lakes[0]) trees.push({ u: lakes[0].u, v: lakes[0].v, s: 1.3, k: 0 });   // a tree on the island
-    for (let ri = 0; ri < bio.rivers; ri++) {
-      for (let t = 0; t < 70; t++) {
-        const horiz = (ri % 2 === 1) !== (R() < .2), a0 = .2 + R() * .6, a1 = .2 + R() * .6, amp = .05 + R() * .07, ph = R() * TAU, fr = 1 + R() * 1.2, pts = [];
-        for (let i = 0; i <= 16; i++) { const q = i / 16, c = -.06 + 1.12 * q, d = a0 + (a1 - a0) * q + amp * Math.sin(ph + q * TAU * fr); pts.push(horiz ? [c, d] : [d, c]); }
-        if (pts.some(p => nodes.some(nd => Math.hypot(nd.u - p[0], nd.v - p[1]) < .1))) continue;
-        if (lakes.some(l => !ell(l.u, l.v, l.rx, l.ry, .01, pts))) continue;
-        rivers.push({ pts, w: ri ? .8 : 1 }); pts.forEach((p, i) => { if (i % 2 === 0) placed.push({ u: p[0], v: p[1], r: .03 }); }); break;
-      }
-    }
+    if (bio.island && lakes[0]) trees.push({ u: lakes[0].u, v: lakes[0].v + .004, s: .9, k: 0 });   // a tree on the island
     for (const m of bio.mts) { const p = put(.09 * m); if (p) mts.push({ u: p.u, v: p.v, s: m }); }
     for (let i = 0; i < bio.fields; i++) { const p = put(bio.paddy ? .07 : .085); if (p) fields.push({ u: p.u, v: p.v, w: bio.paddy ? .09 : .13, h: bio.paddy ? .06 : .08, a: (R() - .5) * .5, n: bio.paddy ? 3 : 4, c: Math.floor(R() * 4), pal: bio.paddy ? 1 : 0 }); }
     // the village: a cluster of houses round a centre; if too few fit round one centre, another is tried and the best attempt is kept
@@ -118,7 +104,7 @@ const CQ = (() => {
     // where the big padlock sits when the operation is locked: the open spot farthest from every territory
     let lockAt = [.5, .5], bd = -1;
     for (const u of [.25, .375, .5, .625, .75]) for (const v of [.28, .4, .5, .6, .72]) { const d = Math.min(...nodes.map(p => Math.hypot(p.u - u, p.v - v))); if (d > bd) { bd = d; lockAt = [u, v]; } }
-    return { op, name: OPS[op].name, biome: OPS[op].biome, first, n, poly, nodes, legs, road, lakes, rivers, mts, fields, houses, pines, trees, patches, smoke, lockAt };
+    return { op, name: OPS[op].name, biome: OPS[op].biome, island: !!(bio.island && lakes[0]), first, n, poly, nodes, lakes, mts, fields, houses, pines, trees, patches, smoke, lockAt };
   }
   const makeScenes = (seed, total) => OPS.map((_, op) => makeScene(seed, op, total));
 
@@ -257,18 +243,16 @@ const CQ = (() => {
   }
 
   const GROUND = { meadow: [[84, 120, 50], [126, 152, 68], [172, 170, 96]], delta: [[52, 108, 62], [84, 142, 72], [140, 160, 90]], peaks: [[58, 90, 64], [94, 118, 82], [130, 136, 114]], lakes: [[66, 104, 54], [104, 136, 64], [150, 158, 90]] };
-  // the ground: a height field (noise, foothills under every mountain, bowls for lakes, channels for rivers) hill-shaded from the upper left and coloured by height
+  // the ground: a height field (noise, foothills under every mountain, bowls for lakes) hill-shaded from the upper left and coloured by height
   function terrainTex(sc, L, seed) {
     const r = .6, bw = Math.max(16, Math.ceil(L.sw * r)), bh = Math.max(16, Math.ceil(L.sh * r)), asp = L.sh / L.sw, gc = GROUND[sc.biome], sd = seed + sc.op * 131;
     const c = document.createElement('canvas'); c.width = bw; c.height = bh; const tg = c.getContext('2d'), img = tg.createImageData ? tg.createImageData(bw, bh) : null;
     if (!img || !img.data) return null;
-    const hs = new Float32Array(bw * bh), samples = [];
-    sc.rivers.forEach(rv => rv.pts.forEach((p, i) => { if (i % 2 === 0 || i === rv.pts.length - 1) samples.push(p); }));
+    const hs = new Float32Array(bw * bh);
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
       const u = x / bw, v = y / bh; let h = .38 * fbm(u * 4, v * 4 * asp, sd) + .08;
       for (const m of sc.mts) { const du = (u - m.u) / (.11 * m.s), dv = (v - m.v) / (.11 * m.s / asp); h += .5 * m.s * Math.exp(-(du * du + dv * dv)); }
       for (const l of sc.lakes) { const du = (u - l.u) / (l.rx * 1.2), dv = (v - l.v) / (l.ry * 1.2); h -= .26 * Math.exp(-(du * du + dv * dv) * 1.1); }
-      if (samples.length) { let d = 9; for (const p of samples) { const dd = Math.abs(p[0] - u) + Math.abs(p[1] - v) * asp; if (dd < d) d = dd; } h -= .13 * Math.exp(-(d / .03) * (d / .03)); }
       hs[y * bw + x] = h;
     }
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
@@ -289,6 +273,12 @@ const CQ = (() => {
       puff(g, px, py + r * .15, r, '120,128,160', a * .75); puff(g, px + sun[0] * r * .28, py + sun[1] * r * .28 - r * .08, r * .72, '255,226,196', a * .85); puff(g, px + sun[0] * r * .4, py + sun[1] * r * .4, r * .38, '255,248,235', a * .8);
     }
   }
+  // a lake is not an ellipse: its shore wanders (a closed smooth curve of 28 points whose radius follows noise), the same for the same seed
+  function lakePts(sd) { const out = []; for (let i = 0; i < 28; i++) { const a = i / 28 * TAU, f = 1 + .3 * (fbm(Math.cos(a) * 1.4 + 7, Math.sin(a) * 1.4 + 7, sd) - .5) + .05 * Math.sin(a * 3 + sd); out.push([Math.cos(a) * f, Math.sin(a) * f]); } return out; }
+  function lakePath(g, cx, cy, rx, ry, pts) {
+    const q = pts.map(p => [cx + p[0] * rx, cy + p[1] * ry]), n = q.length, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], m0 = mid(q[n - 1], q[0]);
+    g.beginPath(); g.moveTo(m0[0], m0[1]); for (let i = 0; i < n; i++) { const m = mid(q[i], q[(i + 1) % n]); g.quadraticCurveTo(q[i][0], q[i][1], m[0], m[1]); } g.closePath();
+  }
   function paintScene(g, sc, L, W, H, seed) {
     const X = (u, v) => L.X(u, v), Y = v => L.Y(v), kk = L.k, s = L.s, sky = OPS[sc.op].sky, P = sc.poly.map(p => [X(p[0], p[1]), Y(p[1])]), sx = sky.sun[0] * W, sy = sky.sun[1] * H * .55, sv = [Math.sign(sx - W / 2) || -1, -.5];
     g.fillStyle = '#5f7f3f'; g.fillRect(0, 0, W, H);
@@ -299,25 +289,21 @@ const CQ = (() => {
     for (let i = 0; i < Math.floor(L.sw * L.sh / 22); i++) { const x = L.sx + hash(i, 41, seed) * L.sw, y = L.sy + hash(i, 42, seed) * L.sh, k = i % 3, a = -.5 + hash(i, 43, seed) * 1; bl[k].push([x, y, x + Math.sin(a) * 3.6 * s, y - Math.cos(a) * 4.6 * s]); }
     bl.forEach((arr, k) => { g.strokeStyle = cols[k]; g.lineWidth = 1; g.beginPath(); arr.forEach(q => { g.moveTo(q[0], q[1]); g.lineTo(q[2], q[3]); }); g.stroke(); });   // blades of grass
     g.strokeStyle = 'rgba(230,255,220,.07)'; g.lineWidth = 1; for (let i = 0; i <= 8; i++) { const u = i / 8, w = i / 8; g.beginPath(); g.moveTo(X(u, 0), Y(0)); g.lineTo(X(u, 1), Y(1)); g.stroke(); g.beginPath(); g.moveTo(X(0, w), Y(w)); g.lineTo(X(1, w), Y(w)); g.stroke(); }   // tactical grid
-    sc.lakes.forEach(l => {
-      const cx = X(l.u, l.v), cy = Y(l.v), rx = l.rx * L.sw, ry = l.ry * L.ky(l.v);
-      g.fillStyle = 'rgba(70,56,34,.6)'; oval(g, cx, cy, rx + 6 * s, ry + 5 * s); g.fill(); g.fillStyle = 'rgba(190,178,128,.85)'; oval(g, cx, cy, rx + 3 * s, ry + 2.6 * s); g.fill();
-      g.fillStyle = lin(g, 0, cy - ry, 0, cy + ry, [[0, '#7cc0cc'], [.45, '#2f84a0'], [1, '#12405c']]); oval(g, cx, cy, rx, ry); g.fill();
-      g.save(); oval(g, cx, cy, rx, ry); g.clip(); puff(g, cx + (sx > W / 2 ? rx * .4 : -rx * .4), cy - ry * .3, rx * .8, sky.sunc, .45); g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = 1; for (let i = 0; i < 9; i++) { const rx2 = cx - rx * .8 + hash(i, 51, seed) * rx * 1.6, ry2 = cy - ry * .7 + hash(i, 52, seed) * ry * 1.4; g.beginPath(); g.moveTo(rx2, ry2); g.lineTo(rx2 + (3 + hash(i, 53, seed) * 6) * s, ry2); g.stroke(); } g.restore();
-      g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = 1.2; oval(g, cx, cy, rx, ry); g.stroke();
-    });
-    sc.rivers.forEach(r => {
-      const pts = r.pts.map(p => [X(p[0], p[1]), Y(p[1])]); g.lineCap = g.lineJoin = 'round';
-      [['rgba(50,40,24,.55)', 13 * r.w, 0], ['#a79e6c', 10.4 * r.w, 0], ['#2b7a96', 7.4 * r.w, 0], ['#64b4c8', 3.4 * r.w, 0], ['rgba(255,255,255,.55)', 1.2 * r.w, 1]].forEach(([c, w, dash]) => { g.beginPath(); smooth(g, pts); g.strokeStyle = c; g.lineWidth = w * s * kk(.6); if (dash) g.setLineDash([6 * s, 10 * s]); g.stroke(); g.setLineDash([]); });
+    sc.lakes.forEach((l, li) => {
+      const cx = X(l.u, l.v), cy = Y(l.v), rx = l.rx * L.sw, ry = l.ry * L.ky(l.v), shore = lakePts(seed + sc.op * 17 + li * 5);
+      lakePath(g, cx, cy, rx + 6 * s, ry + 5 * s, shore); g.fillStyle = 'rgba(70,56,34,.5)'; g.fill();   // wet mud
+      lakePath(g, cx, cy, rx + 3 * s, ry + 2.6 * s, shore); g.fillStyle = 'rgba(190,178,128,.8)'; g.fill();   // sand
+      lakePath(g, cx, cy, rx, ry, shore); g.fillStyle = lin(g, 0, cy - ry, 0, cy + ry, [[0, '#7cc0cc'], [.45, '#2f84a0'], [1, '#12405c']]); g.fill();
+      g.save(); lakePath(g, cx, cy, rx, ry, shore); g.clip(); puff(g, cx + (sx > W / 2 ? rx * .4 : -rx * .4), cy - ry * .3, rx * .8, sky.sunc, .45); g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = 1; for (let i = 0; i < 9; i++) { const rx2 = cx - rx * .8 + hash(i, 51, seed) * rx * 1.6, ry2 = cy - ry * .7 + hash(i, 52, seed) * ry * 1.4; g.beginPath(); g.moveTo(rx2, ry2); g.lineTo(rx2 + (3 + hash(i, 53, seed) * 6) * s, ry2); g.stroke(); }
+      if (sc.island && li === 0) { g.fillStyle = 'rgba(190,178,128,.9)'; oval(g, cx, cy + ry * .1, rx * .15 + 3 * s, ry * .15 + 2 * s); g.fill(); g.fillStyle = '#5f8a40'; oval(g, cx, cy + ry * .08, rx * .15, ry * .15); g.fill(); }   // the island
+      g.restore();
+      g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = 1.2; lakePath(g, cx, cy, rx, ry, shore); g.stroke();
     });
     sc.fields.forEach(f => drawField(g, f, X(f.u, f.v), Y(f.v), f.w * L.sw, f.h * L.ky(f.v), s * kk(f.v)));
     g.lineCap = g.lineJoin = 'round';
-    const road = (c, w, dy = 0) => { g.strokeStyle = c; g.lineWidth = w; sc.legs.forEach(leg => { g.beginPath(); leg.forEach((p, i) => (i ? g.lineTo(X(p[0], p[1]), Y(p[1]) + dy) : g.moveTo(X(p[0], p[1]), Y(p[1]) + dy))); g.stroke(); }); };
-    const rs = s * kk(.55); road('rgba(60,70,30,.45)', 12 * rs); road('#8e7a54', 8 * rs); road('#b9a478', 5.6 * rs); road('#cdb98c', 2.6 * rs); road('rgba(86,66,38,.7)', 1 * rs, -1.4 * rs); road('rgba(86,66,38,.7)', 1 * rs, 1.4 * rs);   // verge, dirt, worn centre and two tyre ruts
-    sc.nodes.forEach(nd => {   // a cleared, trampled plot with a dry ditch and spiked stakes round it: the fortress stands on it (drawn live, so it can change hands)
-      const x = X(nd.u, nd.v), y = Y(nd.v), z = s * kk(nd.v) * 1.15; softShadow(g, x + 4 * z, y + 4 * z, 46 * z, 15 * z, .55);
-      g.fillStyle = '#3d3226'; oval(g, x, y + 4 * z, 44 * z, 17 * z); g.fill(); g.fillStyle = lin(g, 0, y - 14 * z, 0, y + 18 * z, [[0, '#9b8660'], [1, '#6e5d3e']]); oval(g, x, y + 3 * z, 40 * z, 14.6 * z); g.fill(); thin(g, z, .5);
-      g.strokeStyle = 'rgba(40,28,16,.55)'; g.lineWidth = Math.max(1, z * .9); for (let i = 0; i < 26; i++) { const a = i / 26 * TAU; if (Math.sin(a) < -.15) continue; const px = x + Math.cos(a) * 44 * z, py = y + 4 * z + Math.sin(a) * 17 * z; g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(a) * 1.6 * z, py - 5 * z); g.stroke(); }   // spiked stakes
+    sc.nodes.forEach(nd => {   // cleared, bulldozed ground under each base (painted into the island; the base itself is drawn live so it can change hands)
+      const x = X(nd.u, nd.v), y = Y(nd.v), z = s * kk(nd.v) * 1.05; softShadow(g, x + 3 * z, y + 3 * z, 40 * z, 13 * z, .4);
+      g.fillStyle = 'rgba(70,56,34,.42)'; oval(g, x, y + 2 * z, 40 * z, 15 * z); g.fill(); g.fillStyle = lin(g, 0, y - 12 * z, 0, y + 16 * z, [[0, '#a79468'], [1, '#7a6a46']]); oval(g, x, y + 2 * z, 36 * z, 12.4 * z); g.fill(); thin(g, z, .3);
     });
     const items = [];
     sc.mts.forEach((m, i) => items.push([m.v, () => drawMt(g, X(m.u, m.v), Y(m.v), s * kk(m.v) * 1.1, m.s, i)]));
@@ -373,98 +359,80 @@ const CQ = (() => {
   const slant = (g, x, y, w, h, k) => { g.beginPath(); g.moveTo(x + k, y); g.lineTo(x + w, y); g.lineTo(x + w - k, y + h); g.lineTo(x, y + h); g.closePath(); };
 
 
-  // ---------- the fortresses: every territory is a walled fortress seen from the front at a low angle. Held by the occupier (dark stone, dark red banners, garrison, closed portcullis)
-  // until its target is reached; then it is LIBERATED (warm stone, the home banner flies, the gate stands open and lit). (x, y) = middle of the footprint on the ground, z = scale.
+  // ---------- the bases: every territory is a fenced military base seen from the front at a low angle. Held by the occupier (dark pad, dark red flag, red warning lights, closed gate, garrison)
+  // until its target is reached; then it is LIBERATED (light pad, the home flag flies, the barrier is raised, green and warm lights). (x, y) = middle of the footprint on the ground, z = scale.
   const ENEMY = [138, 24, 36], HOME = [40, 172, 104];
-  const PAL_OCC = { lit: '#8d8782', mid: '#645f5b', dark: '#37332f', top: '#a39d95', roof: '#5b2225', glass: '#ff8a52', floor: ['#6b5c45', '#3f352a'] };
-  const PAL_FREE = { lit: '#eadfc2', mid: '#c7ba95', dark: '#8d8062', top: '#f3ead2', roof: '#2e8a57', glass: '#fff2b0', floor: ['#b9a874', '#8f7e52'] };
+  const BASE_OCC = { pad: ['#77756c', '#4c4b45'], mesh: 'rgba(120,130,125,.14)', link: 'rgba(205,210,200,.26)', post: '#262420', wire: '#3a3835', roof: '#8c2a30', glass: '#ff9a5a', hq: ['#a3a193', '#6f6d62'], hqSide: '#4c4a42', hqTop: '#8d8b80', lamp: '255,70,50' };
+  const BASE_FREE = { pad: ['#b6b39d', '#8b8971'], mesh: 'rgba(235,245,240,.16)', link: 'rgba(245,250,248,.4)', post: '#4f6670', wire: '#e6ecee', roof: '#2f8a5a', glass: '#fff2b0', hq: ['#e7e1c9', '#bdb599'], hqSide: '#8e8668', hqTop: '#f1ecd8', lamp: '120,255,170' };
   function soldier(g, x, y, z, col) {
     g.fillStyle = 'rgba(10,12,8,.5)'; oval(g, x, y + .3 * z, 2 * z, .8 * z); g.fill();
     g.fillStyle = col; g.fillRect(x - 1.2 * z, y - 3.8 * z, 2.4 * z, 3.8 * z); g.fillStyle = '#e9d3b1'; g.beginPath(); g.arc(x, y - 4.9 * z, 1.25 * z, 0, TAU); g.fill();
-    g.fillStyle = '#c9ced2'; g.fillRect(x + 1.5 * z, y - 7 * z, .55 * z, 6 * z);   // spear
+    g.fillStyle = '#c9ced2'; g.fillRect(x + 1.5 * z, y - 7 * z, .55 * z, 6 * z);   // rifle
   }
-  function wallFace(g, a, b, ha, hb, c0, c1, z, lines) {   // a wall face standing on the ground line a-b, ha / hb tall at each end
-    g.fillStyle = lin(g, 0, Math.min(a[1] - ha, b[1] - hb), 0, Math.max(a[1], b[1]), [[0, c0], [1, c1]]);
-    polyPath(g, [a, b, [b[0], b[1] - hb], [a[0], a[1] - ha]]); g.fill();
-    g.save(); polyPath(g, [a, b, [b[0], b[1] - hb], [a[0], a[1] - ha]]); g.clip(); g.strokeStyle = 'rgba(20,16,12,.25)'; g.lineWidth = Math.max(.6, .7 * z);
-    for (let r = 1; r < lines; r++) { const f = r / lines; g.beginPath(); g.moveTo(a[0], a[1] - ha * f); g.lineTo(b[0], b[1] - hb * f); g.stroke(); }
-    const n = Math.max(3, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (4.4 * z)));
-    for (let i = 1; i < n; i++) { const f = i / n; for (let r = 0; r < lines; r++) { if ((i + r) % 2) continue; const y0 = a[1] + (b[1] - a[1]) * f - (ha + (hb - ha) * f) * r / lines; g.beginPath(); g.moveTo(a[0] + (b[0] - a[0]) * f, y0); g.lineTo(a[0] + (b[0] - a[0]) * f, y0 - (ha + (hb - ha) * f) / lines); g.stroke(); } }
-    g.restore();
-    g.strokeStyle = 'rgba(16,14,10,.55)'; g.lineWidth = Math.max(.8, .9 * z); polyPath(g, [a, b, [b[0], b[1] - hb], [a[0], a[1] - ha]]); g.stroke();
+  function fence(g, a, b, fh, t0, t1, pal, z) {   // a chain-link fence with posts and a wire along the top, on the ground line a-b, between fractions t0 and t1
+    const P = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], p0 = P(t0), p1 = P(t1), len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); if (len < 1) return;
+    g.save(); polyPath(g, [p0, p1, [p1[0], p1[1] - fh], [p0[0], p0[1] - fh]]); g.fillStyle = pal.mesh; g.fill(); g.clip();
+    const n = Math.max(4, Math.round(len / (2.6 * z))), dt = (t1 - t0) * 2 / n; g.strokeStyle = pal.link; g.lineWidth = Math.max(.5, .55 * z); g.beginPath();
+    for (let i = 0; i <= n; i++) { const t = t0 + (t1 - t0) * i / n, q0 = P(t), q1 = P(Math.min(1, t + dt)); g.moveTo(q0[0], q0[1]); g.lineTo(q1[0], q1[1] - fh); g.moveTo(q0[0], q0[1] - fh); g.lineTo(q1[0], q1[1]); }
+    g.stroke(); g.restore();
+    g.strokeStyle = pal.wire; g.lineWidth = Math.max(.8, .8 * z); g.beginPath(); g.moveTo(p0[0], p0[1] - fh); g.lineTo(p1[0], p1[1] - fh); g.stroke();
+    g.setLineDash([1.1 * z, 1.5 * z]); g.beginPath(); g.moveTo(p0[0], p0[1] - fh - z); g.lineTo(p1[0], p1[1] - fh - z); g.stroke(); g.setLineDash([]);   // barbed wire
+    g.strokeStyle = pal.post; g.lineWidth = Math.max(1, .9 * z); g.beginPath(); const m = Math.max(1, Math.round(len / (8 * z)));
+    for (let i = 0; i <= m; i++) { const q = P(t0 + (t1 - t0) * i / m); g.moveTo(q[0], q[1]); g.lineTo(q[0], q[1] - fh - .8 * z); } g.stroke();
   }
-  function crenels(g, a, b, ha, hb, n, ch, col, z) {   // the stone teeth along the top of a wall
-    for (let i = 0; i < n; i++) {
-      const f = (i + .5) / n, cx = a[0] + (b[0] - a[0]) * f, cy = a[1] + (b[1] - a[1]) * f - (ha + (hb - ha) * f), w = Math.hypot(b[0] - a[0], b[1] - a[1]) / n * .5;
-      g.fillStyle = col; g.fillRect(cx - w / 2, cy - ch, w, ch + .6); g.strokeStyle = 'rgba(16,14,10,.5)'; g.lineWidth = Math.max(.6, .7 * z); g.strokeRect(cx - w / 2, cy - ch, w, ch + .6);
+  function base(g, x, y, z, st, fin, t, seed) {
+    const free = st === 'done', hot = st === 'open', pal = free ? BASE_FREE : BASE_OCC, flag = free ? (fin ? GOLD : HOME) : ENEMY, soldiers = free ? '#4fd488' : '#b8333a';
+    const W = 56 * z, Wb = W * .86, D = 22 * z, fh = 4.4 * z, s = .7 * z, v = seed % 3, blink = Math.sin(t * 6 + seed) > 0;
+    const FL = [x - W / 2, y + D / 2], FR = [x + W / 2, y + D / 2], BL = [x - Wb / 2, y - D / 2], BR = [x + Wb / 2, y - D / 2];
+    softShadow(g, x + 4 * z, y + D / 2 + z, W * .78, 7 * z, .5);
+    polyPath(g, [[FL[0] - 2 * z, FL[1] + 1.5 * z], [FR[0] + 2 * z, FR[1] + 1.5 * z], [BR[0] + 2 * z, BR[1] - 1.5 * z], [BL[0] - 2 * z, BL[1] - 1.5 * z]]);
+    g.fillStyle = lin(g, 0, y - D / 2, 0, y + D / 2, [[0, pal.pad[0]], [1, pal.pad[1]]]); g.fill(); thin(g, z, .5);   // the hardstanding
+    fence(g, BL, BR, fh, 0, 1, pal, z); fence(g, FL, BL, fh, 0, 1, pal, z); fence(g, FR, BR, fh, 0, 1, pal, z);
+    // what is inside, back to front
+    const hw = (fin ? 18 : 13) * z, hh = (fin ? 11 : 7) * z, hy = y + D * .04, it = [];
+    it.push([y - D * .3, () => BUILD.radar(g, x - W * .03, y - D * .3, s * .85)]);
+    if (fin) it.push([y - D * .34, () => BUILD.radar(g, x + W * .17, y - D * .34, s * .65)]);
+    it.push([y - D * .1, () => BUILD.barracks(g, x - W * .3, y - D * .1, s)]);
+    it.push([y - D * .08, () => BUILD.hangar(g, x + W * .3, y - D * .08, s * .95)]);
+    it.push([hy, () => {   // the command building with its mast and blinking light
+      box(g, x, hy, hw, hh, 6 * z, lin(g, 0, hy - hh, 0, hy, [[0, pal.hq[0]], [1, pal.hq[1]]]), pal.hqSide, pal.hqTop);
+      g.fillStyle = pal.glass; for (let i = 0; i < (fin ? 4 : 3); i++) g.fillRect(x - hw * .36 + i * (hw * .72 / ((fin ? 4 : 3) - 1 || 1)) - .9 * z, hy - hh * .68, 1.8 * z, 1.9 * z);
+      glow(g, x, hy - hh * .5, 10 * z, free ? '255,230,150' : '255,120,70', .22);
+      g.strokeStyle = '#2d3128'; g.lineWidth = Math.max(.9, .9 * z); g.beginPath(); g.moveTo(x + hw * .28, hy - hh); g.lineTo(x + hw * .28, hy - hh - 8 * z); g.stroke();
+      if (blink) glow(g, x + hw * .28, hy - hh - 8 * z, 4 * z, pal.lamp, .9);
+    }]);
+    if (v === 0) { it.push([y + D * .3, () => BUILD.tank(g, x - W * .27, y + D * .3, s * .8)]); it.push([y + D * .28, () => BUILD.truck(g, x + W * .27, y + D * .28, s * .75)]); }
+    else if (v === 1) { it.push([y + D * .28, () => BUILD.fuel(g, x - W * .28, y + D * .28, s * .7)]); it.push([y + D * .28, () => BUILD.truck(g, x + W * .27, y + D * .28, s * .75)]); }
+    else { it.push([y + D * .26, () => BUILD.helipad(g, x + W * .26, y + D * .26, s * .75)]); it.push([y + D * .3, () => BUILD.tank(g, x - W * .27, y + D * .3, s * .8)]); }
+    [BL, BR].forEach(c => it.push([c[1], () => BUILD.tower(g, c[0], c[1], s * .75)]));
+    it.sort((a, b) => a[0] - b[0]).forEach(q => q[1]());
+    banner(g, x + hw / 2 + 3 * z, hy + 1.5 * z, t + seed * 1.3, flag, .38 * z, !t);   // the flag, by the command building
+    if (hot) {   // the assault: a vehicle burns inside the fence and smoke climbs from the base
+      for (let j = 0; j < 4; j++) { const fx = x - W * .3 + j * 3 * z, fy = y + D * .3, fl = (4.6 + 2.4 * Math.sin(t * 9 + j * 2.1 + seed)) * z; g.fillStyle = '#ff7a1a'; polyPath(g, [[fx - 1.8 * z, fy], [fx + Math.sin(t * 5 + j) * z, fy - fl], [fx + 1.8 * z, fy]]); g.fill(); g.fillStyle = '#ffd860'; polyPath(g, [[fx - .8 * z, fy], [fx, fy - fl * .55], [fx + .8 * z, fy]]); g.fill(); }
+      glow(g, x - W * .22, y + D * .25, 18 * z, '255,130,40', .5);
+      for (let j = 0; j < 6; j++) { const ph = (t * .2 + j / 6) % 1; puff(g, x - W * .2 + Math.sin(ph * 6 + j) * 3 * z + ph * 8 * z, y + D * .2 - 6 * z - ph * 30 * z, (2.6 + ph * 8) * z, '50,48,52', .6 * (1 - ph)); }
     }
-  }
-  function tower(g, cx, by, r, hh, pal, z) {   // a round tower with a crenelled top
-    softShadow(g, cx + r * .4, by + r * .1, r * 1.5, r * .5, .45);
-    g.fillStyle = lin(g, cx - r, 0, cx + r, 0, [[0, pal.lit], [.45, pal.mid], [1, pal.dark]]); g.fillRect(cx - r, by - hh, r * 2, hh); oval(g, cx, by, r, r * .42); g.fill();
-    g.save(); g.beginPath(); g.rect(cx - r, by - hh, r * 2, hh); g.clip(); g.strokeStyle = 'rgba(20,16,12,.22)'; g.lineWidth = Math.max(.6, .7 * z); for (let i = 1; i < 6; i++) { g.beginPath(); g.ellipse(cx, by - hh * i / 6, r, r * .42, 0, 0, Math.PI); g.stroke(); } g.restore();
-    g.fillStyle = '#0c0a08'; g.fillRect(cx - r * .13, by - hh * .62, r * .26, hh * .22);   // arrow slit
-    for (let i = 0; i < 7; i++) { const a = Math.PI * (i + .5) / 7, px = cx + Math.cos(a) * r * .94, py = by - hh + Math.sin(a) * r * .4; g.fillStyle = a < Math.PI * .5 ? pal.mid : pal.lit; g.fillRect(px - r * .15, py - r * .38, r * .3, r * .38 + .6); }
-    g.fillStyle = pal.top; oval(g, cx, by - hh, r * .8, r * .32); g.fill(); g.fillStyle = 'rgba(0,0,0,.28)'; oval(g, cx, by - hh + r * .02, r * .6, r * .22); g.fill();
-    g.strokeStyle = 'rgba(16,14,10,.6)'; g.lineWidth = Math.max(.8, .9 * z); g.beginPath(); g.moveTo(cx - r, by - hh); g.lineTo(cx - r, by); g.ellipse(cx, by, r, r * .42, 0, Math.PI, 0, true); g.lineTo(cx + r, by - hh); g.stroke();
-  }
-  function fortress(g, x, y, z, st, fin, t, seed) {
-    const free = st === 'done', hot = st === 'open', pal = free ? PAL_FREE : PAL_OCC, flag = free ? (fin ? GOLD : HOME) : ENEMY, soldiers = free ? '#4fd488' : '#b8333a';
-    const W = 56 * z, Wb = W * .82, D = 20 * z, h = 12.5 * z, hb = h * .92, FL = [x - W / 2, y + D / 2], FR = [x + W / 2, y + D / 2], BL = [x - Wb / 2, y - D / 2], BR = [x + Wb / 2, y - D / 2];
-    softShadow(g, x + 6 * z, y + D / 2 + 2 * z, W * .82, 8 * z, .55);
-    polyPath(g, [FL, FR, BR, BL]); g.fillStyle = lin(g, 0, y - D / 2, 0, y + D / 2, [[0, pal.floor[0]], [1, pal.floor[1]]]); g.fill();   // the courtyard
-    // inner faces of the back and side walls
-    wallFace(g, BL, BR, hb, hb, pal.mid, pal.dark, z, 3); crenels(g, BL, BR, hb, hb, 10, 2.6 * z, pal.mid, z);
-    wallFace(g, FL, BL, h, hb, pal.mid, pal.dark, z, 3); crenels(g, FL, BL, h, hb, 4, 2.6 * z, pal.dark, z);
-    wallFace(g, FR, BR, h, hb, pal.lit, pal.mid, z, 3); crenels(g, FR, BR, h, hb, 4, 2.6 * z, pal.lit, z);
-    tower(g, BL[0], BL[1], 4.6 * z, hb + 5 * z, pal, z); tower(g, BR[0], BR[1], 4.6 * z, hb + 5 * z, pal, z);
-    // the buildings inside: two halls and the keep
-    const hall = (hx, hy, w, ht) => { box(g, hx, hy, w, ht, 5 * z, lin(g, 0, hy - ht, 0, hy, [[0, pal.lit], [1, pal.mid]]), pal.dark, pal.top); const dx = 3.8 * z, dy = -2.2 * z, ty = hy - ht; g.fillStyle = pal.roof; polyPath(g, [[hx - w / 2 - z, ty], [hx + w / 2 + z, ty], [hx + w / 2 + dx + z, ty + dy], [hx + w / 2 + dx * .6, ty + dy - 4 * z], [hx - w / 2 + dx * .4, ty + dy - 4 * z]]); g.fill(); thin(g, z * .8, .5); };
-    hall(x - W * .3, y - D * .02, 11 * z, 6.5 * z); hall(x + W * .3, y - D * .06, 10 * z, 7.5 * z);
-    const kw = (fin ? 20 : 16) * z, kh = (fin ? 26 : 19) * z, ky = y - D * .14, kd = 9 * z, kdx = kd * .75, kdy = -kd * .45, kt = ky - kh;
-    box(g, x, ky, kw, kh, kd, lin(g, x - kw / 2, 0, x + kw / 2, 0, [[0, pal.lit], [1, pal.mid]]), pal.dark, pal.top);
-    g.fillStyle = pal.glass; [-.28, .28].forEach(d => g.fillRect(x + d * kw - 1.3 * z, kt + kh * .3, 2.6 * z, 4.4 * z)); glow(g, x, kt + kh * .45, 13 * z, free ? '255,230,150' : '255,120,70', free ? .3 : .24);
-    g.fillStyle = pal.roof; polyPath(g, [[x - kw / 2 - z, kt], [x + kw / 2 + kdx + z, kt + kdy], [x + kdx * .5, kt - 11 * z]]); g.fill(); thin(g, z * .8, .5);
-    g.fillStyle = lin(g, x - kw / 2, 0, x + kw / 2, 0, [[0, free ? '#43a76e' : '#7a3236'], [1, pal.roof]]); polyPath(g, [[x - kw / 2 - z, kt], [x + kw / 2 + z, kt], [x + kdx * .5, kt - 11 * z]]); g.fill(); thin(g, z * .8, .5);
-    if (fin) { g.fillStyle = '#ffd34d'; g.beginPath(); g.arc(x + kdx * .5, kt - 12.5 * z, 2.2 * z, 0, TAU); g.fill(); thin(g, z * .7, .5); }
-    banner(g, x + kdx * .5, kt - 11 * z, t + seed * 1.3, flag, .5 * z, !t);
-    // the garrison on the back wall: the occupier's spearmen, or the home guard once freed
-    for (let i = 0; i < 4; i++) soldier(g, x - Wb * .36 + i * Wb * .24 + (i % 2) * z, y - D / 2 - hb - .5 * z, z * .9, soldiers);
-    // the front wall with its gatehouse
-    wallFace(g, FL, FR, h, h, pal.lit, pal.mid, z, 3); crenels(g, FL, FR, h, h, 12, 2.8 * z, pal.lit, z);
-    const gx = x, gy = y + D / 2, gw = 17 * z, gh = h + 6 * z;
-    g.fillStyle = lin(g, 0, gy - gh, 0, gy, [[0, pal.lit], [1, pal.mid]]); g.fillRect(gx - gw / 2, gy - gh, gw, gh); g.strokeStyle = 'rgba(16,14,10,.6)'; g.lineWidth = Math.max(.8, .9 * z); g.strokeRect(gx - gw / 2, gy - gh, gw, gh);
-    crenels(g, [gx - gw / 2, gy], [gx + gw / 2, gy], gh, gh, 4, 2.8 * z, pal.lit, z);
-    const ar = 4.6 * z, ay = gy - 6.4 * z, arch = () => { g.beginPath(); g.moveTo(gx - ar, gy); g.lineTo(gx - ar, ay); g.arc(gx, ay, ar, Math.PI, 0); g.lineTo(gx + ar, gy); g.closePath(); };
-    arch(); g.fillStyle = free ? lin(g, 0, ay - ar, 0, gy, [[0, '#fff0b8'], [1, '#d99a42']]) : '#0c0807'; g.fill();
-    if (!free) { g.save(); arch(); g.clip(); g.strokeStyle = '#6a625a'; g.lineWidth = Math.max(.8, .9 * z); for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(gx + i * ar * .42, ay - ar); g.lineTo(gx + i * ar * .42, gy); g.stroke(); } for (let r = 0; r < 4; r++) { g.beginPath(); g.moveTo(gx - ar, gy - r * 3.4 * z); g.lineTo(gx + ar, gy - r * 3.4 * z); g.stroke(); } if (hot) { g.fillStyle = 'rgba(255,90,40,.4)'; g.fillRect(gx - ar, ay - ar, ar * 2, ar + 7 * z); } g.restore(); }
-    arch(); g.strokeStyle = '#17120e'; g.lineWidth = Math.max(1, 1.2 * z); g.stroke();
-    if (free) { glow(g, gx, gy - 3 * z, 17 * z, '255,226,150', .5); soldier(g, gx - 1.8 * z, gy + .5 * z, z, soldiers); soldier(g, gx + 2.4 * z, gy + .8 * z, z, soldiers); }
-    [-1, 1].forEach(d => { const tx = gx + d * (gw / 2 + 2.4 * z), ty = gy - 8 * z; g.fillStyle = '#3b2a1a'; g.fillRect(tx - .5 * z, ty, z, 4 * z); const fl = 2.2 * z + Math.sin(t * 11 + d * 2 + seed) * .7 * z; g.fillStyle = free ? '#ffd45a' : '#ff6a2a'; polyPath(g, [[tx - 1.5 * z, ty], [tx, ty - fl * 1.9], [tx + 1.5 * z, ty]]); g.fill(); glow(g, tx, ty - z, 8 * z, free ? '255,210,110' : '255,110,60', .35); });   // gate torches
-    tower(g, FL[0], FL[1], 5.6 * z, h + 8 * z, pal, z); tower(g, FR[0], FR[1], 5.6 * z, h + 8 * z, pal, z);
-    banner(g, FL[0], FL[1] - h - 8 * z, t + seed * 1.7, flag, .5 * z, !t); banner(g, FR[0], FR[1] - h - 8 * z, t + seed * 2.1 + 1, flag, .5 * z, !t);
-    if (hot) {   // the siege: the breach burns and smoke climbs from the keep
-      for (let j = 0; j < 4; j++) { const fx = x - W * .3 + j * 3.4 * z, fy = y + D / 2 - h * .45, fl = (6 + 3 * Math.sin(t * 9 + j * 2.1 + seed)) * z; g.fillStyle = '#ff7a1a'; polyPath(g, [[fx - 2.2 * z, fy], [fx + Math.sin(t * 5 + j) * z, fy - fl], [fx + 2.2 * z, fy]]); g.fill(); g.fillStyle = '#ffd860'; polyPath(g, [[fx - z, fy], [fx, fy - fl * .55], [fx + z, fy]]); g.fill(); }
-      glow(g, x - W * .22, y + D / 2 - h * .6, 22 * z, '255,130,40', .5);
-      for (let j = 0; j < 6; j++) { const ph = (t * .2 + j / 6) % 1; puff(g, x + kdx * .5 + Math.sin(ph * 6 + j) * 3 * z + ph * 9 * z, kt - 10 * z - ph * 34 * z, (3 + ph * 9) * z, '50,48,52', .6 * (1 - ph)); }
-    }
+    // the front fence with the gate in the middle: a closed barrier while occupied, raised once freed
+    const gh = 6 * z, g0 = .5 - 6 * z / W, g1 = .5 + 6 * z / W, gy = y + D / 2;
+    fence(g, FL, FR, fh, 0, g0, pal, z); fence(g, FL, FR, fh, g1, 1, pal, z);
+    if (!free) fence(g, FL, FR, fh * .8, g0, g1, pal, z);
+    [x - 6 * z, x + 6 * z].forEach(px => { g.fillStyle = pal.post; g.fillRect(px - .9 * z, gy - gh, 1.8 * z, gh); g.strokeStyle = 'rgba(16,14,10,.6)'; g.lineWidth = .8; g.strokeRect(px - .9 * z, gy - gh, 1.8 * z, gh); glow(g, px, gy - gh, 3.4 * z, pal.lamp, blink || free ? .9 : .35); });
+    const ax = x - 6 * z, ay = gy - 3 * z, bx = free ? ax + 1.2 * z : x + 6 * z, by = free ? ay - 8 * z : ay;   // the barrier arm
+    g.lineCap = 'butt'; g.lineWidth = Math.max(1.4, 1.5 * z); g.strokeStyle = '#f2f2f2'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.setLineDash([2 * z, 2 * z]); g.strokeStyle = '#c0392b'; g.stroke(); g.setLineDash([]); g.lineCap = 'round';
+    box(g, x + 11 * z, gy + .6 * z, 5.4 * z, 4.6 * z, 3.4 * z, '#8a8f80', '#5d6254', '#a9ae9c'); g.fillStyle = pal.glass; g.fillRect(x + 9.8 * z, gy - 3.4 * z, 2.2 * z, 1.5 * z);   // the guardhouse
+    for (let i = 0; i < 3; i++) soldier(g, [x - 3.6 * z, x + 3.4 * z, x - 14 * z][i], gy + (i === 2 ? -3 : 1.6) * z, z * .85, soldiers);
+    [FL, FR].forEach(c => BUILD.tower(g, c[0], c[1] + .6 * z, s * .8));   // the two front corner towers
+    if (free) glow(g, x, gy - 2 * z, 14 * z, '255,226,150', .3);
   }
   function ensureBmp(S, op) {   // the painted island of an operation, made once per size
     if (S.bmp[op]) return; const { W, H, V } = S, c = document.createElement('canvas'); c.width = Math.round(W * V.dpr); c.height = Math.round(H * V.dpr);
     const g = c.getContext('2d'); g.scale(V.dpr, V.dpr); paintScene(g, S.scenes[op], S.lay, W, H, S.seed); S.bmp[op] = c;
   }
-  // one operation drawn at the current translation: the painted island, then what changes (road progress, smoke, padlock, territories)
+  // one operation drawn at the current translation: the painted island, then what changes (smoke, padlock, bases)
   function drawOp(S, op, dx, t) {
     const { ctx, W, H, V, scenes, lay: L, opts: o } = S, sc = scenes[op], total = o.total, last = total - 1, open = isOpen(op, total, o.cleared), [a, b] = opRange(op, total);
     ensureBmp(S, op); ctx.drawImage(S.bmp[op], 0, 0, W, H);
     const PX = p => [L.X(p[0], p[1]), L.Y(p[1])], z = clamp(L.s, .9, 1.9), active = Math.abs(dx) < W * .5;
-    sc.legs.forEach((leg, i) => {   // road progress: a bright line over the stretches already taken, a marching amber line to the contested territory
-      const k1 = a + i + 1; if (k1 > o.cleared) return;
-      ctx.beginPath(); leg.forEach((p, j) => { const q = PX(p); j ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      if (k1 < o.cleared) { ctx.setLineDash([]); ctx.strokeStyle = 'rgba(120,255,170,.85)'; ctx.lineWidth = 2.2 * z; } else { ctx.setLineDash([6, 6]); ctx.lineDashOffset = -t * 16; ctx.strokeStyle = '#ffb02e'; ctx.lineWidth = 2.6 * z; }
-      ctx.stroke();
-    });
-    ctx.setLineDash([]); ctx.lineDashOffset = 0;
     sc.smoke.forEach((sm, i) => {   // smoke columns rising and thinning
       const q0 = PX([sm.u, sm.v]), zk = z * L.k(sm.v), x = q0[0], y = q0[1] - 10 * zk;
       for (let j = 0; j < 7; j++) { const ph = ((t * .22 + j / 7 + i * .37) % 1), r = (3 + ph * 11) * zk; puff(ctx, x + Math.sin(ph * 5 + j) * 4 * zk + ph * 10 * zk, y - ph * 44 * zk, r * 1.6, '48,48,54', .7 * (1 - ph)); }
@@ -475,42 +443,37 @@ const CQ = (() => {
       puff(ctx, q[0], q[1], sz * 1.5, '255,176,46', .35); ctx.fillStyle = 'rgba(0,0,0,.3)'; oval(ctx, q[0] + 2, q[1] + sz * .55, sz * .62, sz * .17); ctx.fill();
       padlock(ctx, q[0], q[1], sz, '#9aa4b0', '#1a212a', '#ffb02e');
     }
-    // columns on the road: the occupier's troops hold every stretch not yet taken, the liberators march on the stretches already freed
-    sc.legs.forEach((leg, i) => {
-      const k1 = a + i + 1, freed = k1 < o.cleared, nn = freed ? 2 : 4;
-      for (let j = 0; j < nn; j++) { const ph = (t * .035 + j / nn + i * .21) % 1, f = ph * (leg.length - 1), i0 = Math.floor(f), p0 = leg[i0], p1 = leg[Math.min(leg.length - 1, i0 + 1)], pt = [p0[0] + (p1[0] - p0[0]) * (f - i0), p0[1] + (p1[1] - p0[1]) * (f - i0)], q = PX(pt); soldier(ctx, q[0], q[1], z * L.k(pt[1]) * .95, freed ? '#4fd488' : '#b8333a'); }
-    });
-    // territories: the fortresses
+    // territories: the bases
     const nodes = sc.nodes.map(nd => { const q = PX([nd.u, nd.v]); return { k: nd.k, x: q[0], y: q[1], kv: L.k(nd.v) }; }).sort((p, q) => p.y - q.y);
     nodes.forEach(nd => {
-      const { k, x, y } = nd, st = k < o.cleared ? 'done' : k === o.cleared ? 'open' : 'lock', fin = k === last, zf = z * nd.kv * 1.45 * (fin ? 1.25 : 1), cy0 = y - 9 * zf, ring = st === 'done' ? (fin ? '#ffd34d' : '#6fe39a') : st === 'open' ? '#ffb02e' : '#7d8794';
-      if (active) S.hits.push({ k, x: x + dx, y: cy0, rx: 36 * zf, ry: 34 * zf });
+      const { k, x, y } = nd, st = k < o.cleared ? 'done' : k === o.cleared ? 'open' : 'lock', fin = k === last, zf = z * nd.kv * 1.05 * (fin ? 1.2 : 1), cy0 = y - 9 * zf, ring = st === 'done' ? (fin ? '#ffd34d' : '#6fe39a') : st === 'open' ? '#ffb02e' : '#7d8794';
+      if (active) S.hits.push({ k, x: x + dx, y: cy0, rx: Math.max(30, 34 * zf), ry: Math.max(28, 30 * zf) });
       if (st === 'done') puff(ctx, x, y, zf * 56, '90,255,160', .24);
       if (st === 'open') {
         const p = (t * .8) % 1, R = 36 * zf + p * 9; puff(ctx, x, y, zf * 60, '255,176,46', .26 + .12 * Math.sin(t * 5));
-        ctx.strokeStyle = `rgba(255,190,70,${.95 - p * .6})`; ctx.lineWidth = 2.2; ctx.lineCap = 'butt'; const cl = 7 * zf;   // targeting brackets that close in on the fortress
+        ctx.strokeStyle = `rgba(255,190,70,${.95 - p * .6})`; ctx.lineWidth = 2.2; ctx.lineCap = 'butt'; const cl = 7 * zf;   // targeting brackets that close in on the base
         [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => { ctx.beginPath(); ctx.moveTo(x + sx * R, cy0 + sy * (R - cl)); ctx.lineTo(x + sx * R, cy0 + sy * R); ctx.lineTo(x + sx * (R - cl), cy0 + sy * R); ctx.stroke(); });
       }
       if (k === o.sel) { ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]); oct(ctx, x, cy0, 40 * zf); ctx.stroke(); ctx.setLineDash([]); }
       if (S.focus === k && S.focused) { ctx.strokeStyle = '#7fe0ff'; ctx.lineWidth = 2; oct(ctx, x, cy0, 44 * zf); ctx.stroke(); }
-      fortress(ctx, x, y, zf, st, fin, t, k);
-      if (st === 'open' && active) {   // the liberators' arrows arcing over the road into the fortress
-        for (let m = 0; m < 3; m++) { const p = (t * .8 + m / 3) % 1, sx0 = x - 74 * zf, sy0 = y + 34 * zf, ex = x - 8 * zf, ey = y - 6 * zf, ax = sx0 + (ex - sx0) * p, ay = sy0 + (ey - sy0) * p - Math.sin(Math.PI * p) * 26 * zf, bx = sx0 + (ex - sx0) * (p - .05), by2 = sy0 + (ey - sy0) * (p - .05) - Math.sin(Math.PI * (p - .05)) * 26 * zf; if (p > .06) { ctx.strokeStyle = 'rgba(250,240,205,.9)'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(bx, by2); ctx.lineTo(ax, ay); ctx.stroke(); } }
+      base(ctx, x, y, zf, st, fin, t, k);
+      if (st === 'open' && active) {   // the liberators' arrows arcing into the base
+        for (let m = 0; m < 3; m++) { const p = (t * .8 + m / 3) % 1, sx0 = x - 64 * zf, sy0 = y + 32 * zf, ex = x - 8 * zf, ey = y - 2 * zf, ax = sx0 + (ex - sx0) * p, ay = sy0 + (ey - sy0) * p - Math.sin(Math.PI * p) * 26 * zf, bx = sx0 + (ex - sx0) * (p - .05), by2 = sy0 + (ey - sy0) * (p - .05) - Math.sin(Math.PI * (p - .05)) * 26 * zf; if (p > .06) { ctx.strokeStyle = 'rgba(250,240,205,.9)'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(bx, by2); ctx.lineTo(ax, ay); ctx.stroke(); } }
       }
-      if (st === 'lock') padlock(ctx, x, y + 10 * zf - 7 * zf, 11 * zf, '#c3ccd6', '#1a212a', '#ffb02e');   // padlocked on the gate
-      // number badge floating over the fortress
-      const br = Math.max(9, 10.5 * zf), bx = x, by = y - 58 * zf;
-      ctx.strokeStyle = 'rgba(16,18,12,.7)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(bx, by + br); ctx.lineTo(bx, y - 36 * zf); ctx.stroke();
+      if (st === 'lock') padlock(ctx, x, y + 4 * zf, Math.max(11, 13 * zf), '#c3ccd6', '#1a212a', '#ffb02e');   // padlocked on the gate
+      // number badge floating over the base
+      const br = Math.max(9, 10.5 * zf), bx = x, by = y - 44 * zf;
+      ctx.strokeStyle = 'rgba(16,18,12,.7)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(bx, by + br); ctx.lineTo(bx, y - 24 * zf); ctx.stroke();
       ctx.fillStyle = 'rgba(0,0,0,.35)'; oct(ctx, bx + 1.5, by + 2.5, br); ctx.fill();
       ctx.fillStyle = st === 'lock' ? '#3a424c' : '#202833'; oct(ctx, bx, by, br); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.stroke();
       ctx.fillStyle = st === 'lock' ? '#505a66' : '#2f3c4c'; oct(ctx, bx, by, br - 3); ctx.fill(); ctx.strokeStyle = ring; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = st === 'done' ? '#a8ffc8' : st === 'open' ? '#ffd27a' : '#98a4b2'; ctx.font = `700 ${Math.round(Math.max(11, 12.5 * zf))}px ${MONO}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; tracked(ctx, 0); ctx.fillText(String(k + 1), bx, by + 1);
       // name plate with this mission's progress bar: full when freed, live balance / target for the contested one, empty while occupied
-      const nm = String(o.names[k] || 'Fortress').toUpperCase(), tgt = o.usd && o.usd[k] != null ? Number(o.usd[k]) : null, money = n => '$' + Math.round(n).toLocaleString('en-US');
+      const nm = String(o.names[k] || 'Base').toUpperCase(), tgt = o.usd && o.usd[k] != null ? Number(o.usd[k]) : null, money = n => '$' + Math.round(n).toLocaleString('en-US');
       const frac = st === 'done' ? 1 : st === 'open' && o.bal != null && tgt ? clamp(o.bal / tgt, 0, 1) : 0;
-      const txt = tgt == null ? '' : st === 'done' ? `FREED \u00b7 ${money(tgt)} \u2713` : st === 'open' ? (o.bal != null ? `${money(o.bal)} / ${money(tgt)}` : `${money(tgt)} \u00b7 NOT LINKED`) : `BESIEGED \u00b7 ${money(tgt)}`;
+      const txt = tgt == null ? '' : st === 'done' ? `FREED \u00b7 ${money(tgt)} \u2713` : st === 'open' ? (o.bal != null ? `${money(o.bal)} / ${money(tgt)}` : `${money(tgt)} \u00b7 NOT LINKED`) : `OCCUPIED \u00b7 ${money(tgt)}`;
       ctx.font = `700 10.5px ${HEAD}`; tracked(ctx, .8); ctx.textBaseline = 'alphabetic'; let nw = ctx.measureText(nm).width; const nf = nw > 96 ? 10.5 * 96 / nw : 10.5; if (nf < 10.5) { ctx.font = `700 ${nf.toFixed(1)}px ${HEAD}`; nw = ctx.measureText(nm).width; } ctx.font = `500 9px ${MONO}`; tracked(ctx, 0); const tw2 = ctx.measureText(txt).width;
-      const wd = Math.max(nw, tw2, 60) + 16, ph = 36, px = clamp(x - wd / 2, 8, W - 8 - wd), py = y + 15 * zf;
+      const wd = Math.max(nw, tw2, 60) + 16, ph = 36, px = clamp(x - wd / 2, 8, W - 8 - wd), py = y + 14 * zf + 4;
       ctx.fillStyle = 'rgba(8,12,18,.84)'; slant(ctx, px, py, wd, ph, 6); ctx.fill(); ctx.strokeStyle = ring; ctx.lineWidth = 1.3; ctx.stroke();
       ctx.font = `700 ${nf.toFixed(1)}px ${HEAD}`; tracked(ctx, .8); ctx.textAlign = 'center'; ctx.fillStyle = st === 'lock' ? '#a2adba' : '#eef4fa'; ctx.fillText(nm, px + wd / 2, py + 12.5);
       const bx2 = px + 8, bw = wd - 16; ctx.fillStyle = '#0a0f15'; ctx.fillRect(bx2, py + 18, bw, 6); if (frac > 0) { ctx.fillStyle = lin(ctx, bx2, 0, bx2 + bw, 0, st === 'done' ? [[0, '#3f9a5a'], [1, '#8fffb4']] : [[0, '#c77a10'], [1, '#ffd070']]); ctx.fillRect(bx2, py + 18, Math.max(2, bw * frac), 6); }
