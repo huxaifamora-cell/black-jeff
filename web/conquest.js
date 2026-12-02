@@ -1,5 +1,7 @@
 'use strict';
-/* CONQUEST map (v0.60.0): ONE operation on screen at a time, drawn as a floating war-zone island in a realistic but anime-lit style (hill-shaded terrain, rendered rock, water and metal, volumetric cloud,
+/* CONQUEST map (v0.61.0, LIBERATION): every territory is a walled, fortified fortress held by a foreign occupier; reaching its target LIBERATES it (the occupier's dark banners come down, the home banner goes up, the gate opens).
+   The camera is low and oblique (the island is seen in perspective, near edge wide and tall, far edge narrow, so walls, towers and keeps are seen from the front like a strategy game), not a flat top-down view.
+   ONE operation on screen at a time, drawn as a floating war-zone island in a realistic but anime-lit style (hill-shaded terrain, rendered rock, water and metal, volumetric cloud,
    warm rim light, bloom and lens flare, a dramatic sky per operation, drifting cloud and smoke, a military HUD with progress bars). The four operations are Falcon, Cobra, Raven and Titan, taken in that order; swipe sideways,
    tap a tab, or use the arrow keys to move between them. All territories of the operation shown are in view at once.
    - An operation stays padlocked until every territory of the one before it is conquered. A padlocked island still shows its land, roads and territories, darkened, with a padlock on it.
@@ -65,9 +67,9 @@ const CQ = (() => {
     const nodes = [];
     for (let i = 0; i < n; i++) {
       const t = n > 1 ? i / (n - 1) : .5;
-      let u = .18 + .64 * t + (R() - .5) * .05, v = (i % 2 ? .70 : .40) + (R() - .5) * .12;
+      let u = .18 + .64 * t + (R() - .5) * .05, v = (i % 2 ? .76 : .35) + (R() - .5) * .06;
       if (flip & 1) u = 1 - u; if (flip & 2) v = 1.06 - v;
-      nodes.push({ k: first + i, u, v: clamp(v, .34, .72) });
+      nodes.push({ k: first + i, u, v: clamp(v, .32, .8) });
     }
     // the road: a smooth winding curve through every territory in turn, one leg per pair
     const ctrl = [];
@@ -79,7 +81,7 @@ const CQ = (() => {
       leg.push(ctrl[2 * i + 2]); legs.push(leg); leg.forEach(p => road.push(p));
     }
     // everything else is placed where it does not touch a territory, the road or something already placed
-    const placed = nodes.map(p => ({ u: p.u, v: p.v, r: .075 }));
+    const placed = nodes.map(p => ({ u: p.u, v: p.v, r: .105 }));
     road.forEach((p, i) => { if (i % 2 === 0) placed.push({ u: p[0], v: p[1], r: .02 }); });
     const free = (u, v, r) => pip(inner, u, v) && !placed.some(p => Math.hypot(p.u - u, p.v - v) < p.r + r);
     const put = (r, ok) => { for (let t = 0; t < 80; t++) { const u = .06 + R() * .88, v = .08 + R() * .84; if (free(u, v, r) && (!ok || ok(u, v))) { placed.push({ u, v, r }); return { u, v, r }; } } return null; };
@@ -157,9 +159,9 @@ const CQ = (() => {
   }
   function glow(g, x, y, r, col = '255,226,150', a = .5) { g.save(); g.globalCompositeOperation = 'lighter'; puff(g, x, y, r, col, a); g.restore(); }
 
-  function drawField(g, f, X, Y, sw, sh, s) {
-    const w = f.w * sw, h = f.h * sh, cols = f.pal ? [['#4f8a48', '#6aa456'], ['#7fae5a', '#97bf68'], ['#3f7a50', '#5a9462']] : [['#b49a58', '#c8b06c'], ['#8c7a46', '#a08c56'], ['#6f9a48', '#86b055']], st = w / f.n;
-    g.save(); g.translate(X(f.u), Y(f.v)); g.rotate(f.a); g.transform(1, 0, -.38, .8, 0, 0);
+  function drawField(g, f, fx, fy, w, h, s) {
+    const cols = f.pal ? [['#4f8a48', '#6aa456'], ['#7fae5a', '#97bf68'], ['#3f7a50', '#5a9462']] : [['#b49a58', '#c8b06c'], ['#8c7a46', '#a08c56'], ['#6f9a48', '#86b055']], st = w / f.n;
+    g.save(); g.translate(fx, fy); g.rotate(f.a); g.transform(1, 0, -.38, .8, 0, 0);
     for (let i = 0; i < f.n; i++) { const c = cols[(i + f.c) % 3]; g.fillStyle = lin(g, 0, -h / 2, 0, h / 2, [[0, c[1]], [1, c[0]]]); g.fillRect(-w / 2 + i * st, -h / 2, st + .6, h); }
     g.strokeStyle = 'rgba(20,24,10,.22)'; g.lineWidth = .7; g.beginPath(); for (let x = -w / 2; x < w / 2; x += 2.6) { g.moveTo(x, -h / 2); g.lineTo(x, h / 2); } g.stroke();   // crop rows
     g.strokeStyle = 'rgba(30,34,16,.55)'; g.lineWidth = 1; g.strokeRect(-w / 2, -h / 2, w, h); g.restore();
@@ -296,7 +298,7 @@ const CQ = (() => {
     }
   }
   function paintScene(g, sc, L, W, H, seed) {
-    const X = u => L.sx + u * L.sw, Y = v => L.sy + v * L.sh, s = L.s, sky = OPS[sc.op].sky, P = sc.poly.map(p => [X(p[0]), Y(p[1])]), sx = sky.sun[0] * W, sy = sky.sun[1] * H * .55, sv = [Math.sign(sx - W / 2) || -1, -.5];
+    const X = (u, v) => L.X(u, v), Y = v => L.Y(v), kk = L.k, s = L.s, sky = OPS[sc.op].sky, P = sc.poly.map(p => [X(p[0], p[1]), Y(p[1])]), sx = sky.sun[0] * W, sy = sky.sun[1] * H * .55, sv = [Math.sign(sx - W / 2) || -1, -.5];
     // ----- sky
     g.fillStyle = lin(g, 0, 0, 0, H, [[0, sky.a], [.42, sky.b], [.78, sky.c], [1, sky.b]]); g.fillRect(0, 0, W, H);
     if (sky.stars) for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(255,255,255,${.25 + hash(i, 5, seed) * .7})`; const q = 1 + hash(i, 6, seed) * 1.2; g.fillRect(hash(i, 1, seed) * W, hash(i, 2, seed) * H * .36, q, q); }
@@ -322,43 +324,42 @@ const CQ = (() => {
     g.restore(); cliff(); thin(g, s, .6);
     for (let i = 0; i < 8; i++) { const dx = left + (right - left) * (.08 + .84 * hash(i, 11, seed)), k = clamp(Math.round((dx - left) / (right - left) * M), 0, M), dy = L.sy + L.sh + L.depth * (.25 + .7 * hash(i, 12, seed)), r = (2 + 5 * hash(i, 13, seed)) * s; if (dy > under[k][1] + 5) { g.fillStyle = lin(g, dx - r, 0, dx + r, 0, [[0, '#7a6a58'], [1, '#2c241f']]); polyPath(g, [[dx - r, dy], [dx - r * .2, dy - r], [dx + r, dy - r * .3], [dx + r * .5, dy + r]]); g.fill(); thin(g, s * .8, .4); } }   // loose rubble drifting below
     sc.rivers.forEach(r => { const last = r.pts[r.pts.length - 1]; if (last[1] > 1) {   // a river that runs off the island falls as a waterfall
-      let ex = null; for (let i = r.pts.length - 1; i >= 0; i--) if (pip(sc.poly, r.pts[i][0], r.pts[i][1])) { ex = X(r.pts[i][0]); break; }
+      let ex = null; for (let i = r.pts.length - 1; i >= 0; i--) if (pip(sc.poly, r.pts[i][0], r.pts[i][1])) { ex = X(r.pts[i][0], r.pts[i][1]); break; }
       if (ex != null) { const y0 = lowerY(ex), len = L.depth * .85; if (y0 > -1e8) { const w = 6.5 * s; g.fillStyle = lin(g, 0, y0, 0, y0 + len, [[0, 'rgba(236,248,255,.95)'], [.6, 'rgba(200,226,240,.5)'], [1, 'rgba(200,226,240,0)']]); g.fillRect(ex - w / 2, y0, w, len); g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1; for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(ex + i * w * .18, y0); g.lineTo(ex + i * w * .22, y0 + len * (.5 + hash(i + 9, 3, seed) * .4)); g.stroke(); } puff(g, ex, y0 + len * .9, 22 * s, '240,248,255', .5); } } } });
     // ----- the soil lip and the ground
     const path = () => polyPath(g, P);
     for (let d = L.th; d >= 1; d--) { g.save(); g.translate(0, d); path(); g.fillStyle = d > L.th * .55 ? '#33291d' : '#5a4a34'; g.fill(); g.restore(); }
     g.save(); path(); g.clip();
-    const tex = terrainTex(sc, L, seed); if (tex) g.drawImage(tex, L.sx, L.sy, L.sw, L.sh); else { g.fillStyle = '#6f8b46'; g.fillRect(L.sx, L.sy, L.sw, L.sh); }
+    const tex = terrainTex(sc, L, seed); if (tex) { const y0 = Math.floor(Y(0)), y1 = Math.ceil(Y(1)); for (let y = y0; y <= y1; y++) { const v = L.invY(y + .5), w = L.sw * kk(v); g.drawImage(tex, 0, clamp(v * tex.height - .5, 0, tex.height - 1), tex.width, 1.4, L.sx + L.sw / 2 - w / 2, y, w, 1.6); } } else { g.fillStyle = '#6f8b46'; g.fillRect(L.sx, L.sy, L.sw, L.sh); }
     const bl = [[], [], []], cols = ['rgba(210,226,120,.30)', 'rgba(26,46,22,.16)', 'rgba(150,170,80,.22)'];
     for (let i = 0; i < Math.floor(L.sw * L.sh / 22); i++) { const x = L.sx + hash(i, 41, seed) * L.sw, y = L.sy + hash(i, 42, seed) * L.sh, k = i % 3, a = -.5 + hash(i, 43, seed) * 1; bl[k].push([x, y, x + Math.sin(a) * 3.6 * s, y - Math.cos(a) * 4.6 * s]); }
     bl.forEach((arr, k) => { g.strokeStyle = cols[k]; g.lineWidth = 1; g.beginPath(); arr.forEach(q => { g.moveTo(q[0], q[1]); g.lineTo(q[2], q[3]); }); g.stroke(); });   // blades of grass
-    g.strokeStyle = 'rgba(230,255,220,.06)'; g.lineWidth = 1; for (let x = L.sx; x < L.sx + L.sw; x += 38) { g.beginPath(); g.moveTo(x, L.sy); g.lineTo(x, L.sy + L.sh); g.stroke(); } for (let y = L.sy; y < L.sy + L.sh; y += 38) { g.beginPath(); g.moveTo(L.sx, y); g.lineTo(L.sx + L.sw, y); g.stroke(); }   // tactical grid
+    g.strokeStyle = 'rgba(230,255,220,.07)'; g.lineWidth = 1; for (let i = 0; i <= 8; i++) { const u = i / 8, w = i / 8; g.beginPath(); g.moveTo(X(u, 0), Y(0)); g.lineTo(X(u, 1), Y(1)); g.stroke(); g.beginPath(); g.moveTo(X(0, w), Y(w)); g.lineTo(X(1, w), Y(w)); g.stroke(); }   // tactical grid
     sc.lakes.forEach(l => {
-      const cx = X(l.u), cy = Y(l.v), rx = l.rx * L.sw, ry = l.ry * L.sh;
+      const cx = X(l.u, l.v), cy = Y(l.v), rx = l.rx * L.sw * kk(l.v), ry = l.ry * L.ky(l.v);
       g.fillStyle = 'rgba(70,56,34,.6)'; oval(g, cx, cy, rx + 6 * s, ry + 5 * s); g.fill(); g.fillStyle = 'rgba(190,178,128,.85)'; oval(g, cx, cy, rx + 3 * s, ry + 2.6 * s); g.fill();
       g.fillStyle = lin(g, 0, cy - ry, 0, cy + ry, [[0, '#7cc0cc'], [.45, '#2f84a0'], [1, '#12405c']]); oval(g, cx, cy, rx, ry); g.fill();
       g.save(); oval(g, cx, cy, rx, ry); g.clip(); puff(g, cx + (sx > W / 2 ? rx * .4 : -rx * .4), cy - ry * .3, rx * .8, sky.sunc, .45); g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = 1; for (let i = 0; i < 9; i++) { const rx2 = cx - rx * .8 + hash(i, 51, seed) * rx * 1.6, ry2 = cy - ry * .7 + hash(i, 52, seed) * ry * 1.4; g.beginPath(); g.moveTo(rx2, ry2); g.lineTo(rx2 + (3 + hash(i, 53, seed) * 6) * s, ry2); g.stroke(); } g.restore();
       g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = 1.2; oval(g, cx, cy, rx, ry); g.stroke();
     });
     sc.rivers.forEach(r => {
-      const pts = r.pts.map(p => [X(p[0]), Y(p[1])]); g.lineCap = g.lineJoin = 'round';
-      [['rgba(50,40,24,.55)', 13 * r.w, 0], ['#a79e6c', 10.4 * r.w, 0], ['#2b7a96', 7.4 * r.w, 0], ['#64b4c8', 3.4 * r.w, 0], ['rgba(255,255,255,.55)', 1.2 * r.w, 1]].forEach(([c, w, dash]) => { g.beginPath(); smooth(g, pts); g.strokeStyle = c; g.lineWidth = w * s; if (dash) g.setLineDash([6 * s, 10 * s]); g.stroke(); g.setLineDash([]); });
+      const pts = r.pts.map(p => [X(p[0], p[1]), Y(p[1])]); g.lineCap = g.lineJoin = 'round';
+      [['rgba(50,40,24,.55)', 13 * r.w, 0], ['#a79e6c', 10.4 * r.w, 0], ['#2b7a96', 7.4 * r.w, 0], ['#64b4c8', 3.4 * r.w, 0], ['rgba(255,255,255,.55)', 1.2 * r.w, 1]].forEach(([c, w, dash]) => { g.beginPath(); smooth(g, pts); g.strokeStyle = c; g.lineWidth = w * s * kk(.6); if (dash) g.setLineDash([6 * s, 10 * s]); g.stroke(); g.setLineDash([]); });
     });
-    sc.fields.forEach(f => drawField(g, f, X, Y, L.sw, L.sh, s));
+    sc.fields.forEach(f => drawField(g, f, X(f.u, f.v), Y(f.v), f.w * L.sw * kk(f.v), f.h * L.ky(f.v), s * kk(f.v)));
     g.lineCap = g.lineJoin = 'round';
-    const road = (c, w, dy = 0) => { g.strokeStyle = c; g.lineWidth = w; sc.legs.forEach(leg => { g.beginPath(); leg.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1]) + dy) : g.moveTo(X(p[0]), Y(p[1]) + dy))); g.stroke(); }); };
-    road('rgba(60,70,30,.45)', 12 * s); road('#8e7a54', 8 * s); road('#b9a478', 5.6 * s); road('#cdb98c', 2.6 * s); road('rgba(86,66,38,.7)', 1 * s, -1.4 * s); road('rgba(86,66,38,.7)', 1 * s, 1.4 * s);   // verge, dirt, worn centre and two tyre ruts
-    sc.nodes.forEach(nd => {   // a concrete pad ringed with sandbags under every territory
-      const x = X(nd.u), y = Y(nd.v); softShadow(g, x + 3 * s, y + 3 * s, 25 * s, 10 * s, .5);
-      g.fillStyle = '#6d6a60'; oval(g, x, y + 3.4 * s, 21 * s, 10 * s); g.fill(); g.fillStyle = lin(g, x - 20 * s, 0, x + 20 * s, 0, [[0, '#c0bcae'], [1, '#8c897d']]); oval(g, x, y + 1.4 * s, 21 * s, 10 * s); g.fill(); thin(g, s, .5);
-      g.strokeStyle = 'rgba(214,176,70,.8)'; g.lineWidth = Math.max(1, s); g.setLineDash([4 * s, 4 * s]); oval(g, x, y + 1 * s, 16 * s, 7.4 * s); g.stroke(); g.setLineDash([]);
-      for (let i = 0; i < 14; i++) { const a = i / 14 * TAU; g.fillStyle = i % 2 ? '#b3a477' : '#a39668'; oval(g, x + Math.cos(a) * 22.5 * s, y + 1.6 * s + Math.sin(a) * 10.8 * s, 2.5 * s, 1.5 * s); g.fill(); }
+    const road = (c, w, dy = 0) => { g.strokeStyle = c; g.lineWidth = w; sc.legs.forEach(leg => { g.beginPath(); leg.forEach((p, i) => (i ? g.lineTo(X(p[0], p[1]), Y(p[1]) + dy) : g.moveTo(X(p[0], p[1]), Y(p[1]) + dy))); g.stroke(); }); };
+    const rs = s * kk(.55); road('rgba(60,70,30,.45)', 12 * rs); road('#8e7a54', 8 * rs); road('#b9a478', 5.6 * rs); road('#cdb98c', 2.6 * rs); road('rgba(86,66,38,.7)', 1 * rs, -1.4 * rs); road('rgba(86,66,38,.7)', 1 * rs, 1.4 * rs);   // verge, dirt, worn centre and two tyre ruts
+    sc.nodes.forEach(nd => {   // a cleared, trampled plot with a dry ditch and spiked stakes round it: the fortress stands on it (drawn live, so it can change hands)
+      const x = X(nd.u, nd.v), y = Y(nd.v), z = s * kk(nd.v) * 1.15; softShadow(g, x + 4 * z, y + 4 * z, 46 * z, 15 * z, .55);
+      g.fillStyle = '#3d3226'; oval(g, x, y + 4 * z, 44 * z, 17 * z); g.fill(); g.fillStyle = lin(g, 0, y - 14 * z, 0, y + 18 * z, [[0, '#9b8660'], [1, '#6e5d3e']]); oval(g, x, y + 3 * z, 40 * z, 14.6 * z); g.fill(); thin(g, z, .5);
+      g.strokeStyle = 'rgba(40,28,16,.55)'; g.lineWidth = Math.max(1, z * .9); for (let i = 0; i < 26; i++) { const a = i / 26 * TAU; if (Math.sin(a) < -.15) continue; const px = x + Math.cos(a) * 44 * z, py = y + 4 * z + Math.sin(a) * 17 * z; g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(a) * 1.6 * z, py - 5 * z); g.stroke(); }   // spiked stakes
     });
     const items = [];
-    sc.mts.forEach((m, i) => items.push([m.v, () => drawMt(g, X(m.u), Y(m.v), s, m.s, i)]));
-    sc.pines.forEach((p, i) => items.push([p.v, () => drawPine(g, X(p.u), Y(p.v), s * p.s)]));
-    sc.trees.forEach((p, i) => items.push([p.v, () => drawTree(g, X(p.u), Y(p.v), s * p.s, p.k, i)]));
-    sc.houses.forEach(p => items.push([p.v + (p.c === 'helipad' ? -.2 : 0), () => BUILD[p.c](g, X(p.u), Y(p.v), s * 1.05)]));
+    sc.mts.forEach((m, i) => items.push([m.v, () => drawMt(g, X(m.u, m.v), Y(m.v), s * kk(m.v) * 1.1, m.s, i)]));
+    sc.pines.forEach((p, i) => items.push([p.v, () => drawPine(g, X(p.u, p.v), Y(p.v), s * p.s * kk(p.v) * 1.1)]));
+    sc.trees.forEach((p, i) => items.push([p.v, () => drawTree(g, X(p.u, p.v), Y(p.v), s * p.s * kk(p.v) * 1.1, p.k, i)]));
+    sc.houses.forEach(p => items.push([p.v + (p.c === 'helipad' ? -.2 : 0), () => BUILD[p.c](g, X(p.u, p.v), Y(p.v), s * 1.05 * kk(p.v) * 1.1)]));
     items.sort((a, b) => a[0] - b[0]).forEach(it => it[1]());   // lower ones in front
     g.fillStyle = lin(g, 0, L.sy, 0, L.sy + L.sh * .5, [[0, `rgba(${sky.sunc},.16)`], [1, `rgba(${sky.sunc},0)`]]); g.fillRect(L.sx, L.sy, L.sw, L.sh * .5);   // haze toward the far edge
     g.restore();
@@ -370,9 +371,16 @@ const CQ = (() => {
   }
 
   // ---------- the live map
+  // Low oblique camera: u runs across the island, v from the far edge (0) to the near edge (1). The far edge is KF times as wide as the near edge, and rows
+  // near the camera are taller on screen. X(u, v) / Y(v) project a point, k(v) is the size of things at depth v, ky(v) how tall one unit of v is on screen.
   function tileLayout(W, H) {
-    const top = Math.round(H * .14), sh = Math.round(H * .56), th = clamp(H * .014, 6, 10), depth = Math.round(H * .2), sx = 14, sw = W - 28;
-    return { sx, sy: top, sw, sh, th, depth, s: clamp(Math.min(sw / 300, sh / 250), .85, 1.6) };
+    const top = Math.round(H * .2), sh = Math.round(H * .5), th = clamp(H * .02, 9, 15), depth = Math.round(H * .21), sx = 14, sw = W - 28, KF = .56, KN = 1, av = (KF + KN) / 2;
+    const k = v => KF + (KN - KF) * v, f = v => (KF * v + (KN - KF) * v * v / 2) / av;
+    return {
+      sx, sy: top, sw, sh, th, depth, s: clamp(Math.min(sw / 300, sh / 230), .85, 1.6), KF, KN, k,
+      X: (u, v) => sx + sw / 2 + (u - .5) * sw * k(v), Y: v => top + sh * f(v), ky: v => sh * k(v) / av,
+      invY: y => { const t = clamp((y - top) / sh, 0, 1); return (-KF + Math.sqrt(KF * KF + (KN * KN - KF * KF) * t)) / (KN - KF); },
+    };
   }
   function padlock(g, x, y, sz, body, edge, glyph) {   // (x, y) is the middle of the lock body
     const bw = sz, bh = sz * .8, r = sz * .16, l = x - bw / 2, t = y - bh / 2;
@@ -404,6 +412,83 @@ const CQ = (() => {
   const oct = (g, x, y, r) => { g.beginPath(); for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; i ? g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); };
   const slant = (g, x, y, w, h, k) => { g.beginPath(); g.moveTo(x + k, y); g.lineTo(x + w, y); g.lineTo(x + w - k, y + h); g.lineTo(x, y + h); g.closePath(); };
 
+
+  // ---------- the fortresses: every territory is a walled fortress seen from the front at a low angle. Held by the occupier (dark stone, dark red banners, garrison, closed portcullis)
+  // until its target is reached; then it is LIBERATED (warm stone, the home banner flies, the gate stands open and lit). (x, y) = middle of the footprint on the ground, z = scale.
+  const ENEMY = [138, 24, 36], HOME = [40, 172, 104];
+  const PAL_OCC = { lit: '#8d8782', mid: '#645f5b', dark: '#37332f', top: '#a39d95', roof: '#5b2225', glass: '#ff8a52', floor: ['#6b5c45', '#3f352a'] };
+  const PAL_FREE = { lit: '#eadfc2', mid: '#c7ba95', dark: '#8d8062', top: '#f3ead2', roof: '#2e8a57', glass: '#fff2b0', floor: ['#b9a874', '#8f7e52'] };
+  function soldier(g, x, y, z, col) {
+    g.fillStyle = 'rgba(10,12,8,.5)'; oval(g, x, y + .3 * z, 2 * z, .8 * z); g.fill();
+    g.fillStyle = col; g.fillRect(x - 1.2 * z, y - 3.8 * z, 2.4 * z, 3.8 * z); g.fillStyle = '#e9d3b1'; g.beginPath(); g.arc(x, y - 4.9 * z, 1.25 * z, 0, TAU); g.fill();
+    g.fillStyle = '#c9ced2'; g.fillRect(x + 1.5 * z, y - 7 * z, .55 * z, 6 * z);   // spear
+  }
+  function wallFace(g, a, b, ha, hb, c0, c1, z, lines) {   // a wall face standing on the ground line a-b, ha / hb tall at each end
+    g.fillStyle = lin(g, 0, Math.min(a[1] - ha, b[1] - hb), 0, Math.max(a[1], b[1]), [[0, c0], [1, c1]]);
+    polyPath(g, [a, b, [b[0], b[1] - hb], [a[0], a[1] - ha]]); g.fill();
+    g.save(); polyPath(g, [a, b, [b[0], b[1] - hb], [a[0], a[1] - ha]]); g.clip(); g.strokeStyle = 'rgba(20,16,12,.25)'; g.lineWidth = Math.max(.6, .7 * z);
+    for (let r = 1; r < lines; r++) { const f = r / lines; g.beginPath(); g.moveTo(a[0], a[1] - ha * f); g.lineTo(b[0], b[1] - hb * f); g.stroke(); }
+    const n = Math.max(3, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (4.4 * z)));
+    for (let i = 1; i < n; i++) { const f = i / n; for (let r = 0; r < lines; r++) { if ((i + r) % 2) continue; const y0 = a[1] + (b[1] - a[1]) * f - (ha + (hb - ha) * f) * r / lines; g.beginPath(); g.moveTo(a[0] + (b[0] - a[0]) * f, y0); g.lineTo(a[0] + (b[0] - a[0]) * f, y0 - (ha + (hb - ha) * f) / lines); g.stroke(); } }
+    g.restore();
+    g.strokeStyle = 'rgba(16,14,10,.55)'; g.lineWidth = Math.max(.8, .9 * z); polyPath(g, [a, b, [b[0], b[1] - hb], [a[0], a[1] - ha]]); g.stroke();
+  }
+  function crenels(g, a, b, ha, hb, n, ch, col, z) {   // the stone teeth along the top of a wall
+    for (let i = 0; i < n; i++) {
+      const f = (i + .5) / n, cx = a[0] + (b[0] - a[0]) * f, cy = a[1] + (b[1] - a[1]) * f - (ha + (hb - ha) * f), w = Math.hypot(b[0] - a[0], b[1] - a[1]) / n * .5;
+      g.fillStyle = col; g.fillRect(cx - w / 2, cy - ch, w, ch + .6); g.strokeStyle = 'rgba(16,14,10,.5)'; g.lineWidth = Math.max(.6, .7 * z); g.strokeRect(cx - w / 2, cy - ch, w, ch + .6);
+    }
+  }
+  function tower(g, cx, by, r, hh, pal, z) {   // a round tower with a crenelled top
+    softShadow(g, cx + r * .4, by + r * .1, r * 1.5, r * .5, .45);
+    g.fillStyle = lin(g, cx - r, 0, cx + r, 0, [[0, pal.lit], [.45, pal.mid], [1, pal.dark]]); g.fillRect(cx - r, by - hh, r * 2, hh); oval(g, cx, by, r, r * .42); g.fill();
+    g.save(); g.beginPath(); g.rect(cx - r, by - hh, r * 2, hh); g.clip(); g.strokeStyle = 'rgba(20,16,12,.22)'; g.lineWidth = Math.max(.6, .7 * z); for (let i = 1; i < 6; i++) { g.beginPath(); g.ellipse(cx, by - hh * i / 6, r, r * .42, 0, 0, Math.PI); g.stroke(); } g.restore();
+    g.fillStyle = '#0c0a08'; g.fillRect(cx - r * .13, by - hh * .62, r * .26, hh * .22);   // arrow slit
+    for (let i = 0; i < 7; i++) { const a = Math.PI * (i + .5) / 7, px = cx + Math.cos(a) * r * .94, py = by - hh + Math.sin(a) * r * .4; g.fillStyle = a < Math.PI * .5 ? pal.mid : pal.lit; g.fillRect(px - r * .15, py - r * .38, r * .3, r * .38 + .6); }
+    g.fillStyle = pal.top; oval(g, cx, by - hh, r * .8, r * .32); g.fill(); g.fillStyle = 'rgba(0,0,0,.28)'; oval(g, cx, by - hh + r * .02, r * .6, r * .22); g.fill();
+    g.strokeStyle = 'rgba(16,14,10,.6)'; g.lineWidth = Math.max(.8, .9 * z); g.beginPath(); g.moveTo(cx - r, by - hh); g.lineTo(cx - r, by); g.ellipse(cx, by, r, r * .42, 0, Math.PI, 0, true); g.lineTo(cx + r, by - hh); g.stroke();
+  }
+  function fortress(g, x, y, z, st, fin, t, seed) {
+    const free = st === 'done', hot = st === 'open', pal = free ? PAL_FREE : PAL_OCC, flag = free ? (fin ? GOLD : HOME) : ENEMY, soldiers = free ? '#4fd488' : '#b8333a';
+    const W = 56 * z, Wb = W * .82, D = 20 * z, h = 12.5 * z, hb = h * .92, FL = [x - W / 2, y + D / 2], FR = [x + W / 2, y + D / 2], BL = [x - Wb / 2, y - D / 2], BR = [x + Wb / 2, y - D / 2];
+    softShadow(g, x + 6 * z, y + D / 2 + 2 * z, W * .82, 8 * z, .55);
+    polyPath(g, [FL, FR, BR, BL]); g.fillStyle = lin(g, 0, y - D / 2, 0, y + D / 2, [[0, pal.floor[0]], [1, pal.floor[1]]]); g.fill();   // the courtyard
+    // inner faces of the back and side walls
+    wallFace(g, BL, BR, hb, hb, pal.mid, pal.dark, z, 3); crenels(g, BL, BR, hb, hb, 10, 2.6 * z, pal.mid, z);
+    wallFace(g, FL, BL, h, hb, pal.mid, pal.dark, z, 3); crenels(g, FL, BL, h, hb, 4, 2.6 * z, pal.dark, z);
+    wallFace(g, FR, BR, h, hb, pal.lit, pal.mid, z, 3); crenels(g, FR, BR, h, hb, 4, 2.6 * z, pal.lit, z);
+    tower(g, BL[0], BL[1], 4.6 * z, hb + 5 * z, pal, z); tower(g, BR[0], BR[1], 4.6 * z, hb + 5 * z, pal, z);
+    // the buildings inside: two halls and the keep
+    const hall = (hx, hy, w, ht) => { box(g, hx, hy, w, ht, 5 * z, lin(g, 0, hy - ht, 0, hy, [[0, pal.lit], [1, pal.mid]]), pal.dark, pal.top); const dx = 3.8 * z, dy = -2.2 * z, ty = hy - ht; g.fillStyle = pal.roof; polyPath(g, [[hx - w / 2 - z, ty], [hx + w / 2 + z, ty], [hx + w / 2 + dx + z, ty + dy], [hx + w / 2 + dx * .6, ty + dy - 4 * z], [hx - w / 2 + dx * .4, ty + dy - 4 * z]]); g.fill(); thin(g, z * .8, .5); };
+    hall(x - W * .3, y - D * .02, 11 * z, 6.5 * z); hall(x + W * .3, y - D * .06, 10 * z, 7.5 * z);
+    const kw = (fin ? 20 : 16) * z, kh = (fin ? 26 : 19) * z, ky = y - D * .14, kd = 9 * z, kdx = kd * .75, kdy = -kd * .45, kt = ky - kh;
+    box(g, x, ky, kw, kh, kd, lin(g, x - kw / 2, 0, x + kw / 2, 0, [[0, pal.lit], [1, pal.mid]]), pal.dark, pal.top);
+    g.fillStyle = pal.glass; [-.28, .28].forEach(d => g.fillRect(x + d * kw - 1.3 * z, kt + kh * .3, 2.6 * z, 4.4 * z)); glow(g, x, kt + kh * .45, 13 * z, free ? '255,230,150' : '255,120,70', free ? .3 : .24);
+    g.fillStyle = pal.roof; polyPath(g, [[x - kw / 2 - z, kt], [x + kw / 2 + kdx + z, kt + kdy], [x + kdx * .5, kt - 11 * z]]); g.fill(); thin(g, z * .8, .5);
+    g.fillStyle = lin(g, x - kw / 2, 0, x + kw / 2, 0, [[0, free ? '#43a76e' : '#7a3236'], [1, pal.roof]]); polyPath(g, [[x - kw / 2 - z, kt], [x + kw / 2 + z, kt], [x + kdx * .5, kt - 11 * z]]); g.fill(); thin(g, z * .8, .5);
+    if (fin) { g.fillStyle = '#ffd34d'; g.beginPath(); g.arc(x + kdx * .5, kt - 12.5 * z, 2.2 * z, 0, TAU); g.fill(); thin(g, z * .7, .5); }
+    banner(g, x + kdx * .5, kt - 11 * z, t + seed * 1.3, flag, .5 * z, !t);
+    // the garrison on the back wall: the occupier's spearmen, or the home guard once freed
+    for (let i = 0; i < 4; i++) soldier(g, x - Wb * .36 + i * Wb * .24 + (i % 2) * z, y - D / 2 - hb - .5 * z, z * .9, soldiers);
+    // the front wall with its gatehouse
+    wallFace(g, FL, FR, h, h, pal.lit, pal.mid, z, 3); crenels(g, FL, FR, h, h, 12, 2.8 * z, pal.lit, z);
+    const gx = x, gy = y + D / 2, gw = 17 * z, gh = h + 6 * z;
+    g.fillStyle = lin(g, 0, gy - gh, 0, gy, [[0, pal.lit], [1, pal.mid]]); g.fillRect(gx - gw / 2, gy - gh, gw, gh); g.strokeStyle = 'rgba(16,14,10,.6)'; g.lineWidth = Math.max(.8, .9 * z); g.strokeRect(gx - gw / 2, gy - gh, gw, gh);
+    crenels(g, [gx - gw / 2, gy], [gx + gw / 2, gy], gh, gh, 4, 2.8 * z, pal.lit, z);
+    const ar = 4.6 * z, ay = gy - 6.4 * z, arch = () => { g.beginPath(); g.moveTo(gx - ar, gy); g.lineTo(gx - ar, ay); g.arc(gx, ay, ar, Math.PI, 0); g.lineTo(gx + ar, gy); g.closePath(); };
+    arch(); g.fillStyle = free ? lin(g, 0, ay - ar, 0, gy, [[0, '#fff0b8'], [1, '#d99a42']]) : '#0c0807'; g.fill();
+    if (!free) { g.save(); arch(); g.clip(); g.strokeStyle = '#6a625a'; g.lineWidth = Math.max(.8, .9 * z); for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(gx + i * ar * .42, ay - ar); g.lineTo(gx + i * ar * .42, gy); g.stroke(); } for (let r = 0; r < 4; r++) { g.beginPath(); g.moveTo(gx - ar, gy - r * 3.4 * z); g.lineTo(gx + ar, gy - r * 3.4 * z); g.stroke(); } if (hot) { g.fillStyle = 'rgba(255,90,40,.4)'; g.fillRect(gx - ar, ay - ar, ar * 2, ar + 7 * z); } g.restore(); }
+    arch(); g.strokeStyle = '#17120e'; g.lineWidth = Math.max(1, 1.2 * z); g.stroke();
+    if (free) { glow(g, gx, gy - 3 * z, 17 * z, '255,226,150', .5); soldier(g, gx - 1.8 * z, gy + .5 * z, z, soldiers); soldier(g, gx + 2.4 * z, gy + .8 * z, z, soldiers); }
+    [-1, 1].forEach(d => { const tx = gx + d * (gw / 2 + 2.4 * z), ty = gy - 8 * z; g.fillStyle = '#3b2a1a'; g.fillRect(tx - .5 * z, ty, z, 4 * z); const fl = 2.2 * z + Math.sin(t * 11 + d * 2 + seed) * .7 * z; g.fillStyle = free ? '#ffd45a' : '#ff6a2a'; polyPath(g, [[tx - 1.5 * z, ty], [tx, ty - fl * 1.9], [tx + 1.5 * z, ty]]); g.fill(); glow(g, tx, ty - z, 8 * z, free ? '255,210,110' : '255,110,60', .35); });   // gate torches
+    tower(g, FL[0], FL[1], 5.6 * z, h + 8 * z, pal, z); tower(g, FR[0], FR[1], 5.6 * z, h + 8 * z, pal, z);
+    banner(g, FL[0], FL[1] - h - 8 * z, t + seed * 1.7, flag, .5 * z, !t); banner(g, FR[0], FR[1] - h - 8 * z, t + seed * 2.1 + 1, flag, .5 * z, !t);
+    if (hot) {   // the siege: the breach burns and smoke climbs from the keep
+      for (let j = 0; j < 4; j++) { const fx = x - W * .3 + j * 3.4 * z, fy = y + D / 2 - h * .45, fl = (6 + 3 * Math.sin(t * 9 + j * 2.1 + seed)) * z; g.fillStyle = '#ff7a1a'; polyPath(g, [[fx - 2.2 * z, fy], [fx + Math.sin(t * 5 + j) * z, fy - fl], [fx + 2.2 * z, fy]]); g.fill(); g.fillStyle = '#ffd860'; polyPath(g, [[fx - z, fy], [fx, fy - fl * .55], [fx + z, fy]]); g.fill(); }
+      glow(g, x - W * .22, y + D / 2 - h * .6, 22 * z, '255,130,40', .5);
+      for (let j = 0; j < 6; j++) { const ph = (t * .2 + j / 6) % 1; puff(g, x + kdx * .5 + Math.sin(ph * 6 + j) * 3 * z + ph * 9 * z, kt - 10 * z - ph * 34 * z, (3 + ph * 9) * z, '50,48,52', .6 * (1 - ph)); }
+    }
+  }
   function ensureBmp(S, op) {   // the painted island of an operation, made once per size
     if (S.bmp[op]) return; const { W, H, V } = S, c = document.createElement('canvas'); c.width = Math.round(W * V.dpr); c.height = Math.round(H * V.dpr);
     const g = c.getContext('2d'); g.scale(V.dpr, V.dpr); paintScene(g, S.scenes[op], S.lay, W, H, S.seed); S.bmp[op] = c;
@@ -412,7 +497,7 @@ const CQ = (() => {
   function drawOp(S, op, dx, t) {
     const { ctx, W, H, V, scenes, lay: L, opts: o } = S, sc = scenes[op], total = o.total, last = total - 1, open = isOpen(op, total, o.cleared), [a, b] = opRange(op, total);
     ensureBmp(S, op); ctx.drawImage(S.bmp[op], 0, 0, W, H);
-    const PX = p => [L.sx + p[0] * L.sw, L.sy + p[1] * L.sh], z = clamp(L.s, .85, 1.25), active = Math.abs(dx) < W * .5;
+    const PX = p => [L.X(p[0], p[1]), L.Y(p[1])], z = clamp(L.s, .85, 1.25), active = Math.abs(dx) < W * .5;
     sc.legs.forEach((leg, i) => {   // road progress: a bright line over the stretches already taken, a marching amber line to the contested territory
       const k1 = a + i + 1; if (k1 > o.cleared) return;
       ctx.beginPath(); leg.forEach((p, j) => { const q = PX(p); j ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -421,8 +506,8 @@ const CQ = (() => {
     });
     ctx.setLineDash([]); ctx.lineDashOffset = 0;
     sc.smoke.forEach((sm, i) => {   // smoke columns rising and thinning
-      const x = L.sx + sm.u * L.sw, y = L.sy + sm.v * L.sh - 10 * z;
-      for (let j = 0; j < 7; j++) { const ph = ((t * .22 + j / 7 + i * .37) % 1), r = (3 + ph * 11) * z; puff(ctx, x + Math.sin(ph * 5 + j) * 4 * z + ph * 10 * z, y - ph * 44 * z, r * 1.6, '48,48,54', .7 * (1 - ph)); }
+      const q0 = PX([sm.u, sm.v]), zk = z * L.k(sm.v), x = q0[0], y = q0[1] - 10 * zk;
+      for (let j = 0; j < 7; j++) { const ph = ((t * .22 + j / 7 + i * .37) % 1), r = (3 + ph * 11) * zk; puff(ctx, x + Math.sin(ph * 5 + j) * 4 * zk + ph * 10 * zk, y - ph * 44 * zk, r * 1.6, '48,48,54', .7 * (1 - ph)); }
     });
     if (!open) { ctx.save(); polyPath(ctx, sc.poly.map(PX)); ctx.clip(); ctx.fillStyle = 'rgba(8,14,32,.44)'; ctx.fillRect(0, 0, W, H); ctx.restore(); }
     if (!open) {
@@ -430,38 +515,47 @@ const CQ = (() => {
       puff(ctx, q[0], q[1], sz * 1.5, '255,176,46', .35); ctx.fillStyle = 'rgba(0,0,0,.3)'; oval(ctx, q[0] + 2, q[1] + sz * .55, sz * .62, sz * .17); ctx.fill();
       padlock(ctx, q[0], q[1], sz, '#9aa4b0', '#1a212a', '#ffb02e');
     }
-    // territories
-    const nodes = sc.nodes.map(nd => { const q = PX([nd.u, nd.v]); return { k: nd.k, x: q[0], y: q[1] }; }).sort((p, q) => p.y - q.y);
+    // columns on the road: the occupier's troops hold every stretch not yet taken, the liberators march on the stretches already freed
+    sc.legs.forEach((leg, i) => {
+      const k1 = a + i + 1, freed = k1 < o.cleared, nn = freed ? 2 : 4;
+      for (let j = 0; j < nn; j++) { const ph = (t * .035 + j / nn + i * .21) % 1, f = ph * (leg.length - 1), i0 = Math.floor(f), p0 = leg[i0], p1 = leg[Math.min(leg.length - 1, i0 + 1)], pt = [p0[0] + (p1[0] - p0[0]) * (f - i0), p0[1] + (p1[1] - p0[1]) * (f - i0)], q = PX(pt); soldier(ctx, q[0], q[1], z * L.k(pt[1]) * .95, freed ? '#4fd488' : '#b8333a'); }
+    });
+    // territories: the fortresses
+    const nodes = sc.nodes.map(nd => { const q = PX([nd.u, nd.v]); return { k: nd.k, x: q[0], y: q[1], kv: L.k(nd.v) }; }).sort((p, q) => p.y - q.y);
     nodes.forEach(nd => {
-      const { k, x, y } = nd, st = k < o.cleared ? 'done' : k === o.cleared ? 'open' : 'lock', r = (k === last ? 15 : 13) * z, ring = st === 'done' ? '#6fe39a' : st === 'open' ? '#ffb02e' : '#7d8794';
-      if (active) S.hits.push({ k, x: x + dx, y });
-      if (st === 'done') puff(ctx, x, y, r * 2.4, '90,255,160', .28);
+      const { k, x, y } = nd, st = k < o.cleared ? 'done' : k === o.cleared ? 'open' : 'lock', fin = k === last, zf = z * nd.kv * 1.15 * (fin ? 1.28 : 1), cy0 = y - 9 * zf, ring = st === 'done' ? (fin ? '#ffd34d' : '#6fe39a') : st === 'open' ? '#ffb02e' : '#7d8794';
+      if (active) S.hits.push({ k, x: x + dx, y: cy0, rx: 36 * zf, ry: 34 * zf });
+      if (st === 'done') puff(ctx, x, y, zf * 56, '90,255,160', .24);
       if (st === 'open') {
-        const p = (t * .8) % 1, R = r + 5 + p * 9; puff(ctx, x, y, r * 2.8, '255,176,46', .3 + .15 * Math.sin(t * 5));
-        ctx.strokeStyle = `rgba(255,190,70,${.95 - p * .6})`; ctx.lineWidth = 2.2; ctx.lineCap = 'butt'; const cl = 6 * z;   // targeting brackets that close in
-        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => { ctx.beginPath(); ctx.moveTo(x + sx * R, y + sy * (R - cl)); ctx.lineTo(x + sx * R, y + sy * R); ctx.lineTo(x + sx * (R - cl), y + sy * R); ctx.stroke(); });
+        const p = (t * .8) % 1, R = 36 * zf + p * 9; puff(ctx, x, y, zf * 60, '255,176,46', .26 + .12 * Math.sin(t * 5));
+        ctx.strokeStyle = `rgba(255,190,70,${.95 - p * .6})`; ctx.lineWidth = 2.2; ctx.lineCap = 'butt'; const cl = 7 * zf;   // targeting brackets that close in on the fortress
+        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => { ctx.beginPath(); ctx.moveTo(x + sx * R, cy0 + sy * (R - cl)); ctx.lineTo(x + sx * R, cy0 + sy * R); ctx.lineTo(x + sx * (R - cl), cy0 + sy * R); ctx.stroke(); });
       }
-      if (k === o.sel) { ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]); oct(ctx, x, y, r + 7); ctx.stroke(); ctx.setLineDash([]); }
-      if (S.focus === k && S.focused) { ctx.strokeStyle = '#7fe0ff'; ctx.lineWidth = 2; oct(ctx, x, y, r + 10); ctx.stroke(); }
-      ctx.fillStyle = 'rgba(0,0,0,.35)'; oct(ctx, x + 2, y + 3, r); ctx.fill();
-      ctx.fillStyle = st === 'lock' ? '#3a424c' : '#202833'; oct(ctx, x, y, r); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.6; ctx.stroke();
-      ctx.fillStyle = st === 'lock' ? '#505a66' : '#2f3c4c'; oct(ctx, x, y, r - 3.2); ctx.fill(); ctx.strokeStyle = ring; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.beginPath(); ctx.arc(x - r * .3, y - r * .45, r * .3, 0, TAU); ctx.fill();
-      ctx.fillStyle = st === 'done' ? '#a8ffc8' : st === 'open' ? '#ffd27a' : '#98a4b2'; ctx.font = `700 ${Math.round(13.5 * z)}px ${MONO}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; tracked(ctx, 0); ctx.fillText(String(k + 1), x, y + 1);
-      if (st === 'done') banner(ctx, x - r * .55, y - r, t + k * 1.7, k === last ? GOLD : CRIMSON, z, !S.anim);
-      else if (k === last) banner(ctx, x - r * .55, y - r, 0, DIM, z, true);   // the target banner hangs grey until the target is taken
-      if (st === 'lock') padlock(ctx, x + r * .95, y - r * .95, 11 * z, '#c3ccd6', '#1a212a', '#ffb02e');
-      // name plate with this mission's progress bar: full when taken, live balance / target for the contested one, empty while locked
-      const nm = String(o.names[k] || 'Territory').toUpperCase(), tgt = o.usd && o.usd[k] != null ? Number(o.usd[k]) : null, money = n => '$' + Math.round(n).toLocaleString('en-US');
+      if (k === o.sel) { ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]); oct(ctx, x, cy0, 40 * zf); ctx.stroke(); ctx.setLineDash([]); }
+      if (S.focus === k && S.focused) { ctx.strokeStyle = '#7fe0ff'; ctx.lineWidth = 2; oct(ctx, x, cy0, 44 * zf); ctx.stroke(); }
+      fortress(ctx, x, y, zf, st, fin, t, k);
+      if (st === 'open' && active) {   // the liberators' arrows arcing over the road into the fortress
+        for (let m = 0; m < 3; m++) { const p = (t * .8 + m / 3) % 1, sx0 = x - 74 * zf, sy0 = y + 34 * zf, ex = x - 8 * zf, ey = y - 6 * zf, ax = sx0 + (ex - sx0) * p, ay = sy0 + (ey - sy0) * p - Math.sin(Math.PI * p) * 26 * zf, bx = sx0 + (ex - sx0) * (p - .05), by2 = sy0 + (ey - sy0) * (p - .05) - Math.sin(Math.PI * (p - .05)) * 26 * zf; if (p > .06) { ctx.strokeStyle = 'rgba(250,240,205,.9)'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(bx, by2); ctx.lineTo(ax, ay); ctx.stroke(); } }
+      }
+      if (st === 'lock') padlock(ctx, x, y + 10 * zf - 7 * zf, 11 * zf, '#c3ccd6', '#1a212a', '#ffb02e');   // padlocked on the gate
+      // number badge floating over the fortress
+      const br = Math.max(9, 10.5 * zf), bx = x, by = y - 58 * zf;
+      ctx.strokeStyle = 'rgba(16,18,12,.7)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(bx, by + br); ctx.lineTo(bx, y - 36 * zf); ctx.stroke();
+      ctx.fillStyle = 'rgba(0,0,0,.35)'; oct(ctx, bx + 1.5, by + 2.5, br); ctx.fill();
+      ctx.fillStyle = st === 'lock' ? '#3a424c' : '#202833'; oct(ctx, bx, by, br); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.stroke();
+      ctx.fillStyle = st === 'lock' ? '#505a66' : '#2f3c4c'; oct(ctx, bx, by, br - 3); ctx.fill(); ctx.strokeStyle = ring; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = st === 'done' ? '#a8ffc8' : st === 'open' ? '#ffd27a' : '#98a4b2'; ctx.font = `700 ${Math.round(Math.max(11, 12.5 * zf))}px ${MONO}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; tracked(ctx, 0); ctx.fillText(String(k + 1), bx, by + 1);
+      // name plate with this mission's progress bar: full when freed, live balance / target for the contested one, empty while occupied
+      const nm = String(o.names[k] || 'Fortress').toUpperCase(), tgt = o.usd && o.usd[k] != null ? Number(o.usd[k]) : null, money = n => '$' + Math.round(n).toLocaleString('en-US');
       const frac = st === 'done' ? 1 : st === 'open' && o.bal != null && tgt ? clamp(o.bal / tgt, 0, 1) : 0;
-      const txt = tgt == null ? '' : st === 'done' ? `${money(tgt)} \u2713` : st === 'open' ? (o.bal != null ? `${money(o.bal)} / ${money(tgt)}` : `${money(tgt)} \u00b7 NOT LINKED`) : money(tgt);
-      ctx.font = `700 11.5px ${HEAD}`; tracked(ctx, 1.2); ctx.textBaseline = 'alphabetic'; const nw = ctx.measureText(nm).width; ctx.font = `500 9px ${MONO}`; tracked(ctx, 0); const tw2 = ctx.measureText(txt).width;
-      const wd = Math.max(nw, tw2, 64) + 20, ph = 38, px = clamp(x - wd / 2, 8, W - 8 - wd), py = y + r + 9 + ph > L.sy + L.sh + 10 ? y - r - 12 - ph : y + r + 9;
+      const txt = tgt == null ? '' : st === 'done' ? `FREE \u00b7 ${money(tgt)} \u2713` : st === 'open' ? (o.bal != null ? `${money(o.bal)} / ${money(tgt)}` : `${money(tgt)} \u00b7 NOT LINKED`) : `OCCUPIED \u00b7 ${money(tgt)}`;
+      ctx.font = `700 10.5px ${HEAD}`; tracked(ctx, .8); ctx.textBaseline = 'alphabetic'; let nw = ctx.measureText(nm).width; const nf = nw > 96 ? 10.5 * 96 / nw : 10.5; if (nf < 10.5) { ctx.font = `700 ${nf.toFixed(1)}px ${HEAD}`; nw = ctx.measureText(nm).width; } ctx.font = `500 9px ${MONO}`; tracked(ctx, 0); const tw2 = ctx.measureText(txt).width;
+      const wd = Math.max(nw, tw2, 60) + 16, ph = 36, px = clamp(x - wd / 2, 8, W - 8 - wd), py = y + 15 * zf;
       ctx.fillStyle = 'rgba(8,12,18,.84)'; slant(ctx, px, py, wd, ph, 6); ctx.fill(); ctx.strokeStyle = ring; ctx.lineWidth = 1.3; ctx.stroke();
-      ctx.font = `700 11.5px ${HEAD}`; tracked(ctx, 1.2); ctx.textAlign = 'center'; ctx.fillStyle = st === 'lock' ? '#a2adba' : '#eef4fa'; ctx.fillText(nm, px + wd / 2, py + 13);
-      const bx = px + 10, bw = wd - 20; ctx.fillStyle = '#0a0f15'; ctx.fillRect(bx, py + 18, bw, 6); if (frac > 0) { ctx.fillStyle = lin(ctx, bx, 0, bx + bw, 0, st === 'done' ? [[0, '#3f9a5a'], [1, '#8fffb4']] : [[0, '#c77a10'], [1, '#ffd070']]); ctx.fillRect(bx, py + 18, Math.max(2, bw * frac), 6); }
-      ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 1; ctx.strokeRect(bx + .5, py + 18.5, bw - 1, 5);
-      tracked(ctx, 0); ctx.font = `500 9px ${MONO}`; ctx.fillStyle = st === 'done' ? '#8fffb4' : st === 'open' ? '#ffc860' : '#8b97a4'; ctx.fillText(txt, px + wd / 2, py + 34);
+      ctx.font = `700 ${nf.toFixed(1)}px ${HEAD}`; tracked(ctx, .8); ctx.textAlign = 'center'; ctx.fillStyle = st === 'lock' ? '#a2adba' : '#eef4fa'; ctx.fillText(nm, px + wd / 2, py + 12.5);
+      const bx2 = px + 8, bw = wd - 16; ctx.fillStyle = '#0a0f15'; ctx.fillRect(bx2, py + 18, bw, 6); if (frac > 0) { ctx.fillStyle = lin(ctx, bx2, 0, bx2 + bw, 0, st === 'done' ? [[0, '#3f9a5a'], [1, '#8fffb4']] : [[0, '#c77a10'], [1, '#ffd070']]); ctx.fillRect(bx2, py + 18, Math.max(2, bw * frac), 6); }
+      ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 1; ctx.strokeRect(bx2 + .5, py + 18.5, bw - 1, 5);
+      tracked(ctx, 0); ctx.font = `500 9px ${MONO}`; ctx.fillStyle = st === 'done' ? '#8fffb4' : st === 'open' ? '#ffc860' : '#c98a8a'; ctx.fillText(txt, px + wd / 2, py + 32);
     });
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; tracked(ctx, 0);
   }
@@ -487,7 +581,7 @@ const CQ = (() => {
       S.tabs.push({ op: i, x1: x, y1: y, x2: x + tw, y2: y + h });
       ctx.fillStyle = on ? '#ffb02e' : 'rgba(8,12,18,.78)'; slant(ctx, x, y, tw, h, 7); ctx.fill(); ctx.strokeStyle = on ? '#fff0c0' : open ? '#6a7c90' : '#3d4652'; ctx.lineWidth = 1.2; ctx.stroke();
       ctx.font = `700 11px ${HEAD}`; tracked(ctx, 1); ctx.textAlign = 'center'; ctx.fillStyle = on ? '#10151c' : open ? '#c9d6e4' : '#6f7c8a'; ctx.fillText(op.name.toUpperCase(), x + tw / 2 - (open ? 0 : 5), y + 12);
-      tracked(ctx, 0); ctx.font = `500 8px ${MONO}`; ctx.fillStyle = on ? '#3a2a08' : open ? (got === b - a ? '#8fffb4' : '#ffc860') : '#6f7c8a'; ctx.fillText(open ? (got === b - a ? 'SECURED' : `${got}/${b - a}`) : 'LOCKED', x + tw / 2, y + 22);
+      tracked(ctx, 0); ctx.font = `500 8px ${MONO}`; ctx.fillStyle = on ? '#3a2a08' : open ? (got === b - a ? '#8fffb4' : '#ffc860') : '#6f7c8a'; ctx.fillText(open ? (got === b - a ? 'FREE' : `${got}/${b - a}`) : 'LOCKED', x + tw / 2, y + 22);
       ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(x + 9, y + h - 3, tw - 18, 2.4); if (got > 0) { ctx.fillStyle = got === b - a ? '#8fffb4' : on ? '#3a2a08' : '#ffc860'; ctx.fillRect(x + 9, y + h - 3, (tw - 18) * got / (b - a), 2.4); }
       if (!open) padlock(ctx, x + tw - 14, y + 10, 8, '#8f9aa6', '#10151c', '#ffb02e');
     });
@@ -503,7 +597,7 @@ const CQ = (() => {
   }
   function scenesInfo(o, cur) {
     const total = o.total, open = isOpen(cur, total, o.cleared), prev = OPS[cur - 1] ? OPS[cur - 1].name.toUpperCase() : '';
-    return { open, line: !open ? `OPERATION ${OPS[cur].name.toUpperCase()} LOCKED \u00b7 TAKE OPERATION ${prev} FIRST` : o.cleared < total ? `NEXT WAYPOINT: ${o.cleared + 1} \u00b7 ${String(o.names[o.cleared] || '').toUpperCase()}` : 'ALL TERRITORIES CONQUERED' };
+    return { open, line: !open ? `OPERATION ${OPS[cur].name.toUpperCase()} LOCKED \u00b7 LIBERATE OPERATION ${prev} FIRST` : o.cleared < total ? `NEXT TO LIBERATE: ${o.cleared + 1} \u00b7 ${String(o.names[o.cleared] || '').toUpperCase()}` : 'ALL FORTRESSES LIBERATED \u00b7 INDEPENDENCE RESTORED' };
   }
 
   let scenes = null, sceneTotal = 0, live = null, pendingOp = null, lastOp = null, lastSel = null;
@@ -531,7 +625,7 @@ const CQ = (() => {
     const pos = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     const tap = (x, y) => {   // a tab, then the nearest territory under the finger, then a padlocked island
       const tb = S.tabs.find(q => x >= q.x1 && x <= q.x2 && y >= q.y1 && y <= q.y2); if (tb) { showOp(S, tb.op, false); return; }
-      let best = null, bd = 1e9; for (const h of S.hits) { const d = Math.max(Math.abs(x - h.x), Math.abs(y - h.y)); if (d <= 30 && d < bd) { bd = d; best = h; } }
+      let best = null, bd = 1e9; for (const h of S.hits) { const d = Math.hypot((x - h.x) / (h.rx || 30), (y - h.y) / (h.ry || 30)); if (d <= 1 && d < bd) { bd = d; best = h; } }
       if (best) { S.focus = best.k; if (S.opts.onPick) S.opts.onPick(best.k); return; }
       if (S.locks.length && S.opts.onLocked) S.opts.onLocked(S.locks[0].op);
     };

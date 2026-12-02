@@ -143,13 +143,13 @@ const usdTag = xp => { const n = BAL_USD[xp]; return n ? '$' + (n >= 1e6 ? n / 1
 const BAL_STEPS = Object.keys(BAL_USD).map(Number).sort((a, b) => a - b).map(xp => ({ xp, usd: BAL_USD[xp] }));
 const balDone = (s, st) => (s.bal || 0) >= st.xp;
 const balNext = s => BAL_STEPS.findIndex(st => !balDone(s, st));   // index of the mission to do now; -1 when all are cleared
-const TERRITORY = ['Beachhead', 'Outpost', 'Ridgeline', 'Crossroads', 'River Crossing', 'Forward Base', 'Fortress', 'Harbor', 'Airfield', 'Stronghold', 'Highlands', 'Citadel', 'Iron Gate', 'Command Bunker', 'Supreme HQ'];   // one per BAL_STEPS entry, lowest first
+const TERRITORY = ['Coastal Watch', 'Border Keep', 'Ridge Fort', 'Crossroads Keep', 'River Gate', 'Forward Citadel', 'Mountain Fort', 'Harbor Fort', 'Airfield Fort', 'Iron Stronghold', 'Highland Keep', 'Old Citadel', 'Iron Gate', 'Command Bastion', 'The Capital'];   // one fortress per BAL_STEPS entry, lowest first (keep names short: they sit on the map plates)
 const usdFull = n => '$' + n.toLocaleString('en-US');
 const usdNow = n => '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 // A progress bar: frac 0..1, label shown over it; cls 'ok' (full and green) or 'sm' (thin, no label).
 const pbar = (frac, label, cls = '') => { const f = Math.max(0, Math.min(1, Number(frac) || 0)), pc = Math.round(f * 100); return `<div class="mbar ${cls}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}" aria-label="${esc(label)}"><i style="width:${pc}%"></i><span>${esc(label)}</span></div>`; };
 let balRefresh = null;   // set while the CONQUEST page is open: redraws its progress bars when the live balance arrives
-// ---- CONQUEST map: one floating war-zone island on screen at a time, one per operation (Falcon, Cobra, Raven, Titan); swipe or tap the tabs to change (the engine is web/conquest.js, global CQ).
+// ---- CONQUEST map (a war of LIBERATION: every territory is a fortress held by a foreign occupier, and reaching its balance target frees it): one floating war-zone island on screen at a time, seen from a low angle, one per operation (Falcon, Cobra, Raven, Titan); swipe or tap the tabs to change (the engine is web/conquest.js, global CQ).
 // One territory per live balance target, taken strictly in order and grouped into the four operations; an operation is padlocked until the one before it is fully conquered. Each operation has its own landscape and a road joining its territories.
 const withXp = names => names.map((n, k) => [n, RANK_XP[k]]);
 const BRANCHES = {
@@ -690,12 +690,12 @@ async function renderRank() {
     const nx = balNext(s), cleared = nx < 0 ? BAL_STEPS.length : nx;
     if (balSel == null || balSel > Math.min(cleared, BAL_STEPS.length - 1)) balSel = Math.min(cleared, BAL_STEPS.length - 1);
     const sessOf = k => CQ.sessionOf(k, BAL_STEPS.length), SESS = CQ.SESSIONS;
-    const chip = (q, i) => `<button type="button" class="cqchip ${i < cleared ? 'done' : i === nx ? 'open' : 'lock'}${i === balSel ? ' sel' : ''}" data-cq="${i}" aria-label="Mission ${i + 1}, ${esc(TERRITORY[i])}, ${usdFull(q.usd)}: ${i < cleared ? 'conquered' : i === nx ? 'contested' : 'locked'}">${i + 1}</button>`;
+    const chip = (q, i) => `<button type="button" class="cqchip ${i < cleared ? 'done' : i === nx ? 'open' : 'lock'}${i === balSel ? ' sel' : ''}" data-cq="${i}" aria-label="Mission ${i + 1}, ${esc(TERRITORY[i])}, ${usdFull(q.usd)}: ${i < cleared ? 'liberated' : i === nx ? 'under siege' : 'occupied'}">${i + 1}</button>`;
     const sessions = SESS.map((ss, si) => {
       const ids = BAL_STEPS.map((q, i) => i).filter(i => sessOf(i) === si), got = ids.filter(i => i < cleared).length;
       return `<div class="cqsess ${got === ids.length ? 'done' : ''}"><span class="cqsn">OPERATION ${ss.name.toUpperCase()} <small>${got}/${ids.length}${CQ.isOpen(si, BAL_STEPS.length, cleared) ? '' : ' &middot; locked'}</small></span>${pbar(got / ids.length, `Operation ${ss.name}: ${got} of ${ids.length}`, 'sm' + (got === ids.length ? ' ok' : ''))}<div class="cqchips">${ids.map(i => chip(BAL_STEPS[i], i)).join('')}</div></div>`;
     }).join('');
-    const map = `<div class="cqwrap"><canvas id="cqc" class="cqc" tabindex="0" role="application" aria-label="CONQUEST map: ${cleared} of ${BAL_STEPS.length} territories conquered, in four operations: Falcon, Cobra, Raven and Titan. One operation shows at a time: swipe sideways, tap its tab, or use the left and right arrow keys to change. An operation is padlocked until the one before it is conquered. Tap a territory to read its orders. The territory buttons below jump to each one."></canvas></div>
+    const map = `<div class="cqwrap"><canvas id="cqc" class="cqc" tabindex="0" role="application" aria-label="CONQUEST map: ${cleared} of ${BAL_STEPS.length} occupied fortresses liberated, in four operations: Falcon, Cobra, Raven and Titan. One operation shows at a time: swipe sideways, tap its tab, or use the left and right arrow keys to change. An operation is padlocked until the one before it is liberated. Tap a fortress to read its orders. The fortress buttons below jump to each one."></canvas></div>
       <div class="cqbar"><button class="btn cqb" id="cqobj" type="button">&#9678; OBJECTIVE</button><button class="btn cqb alt" id="cqnew" type="button">&#8635; NEW WORLD</button></div>
       <div class="cqgroups" role="group" aria-label="Jump to a territory, by operation">${sessions}</div>`;
     const st = BAL_STEPS[balSel], k = balSel, rp = RANK_XP.indexOf(st.xp) + 1, rn = s.branch ? rankName(rp, s) : `Rank ${rp + 1}`;
@@ -707,12 +707,12 @@ async function renderRank() {
       const f = Math.min(1, s.usd / st.usd); return pbar(f, `${usdNow(s.usd)} of ${usdFull(st.usd)} \u00b7 ${f < .01 && s.usd > 0 ? '<1' : Math.floor(f * 100)}%`) + `<p class="small">${usdNow(Math.max(0, st.usd - s.usd))} to go.</p>`;
     };
     const detail = state === 'done'
-      ? `<p class="small">Territory conquered. Your live balance has reached ${usdFull(st.usd)}, so you hold at least the rank of <b>${esc(rn)}</b> (${xpTxt} XP).</p>`
-      : `<p class="small"><b>Objective:</b> bring your live USD balance to ${usdFull(st.usd)}. Taking this territory promotes you to <b>${esc(rn)}</b> (${xpTxt} XP) and waives the missions below that rank.</p><div id="mdacct"></div><div class="row"><button class="btn" id="bchk">Check my balance</button></div>`;
-    return `<div class="row"><button class="back" id="bback">&#8249; Missions</button><span class="px">${cleared}/${BAL_STEPS.length} conquered</span></div>
+      ? `<p class="small"><b>Fortress liberated.</b> The occupiers are gone from ${esc(TERRITORY[k])}: its gate stands open and the home banner flies again. Your live balance has reached ${usdFull(st.usd)}, so you hold at least the rank of <b>${esc(rn)}</b> (${xpTxt} XP).</p>`
+      : `<p class="small"><b>Occupied fortress.</b> A foreign power holds ${esc(TERRITORY[k])} and its people are waiting to be set free. <b>Objective:</b> bring your live USD balance to ${usdFull(st.usd)} to break the siege and liberate it. Liberating it promotes you to <b>${esc(rn)}</b> (${xpTxt} XP) and waives the missions below that rank.</p><div id="mdacct"></div><div class="row"><button class="btn" id="bchk">Check my balance</button></div>`;
+    return `<div class="row"><button class="back" id="bback">&#8249; Missions</button><span class="px">${cleared}/${BAL_STEPS.length} liberated</span></div>
       <h3 class="ctr">${ico('balance')}CONQUEST</h3>
-      ${pbar(cleared / BAL_STEPS.length, `${cleared} of ${BAL_STEPS.length} territories conquered`, cleared >= BAL_STEPS.length ? 'ok' : '')}
-      <p class="small">Take the territories in order, from the beachhead up to Supreme Headquarters, across four operations: Falcon, Cobra, Raven and Titan. One operation is shown at a time with all its territories in view and a road joining them; swipe sideways or tap the tabs to look at the others. An operation stays padlocked until every territory of the one before it is conquered, though you can already see its land. A conquered territory flies a war banner, and a territory cannot be taken until every one below it is conquered, so you cannot skip ahead. Tap a territory to read its orders.</p>
+      ${pbar(cleared / BAL_STEPS.length, `${cleared} of ${BAL_STEPS.length} fortresses liberated`, cleared >= BAL_STEPS.length ? 'ok' : '')}
+      <p class="small">A foreign power has seized the land and holds it behind fortress walls. Your mission is to <b>free it and give it back its independence</b>, one fortress at a time, from Coastal Watch up to the Capital, across four operations: Falcon, Cobra, Raven and Titan. Each fortress is a walled stronghold with towers, a keep and a barred gate, flying the occupiers' dark banners. Reach its balance target and the siege is broken: the gate opens and the home banner goes up. A road joins the fortresses of an operation, and the occupiers' troops hold every stretch not yet freed. One operation is shown at a time with all its fortresses in view; swipe sideways or tap the tabs to look at the others. An operation stays padlocked until every fortress of the one before it is liberated, though you can already see its land. A fortress cannot be attacked until every one below it is liberated, so you cannot skip ahead. Tap a fortress to read its orders.</p>
       ${map}
       <div class="card tdet ${state}"><h4>Mission ${k + 1} &middot; ${esc(TERRITORY[k])} <span class="px">${usdFull(st.usd)}</span></h4><div id="balprog">${balProg()}</div>${detail}</div>`;
   };
@@ -729,8 +729,8 @@ async function renderRank() {
       ${m('Proficiency Exam', 'Three questions per chapter. Pass with all 3 right for XP. Required for rank 4: pass every chapter. Failing more than 30% of any chapter exam fails you and restarts the exam from chapter 1.', `${examsPassed}/${CHAPTERS.length}`, 'Sit the exam', 'g2', 'exam', examsPassed / CHAPTERS.length)}
       ${m('Intercept Analysis', `Open a new alert that is still active on the radar from its Open chart button in the Telegram channel: +${ALERT_XP} XP each. Required for rank 5: ${ANALYSES_REQ}.`, `${Math.min(s.anTotal || 0, ANALYSES_REQ)}/${ANALYSES_REQ}`, 'How it works', 'g5', 'intercept', (s.anTotal || 0) / ANALYSES_REQ)}
       <div class="card"><h4>${ico('balance')}CONQUEST <span class="px">from $50</span></h4>
-        ${(() => { const n = balNext(s), c = n < 0 ? BAL_STEPS.length : n; return pbar(c / BAL_STEPS.length, `${c}/${BAL_STEPS.length} territories conquered`, c >= BAL_STEPS.length ? 'ok' : ''); })()}
-        <p class="small">Fast-track your rank with your live trading capital. Link your live Deriv account and the app reads your balance. Every rank has a balance target: when your live balance reaches it, you are promoted to that rank straight away and the missions below it are waived.</p>
+        ${(() => { const n = balNext(s), c = n < 0 ? BAL_STEPS.length : n; return pbar(c / BAL_STEPS.length, `${c}/${BAL_STEPS.length} fortresses liberated`, c >= BAL_STEPS.length ? 'ok' : ''); })()}
+        <p class="small">Free an occupied land and win its independence back. Every fortress is held by a foreign power and has a balance target. Link your live Deriv account and the app reads your balance: when it reaches a fortress's target, that fortress is liberated, you are promoted to its rank straight away and the missions below it are waived.</p>
         <p class="small">Nothing is ever taken away. If you already have more XP, you keep it, and a rank you reached stays yours even if your balance drops later. Only live USD accounts count (demo accounts and other currencies do not), and your balance is checked each time you open the app.</p>
         <div id="mdacct"></div></div>
       <button class="btn wide" id="gbal">View CONQUEST missions</button>`,
@@ -755,13 +755,13 @@ async function renderRank() {
     const pickTerr = k => {
       if (k > cl || k >= BAL_STEPS.length) {
         const op = CQ.sessionOf(k, BAL_STEPS.length);
-        if (!CQ.isOpen(op, BAL_STEPS.length, cl)) { toast(`<b>Operation ${esc(CQ.SESSIONS[op].name)} is locked</b><br>Conquer every territory of Operation ${esc(CQ.SESSIONS[op - 1].name)} first.`); return; }
-        toast(`<b>Territory locked</b><br>Conquer ${esc(TERRITORY[k - 1])} (Mission ${k}) first.`); return;
+        if (!CQ.isOpen(op, BAL_STEPS.length, cl)) { toast(`<b>Operation ${esc(CQ.SESSIONS[op].name)} is locked</b><br>Liberate every fortress of Operation ${esc(CQ.SESSIONS[op - 1].name)} first.`); return; }
+        toast(`<b>Fortress still occupied</b><br>Liberate ${esc(TERRITORY[k - 1])} (Mission ${k}) first.`); return;
       }
       if (k === balSel) { CQ.goto(k); return; }
       balSel = k; CQ.remember(k); renderRank();
     };
-    CQ.mount(cqc, { total: BAL_STEPS.length, names: TERRITORY, usd: BAL_STEPS.map(q => q.usd), cleared: cl, nx: nx2, sel: balSel, bal: s.usd == null ? null : s.usd, onPick: pickTerr, onLocked: op => toast(`<b>Operation ${esc(CQ.SESSIONS[op].name)} is locked</b><br>Conquer every territory of Operation ${esc(CQ.SESSIONS[op - 1].name)} first.`) });
+    CQ.mount(cqc, { total: BAL_STEPS.length, names: TERRITORY, usd: BAL_STEPS.map(q => q.usd), cleared: cl, nx: nx2, sel: balSel, bal: s.usd == null ? null : s.usd, onPick: pickTerr, onLocked: op => toast(`<b>Operation ${esc(CQ.SESSIONS[op].name)} is locked</b><br>Liberate every fortress of Operation ${esc(CQ.SESSIONS[op - 1].name)} first.`) });
     balRefresh = () => { const e = document.getElementById('balprog'); if (e) e.innerHTML = balProg(); if (CQ.setBalance) CQ.setBalance(s.usd == null ? null : s.usd); };   // the live balance arrived after the page drew
     view.querySelectorAll('[data-cq]').forEach(b => { b.onclick = () => pickTerr(+b.dataset.cq); });
     on('cqobj', () => { const o = Math.min(cl, BAL_STEPS.length - 1); if (balSel !== o) { balSel = o; CQ.remember(o); renderRank(); } else CQ.goto(o); });
