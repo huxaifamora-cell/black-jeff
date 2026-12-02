@@ -435,8 +435,8 @@ canvas{touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .svch .ico,h3.ctr .ico{vertical-align:-5px;margin-right:8px}
 
 /* CONQUEST map: a live canvas (web/conquest.js) with a button row and numbered territory chips */
-.cqwrap{margin:6px 0 8px;border:1px solid var(--tan);background:#4aa4ec;box-shadow:0 0 0 1px #05070380}
-.cqc{display:block;width:100%;height:clamp(460px,76vh,680px);cursor:pointer;touch-action:manipulation;outline:none;border:0;background:#4aa4ec}
+.cqwrap{margin:6px 0 8px;border:1px solid var(--tan);background:#080b12;box-shadow:0 0 0 1px #05070380}
+.cqc{display:block;width:100%;height:clamp(500px,80vh,720px);cursor:pointer;touch-action:pan-y;outline:none;border:0;background:#080b12;user-select:none;-webkit-user-select:none}
 .cqc:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 .cqbar{display:flex;gap:8px;margin:0 0 8px}.cqbar .cqb{flex:1;padding:9px 6px;font-size:13px;letter-spacing:1px}.cqbar .alt{background:var(--card);border:1px solid var(--edge);color:var(--hint)}
 .cqchips{display:flex;flex-wrap:wrap;gap:6px}
