@@ -42,15 +42,7 @@ const CQ = (() => {
 
   // ---------- the scene of one operation, in unit coordinates (0..1 across the slab). Pure: no canvas, so it can be tested.
   function pip(poly, x, y) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
-  function blob(R) {   // the outline of the slab: a rounded square with a wobbly edge
-    const n = 18, ph = R() * TAU, ph2 = R() * TAU, pts = [];
-    for (let i = 0; i < n; i++) {
-      const a = i / n * TAU, c = Math.cos(a), s = Math.sin(a), p = 3.4, r = 1 / Math.pow(Math.pow(Math.abs(c), p) + Math.pow(Math.abs(s), p), 1 / p);
-      const w = .93 + .045 * Math.sin(a * 2 + ph) + .03 * Math.sin(a * 5 + ph2) + (R() - .5) * .035;
-      pts.push([.5 + .5 * c * r * w * .97, .5 + .5 * s * r * w * .97]);
-    }
-    return pts;
-  }
+  function blob(R) { R(); return [[0, 0], [1, 0], [1, 1], [0, 1]]; }   // the map is the whole page: a plain rectangle, no floating island
   const catmull = (p0, p1, p2, p3, t) => [0, 1].map(i => .5 * (2 * p1[i] + (p2[i] - p0[i]) * t + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * t * t + (3 * p1[i] - p0[i] - 3 * p2[i] + p3[i]) * t * t * t));
   // what each landscape holds: lakes [rx, ry], rivers, mountain sizes, farm blocks, houses, pines, trees
   const BIOME = {
@@ -299,44 +291,16 @@ const CQ = (() => {
   }
   function paintScene(g, sc, L, W, H, seed) {
     const X = (u, v) => L.X(u, v), Y = v => L.Y(v), kk = L.k, s = L.s, sky = OPS[sc.op].sky, P = sc.poly.map(p => [X(p[0], p[1]), Y(p[1])]), sx = sky.sun[0] * W, sy = sky.sun[1] * H * .55, sv = [Math.sign(sx - W / 2) || -1, -.5];
-    // ----- sky
-    g.fillStyle = lin(g, 0, 0, 0, H, [[0, sky.a], [.42, sky.b], [.78, sky.c], [1, sky.b]]); g.fillRect(0, 0, W, H);
-    if (sky.stars) for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(255,255,255,${.25 + hash(i, 5, seed) * .7})`; const q = 1 + hash(i, 6, seed) * 1.2; g.fillRect(hash(i, 1, seed) * W, hash(i, 2, seed) * H * .36, q, q); }
-    puff(g, sx, sy, W * .8, sky.sunc, .6); puff(g, sx, sy, W * .26, sky.sunc, .9); g.fillStyle = `rgba(${sky.sunc},1)`; g.beginPath(); g.arc(sx, sy, 17, 0, TAU); g.fill();
-    cloudBank(g, W * .2, H * .2, W * .5, 40, 3 + sc.op, [(sx - W * .2) / W, -.3], .5); cloudBank(g, W * .82, H * .27, W * .5, 36, 9 + sc.op, [(sx - W * .8) / W, -.3], .45);
-    [[.64, '42,52,86', .45, .8], [.72, '24,32,58', .6, 1.4]].forEach(([yy, col, al, ph], li) => {   // far mountain ridges lost in haze
-      g.fillStyle = `rgba(${col},${al})`; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W + 16; x += 16) g.lineTo(x, H * yy - (hash(x / 16, li + 7, seed) * .5 + .5 * Math.abs(Math.sin(x / (55 * ph) + li))) * H * .1); g.lineTo(W, H); g.fill();
-    });
-    g.fillStyle = lin(g, 0, H * .52, 0, H * .78, [[0, `rgba(${sky.sunc},0)`], [1, `rgba(${sky.sunc},.22)`]]); g.fillRect(0, H * .52, W, H * .26);   // aerial haze
-    // ----- the rock underneath
-    const left = Math.min(...P.map(p => p[0])), right = Math.max(...P.map(p => p[0]));
-    const lowerY = x => { let m = -1e9; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; if (a[0] !== b[0] && x >= Math.min(a[0], b[0]) && x <= Math.max(a[0], b[0])) m = Math.max(m, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])); } return m; };
-    const base = [], under = [], M = 26;
-    for (let i = 0; i <= M; i++) { const t = i / M, x = left + 1 + t * (right - left - 2), y0 = lowerY(x), yy = y0 > -1e8 ? y0 + L.th : Y(.9); base.push([x, yy]); under.push([x, yy + L.depth * Math.pow(Math.sin(Math.PI * t), .85) * (.45 + .55 * hash(i, sc.op, 5)) * (i === 0 || i === M ? 0 : 1)]); }
-    const cliff = () => { g.beginPath(); base.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); for (let i = M; i >= 0; i--) g.lineTo(under[i][0], under[i][1]); g.closePath(); };
-    cliff(); g.fillStyle = lin(g, left, 0, right, 0, [[0, '#8a7a66'], [.45, '#5e5144'], [1, '#2c241f']]); g.fill();
-    g.save(); cliff(); g.clip();
-    g.fillStyle = lin(g, 0, L.sy + L.sh, 0, L.sy + L.sh + L.depth, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(10,8,10,.6)']]); g.fillRect(left, L.sy + L.sh - 10, right - left, L.depth + 20);
-    for (let i = 1; i < M; i += 2) { g.fillStyle = 'rgba(8,6,4,.3)'; polyPath(g, [base[i], base[i + 1], under[i + 1], under[i]]); g.fill(); }
-    for (let i = 0; i < 260; i++) { const x = left + hash(i, 31, seed) * (right - left), y = L.sy + L.sh + hash(i, 32, seed) * L.depth, len = (4 + hash(i, 33, seed) * 12) * s; g.strokeStyle = i % 4 ? 'rgba(14,10,8,.3)' : 'rgba(255,232,200,.16)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (hash(i, 34, seed) - .5) * 3, y + len); g.stroke(); }   // rock grain
-    g.fillStyle = 'rgba(255,214,160,.18)'; polyPath(g, [base[1], base[5], under[5], under[1]]); g.fill();
-    for (let i = 0; i < M; i++) { const dr = 3 + hash(i, 35, seed) * 11 * s; g.fillStyle = '#4c6c34'; polyPath(g, [[base[i][0], base[i][1] - 4], [base[i + 1][0], base[i + 1][1] - 4], [base[i + 1][0] - 1, base[i + 1][1] + dr * hash(i, 36, seed)], [(base[i][0] + base[i + 1][0]) / 2, base[i][1] + dr], [base[i][0] + 1, base[i][1] + dr * .4]]); g.fill(); }   // moss hanging over the edge
-    g.restore(); cliff(); thin(g, s, .6);
-    for (let i = 0; i < 8; i++) { const dx = left + (right - left) * (.08 + .84 * hash(i, 11, seed)), k = clamp(Math.round((dx - left) / (right - left) * M), 0, M), dy = L.sy + L.sh + L.depth * (.25 + .7 * hash(i, 12, seed)), r = (2 + 5 * hash(i, 13, seed)) * s; if (dy > under[k][1] + 5) { g.fillStyle = lin(g, dx - r, 0, dx + r, 0, [[0, '#7a6a58'], [1, '#2c241f']]); polyPath(g, [[dx - r, dy], [dx - r * .2, dy - r], [dx + r, dy - r * .3], [dx + r * .5, dy + r]]); g.fill(); thin(g, s * .8, .4); } }   // loose rubble drifting below
-    sc.rivers.forEach(r => { const last = r.pts[r.pts.length - 1]; if (last[1] > 1) {   // a river that runs off the island falls as a waterfall
-      let ex = null; for (let i = r.pts.length - 1; i >= 0; i--) if (pip(sc.poly, r.pts[i][0], r.pts[i][1])) { ex = X(r.pts[i][0], r.pts[i][1]); break; }
-      if (ex != null) { const y0 = lowerY(ex), len = L.depth * .85; if (y0 > -1e8) { const w = 6.5 * s; g.fillStyle = lin(g, 0, y0, 0, y0 + len, [[0, 'rgba(236,248,255,.95)'], [.6, 'rgba(200,226,240,.5)'], [1, 'rgba(200,226,240,0)']]); g.fillRect(ex - w / 2, y0, w, len); g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1; for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(ex + i * w * .18, y0); g.lineTo(ex + i * w * .22, y0 + len * (.5 + hash(i + 9, 3, seed) * .4)); g.stroke(); } puff(g, ex, y0 + len * .9, 22 * s, '240,248,255', .5); } } } });
-    // ----- the soil lip and the ground
+    g.fillStyle = '#5f7f3f'; g.fillRect(0, 0, W, H);
     const path = () => polyPath(g, P);
-    for (let d = L.th; d >= 1; d--) { g.save(); g.translate(0, d); path(); g.fillStyle = d > L.th * .55 ? '#33291d' : '#5a4a34'; g.fill(); g.restore(); }
     g.save(); path(); g.clip();
-    const tex = terrainTex(sc, L, seed); if (tex) { const y0 = Math.floor(Y(0)), y1 = Math.ceil(Y(1)); for (let y = y0; y <= y1; y++) { const v = L.invY(y + .5), w = L.sw * kk(v); g.drawImage(tex, 0, clamp(v * tex.height - .5, 0, tex.height - 1), tex.width, 1.4, L.sx + L.sw / 2 - w / 2, y, w, 1.6); } } else { g.fillStyle = '#6f8b46'; g.fillRect(L.sx, L.sy, L.sw, L.sh); }
+    const tex = terrainTex(sc, L, seed); if (tex) { const y0 = 0, y1 = Math.ceil(H); for (let y = y0; y <= y1; y++) { const v = L.invY(y + .5); g.drawImage(tex, 0, clamp(v * tex.height - .5, 0, tex.height - 1), tex.width, 1.4, 0, y, W, 1.6); } } else { g.fillStyle = '#6f8b46'; g.fillRect(L.sx, L.sy, L.sw, L.sh); }
     const bl = [[], [], []], cols = ['rgba(210,226,120,.30)', 'rgba(26,46,22,.16)', 'rgba(150,170,80,.22)'];
     for (let i = 0; i < Math.floor(L.sw * L.sh / 22); i++) { const x = L.sx + hash(i, 41, seed) * L.sw, y = L.sy + hash(i, 42, seed) * L.sh, k = i % 3, a = -.5 + hash(i, 43, seed) * 1; bl[k].push([x, y, x + Math.sin(a) * 3.6 * s, y - Math.cos(a) * 4.6 * s]); }
     bl.forEach((arr, k) => { g.strokeStyle = cols[k]; g.lineWidth = 1; g.beginPath(); arr.forEach(q => { g.moveTo(q[0], q[1]); g.lineTo(q[2], q[3]); }); g.stroke(); });   // blades of grass
     g.strokeStyle = 'rgba(230,255,220,.07)'; g.lineWidth = 1; for (let i = 0; i <= 8; i++) { const u = i / 8, w = i / 8; g.beginPath(); g.moveTo(X(u, 0), Y(0)); g.lineTo(X(u, 1), Y(1)); g.stroke(); g.beginPath(); g.moveTo(X(0, w), Y(w)); g.lineTo(X(1, w), Y(w)); g.stroke(); }   // tactical grid
     sc.lakes.forEach(l => {
-      const cx = X(l.u, l.v), cy = Y(l.v), rx = l.rx * L.sw * kk(l.v), ry = l.ry * L.ky(l.v);
+      const cx = X(l.u, l.v), cy = Y(l.v), rx = l.rx * L.sw, ry = l.ry * L.ky(l.v);
       g.fillStyle = 'rgba(70,56,34,.6)'; oval(g, cx, cy, rx + 6 * s, ry + 5 * s); g.fill(); g.fillStyle = 'rgba(190,178,128,.85)'; oval(g, cx, cy, rx + 3 * s, ry + 2.6 * s); g.fill();
       g.fillStyle = lin(g, 0, cy - ry, 0, cy + ry, [[0, '#7cc0cc'], [.45, '#2f84a0'], [1, '#12405c']]); oval(g, cx, cy, rx, ry); g.fill();
       g.save(); oval(g, cx, cy, rx, ry); g.clip(); puff(g, cx + (sx > W / 2 ? rx * .4 : -rx * .4), cy - ry * .3, rx * .8, sky.sunc, .45); g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = 1; for (let i = 0; i < 9; i++) { const rx2 = cx - rx * .8 + hash(i, 51, seed) * rx * 1.6, ry2 = cy - ry * .7 + hash(i, 52, seed) * ry * 1.4; g.beginPath(); g.moveTo(rx2, ry2); g.lineTo(rx2 + (3 + hash(i, 53, seed) * 6) * s, ry2); g.stroke(); } g.restore();
@@ -346,7 +310,7 @@ const CQ = (() => {
       const pts = r.pts.map(p => [X(p[0], p[1]), Y(p[1])]); g.lineCap = g.lineJoin = 'round';
       [['rgba(50,40,24,.55)', 13 * r.w, 0], ['#a79e6c', 10.4 * r.w, 0], ['#2b7a96', 7.4 * r.w, 0], ['#64b4c8', 3.4 * r.w, 0], ['rgba(255,255,255,.55)', 1.2 * r.w, 1]].forEach(([c, w, dash]) => { g.beginPath(); smooth(g, pts); g.strokeStyle = c; g.lineWidth = w * s * kk(.6); if (dash) g.setLineDash([6 * s, 10 * s]); g.stroke(); g.setLineDash([]); });
     });
-    sc.fields.forEach(f => drawField(g, f, X(f.u, f.v), Y(f.v), f.w * L.sw * kk(f.v), f.h * L.ky(f.v), s * kk(f.v)));
+    sc.fields.forEach(f => drawField(g, f, X(f.u, f.v), Y(f.v), f.w * L.sw, f.h * L.ky(f.v), s * kk(f.v)));
     g.lineCap = g.lineJoin = 'round';
     const road = (c, w, dy = 0) => { g.strokeStyle = c; g.lineWidth = w; sc.legs.forEach(leg => { g.beginPath(); leg.forEach((p, i) => (i ? g.lineTo(X(p[0], p[1]), Y(p[1]) + dy) : g.moveTo(X(p[0], p[1]), Y(p[1]) + dy))); g.stroke(); }); };
     const rs = s * kk(.55); road('rgba(60,70,30,.45)', 12 * rs); road('#8e7a54', 8 * rs); road('#b9a478', 5.6 * rs); road('#cdb98c', 2.6 * rs); road('rgba(86,66,38,.7)', 1 * rs, -1.4 * rs); road('rgba(86,66,38,.7)', 1 * rs, 1.4 * rs);   // verge, dirt, worn centre and two tyre ruts
@@ -363,10 +327,7 @@ const CQ = (() => {
     items.sort((a, b) => a[0] - b[0]).forEach(it => it[1]());   // lower ones in front
     g.fillStyle = lin(g, 0, L.sy, 0, L.sy + L.sh * .5, [[0, `rgba(${sky.sunc},.16)`], [1, `rgba(${sky.sunc},0)`]]); g.fillRect(L.sx, L.sy, L.sw, L.sh * .5);   // haze toward the far edge
     g.restore();
-    path(); g.strokeStyle = 'rgba(14,16,10,.7)'; g.lineWidth = 1.8; g.lineJoin = 'round'; g.stroke();
-    g.save(); path(); g.clip(); g.strokeStyle = 'rgba(255,238,184,.6)'; g.lineWidth = 2.6; path(); g.stroke(); g.restore();   // warm rim light along the top edge
     // ----- cloud sea in front of the island, then the grade
-    for (let i = 0; i < 5; i++) cloudBank(g, W * (.08 + .22 * i), H * (.9 + .04 * hash(i, 22, seed)), W * .34, 42, 60 + i + sc.op * 7, [(sx - W * (.08 + .22 * i)) / W, -.4], .55);
     g.save(); g.globalCompositeOperation = 'soft-light'; g.fillStyle = lin(g, 0, 0, 0, H, [[0, sky.a], [.5, 'rgba(255,255,255,0)'], [1, sky.c]]); g.globalAlpha = .55; g.fillRect(0, 0, W, H); g.restore();   // colour grade
   }
 
@@ -374,12 +335,11 @@ const CQ = (() => {
   // Low oblique camera: u runs across the island, v from the far edge (0) to the near edge (1). The far edge is KF times as wide as the near edge, and rows
   // near the camera are taller on screen. X(u, v) / Y(v) project a point, k(v) is the size of things at depth v, ky(v) how tall one unit of v is on screen.
   function tileLayout(W, H) {
-    const top = Math.round(H * .2), sh = Math.round(H * .5), th = clamp(H * .02, 9, 15), depth = Math.round(H * .21), sx = 14, sw = W - 28, KF = .56, KN = 1, av = (KF + KN) / 2;
-    const k = v => KF + (KN - KF) * v, f = v => (KF * v + (KN - KF) * v * v / 2) / av;
+    const KF = .74, KN = 1, av = (KF + KN) / 2, k = v => KF + (KN - KF) * v, f = v => (KF * v + (KN - KF) * v * v / 2) / av;
     return {
-      sx, sy: top, sw, sh, th, depth, s: clamp(Math.min(sw / 300, sh / 230), .85, 1.6), KF, KN, k,
-      X: (u, v) => sx + sw / 2 + (u - .5) * sw * k(v), Y: v => top + sh * f(v), ky: v => sh * k(v) / av,
-      invY: y => { const t = clamp((y - top) / sh, 0, 1); return (-KF + Math.sqrt(KF * KF + (KN * KN - KF * KF) * t)) / (KN - KF); },
+      sx: 0, sy: 0, sw: W, sh: H, th: 0, depth: 0, s: clamp(Math.min(W / 300, H / 380), .9, 2), KF, KN, k,
+      X: (u, v) => u * W, Y: v => H * f(v), ky: v => H * k(v) / av,
+      invY: y => { const t = clamp(y / H, 0, 1); return (-KF + Math.sqrt(KF * KF + (KN * KN - KF * KF) * t)) / (KN - KF); },
     };
   }
   function padlock(g, x, y, sz, body, edge, glyph) {   // (x, y) is the middle of the lock body
@@ -497,7 +457,7 @@ const CQ = (() => {
   function drawOp(S, op, dx, t) {
     const { ctx, W, H, V, scenes, lay: L, opts: o } = S, sc = scenes[op], total = o.total, last = total - 1, open = isOpen(op, total, o.cleared), [a, b] = opRange(op, total);
     ensureBmp(S, op); ctx.drawImage(S.bmp[op], 0, 0, W, H);
-    const PX = p => [L.X(p[0], p[1]), L.Y(p[1])], z = clamp(L.s, .85, 1.25), active = Math.abs(dx) < W * .5;
+    const PX = p => [L.X(p[0], p[1]), L.Y(p[1])], z = clamp(L.s, .9, 1.9), active = Math.abs(dx) < W * .5;
     sc.legs.forEach((leg, i) => {   // road progress: a bright line over the stretches already taken, a marching amber line to the contested territory
       const k1 = a + i + 1; if (k1 > o.cleared) return;
       ctx.beginPath(); leg.forEach((p, j) => { const q = PX(p); j ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -523,7 +483,7 @@ const CQ = (() => {
     // territories: the fortresses
     const nodes = sc.nodes.map(nd => { const q = PX([nd.u, nd.v]); return { k: nd.k, x: q[0], y: q[1], kv: L.k(nd.v) }; }).sort((p, q) => p.y - q.y);
     nodes.forEach(nd => {
-      const { k, x, y } = nd, st = k < o.cleared ? 'done' : k === o.cleared ? 'open' : 'lock', fin = k === last, zf = z * nd.kv * 1.15 * (fin ? 1.28 : 1), cy0 = y - 9 * zf, ring = st === 'done' ? (fin ? '#ffd34d' : '#6fe39a') : st === 'open' ? '#ffb02e' : '#7d8794';
+      const { k, x, y } = nd, st = k < o.cleared ? 'done' : k === o.cleared ? 'open' : 'lock', fin = k === last, zf = z * nd.kv * 1.45 * (fin ? 1.25 : 1), cy0 = y - 9 * zf, ring = st === 'done' ? (fin ? '#ffd34d' : '#6fe39a') : st === 'open' ? '#ffb02e' : '#7d8794';
       if (active) S.hits.push({ k, x: x + dx, y: cy0, rx: 36 * zf, ry: 34 * zf });
       if (st === 'done') puff(ctx, x, y, zf * 56, '90,255,160', .24);
       if (st === 'open') {
@@ -548,7 +508,7 @@ const CQ = (() => {
       // name plate with this mission's progress bar: full when freed, live balance / target for the contested one, empty while occupied
       const nm = String(o.names[k] || 'Fortress').toUpperCase(), tgt = o.usd && o.usd[k] != null ? Number(o.usd[k]) : null, money = n => '$' + Math.round(n).toLocaleString('en-US');
       const frac = st === 'done' ? 1 : st === 'open' && o.bal != null && tgt ? clamp(o.bal / tgt, 0, 1) : 0;
-      const txt = tgt == null ? '' : st === 'done' ? `FREE \u00b7 ${money(tgt)} \u2713` : st === 'open' ? (o.bal != null ? `${money(o.bal)} / ${money(tgt)}` : `${money(tgt)} \u00b7 NOT LINKED`) : `OCCUPIED \u00b7 ${money(tgt)}`;
+      const txt = tgt == null ? '' : st === 'done' ? `FREED \u00b7 ${money(tgt)} \u2713` : st === 'open' ? (o.bal != null ? `${money(o.bal)} / ${money(tgt)}` : `${money(tgt)} \u00b7 NOT LINKED`) : `BESIEGED \u00b7 ${money(tgt)}`;
       ctx.font = `700 10.5px ${HEAD}`; tracked(ctx, .8); ctx.textBaseline = 'alphabetic'; let nw = ctx.measureText(nm).width; const nf = nw > 96 ? 10.5 * 96 / nw : 10.5; if (nf < 10.5) { ctx.font = `700 ${nf.toFixed(1)}px ${HEAD}`; nw = ctx.measureText(nm).width; } ctx.font = `500 9px ${MONO}`; tracked(ctx, 0); const tw2 = ctx.measureText(txt).width;
       const wd = Math.max(nw, tw2, 60) + 16, ph = 36, px = clamp(x - wd / 2, 8, W - 8 - wd), py = y + 15 * zf;
       ctx.fillStyle = 'rgba(8,12,18,.84)'; slant(ctx, px, py, wd, ph, 6); ctx.fill(); ctx.strokeStyle = ring; ctx.lineWidth = 1.3; ctx.stroke();
@@ -567,11 +527,6 @@ const CQ = (() => {
     for (let op = 0; op < NOPS; op++) { const dx = (op - pos) * W; if (Math.abs(dx) >= W) continue; ctx.save(); ctx.translate(dx, 0); drawOp(S, op, dx, t); ctx.restore(); }
     const cur = clamp(Math.round(pos), 0, NOPS - 1), sky = OPS[cur].sky;
     if (S.anim) for (let i = 0; i < 3; i++) { const cx = ((t * (9 + i * 4) + i * W * .45) % (W + 360)) - 180, cy = H * (.56 + i * .13); puff(ctx, cx, cy, 150, '255,245,235', .16); puff(ctx, cx + 70, cy + 8, 110, '255,245,235', .12); }   // drifting cloud
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; const sx = sky.sun[0] * W, sy = sky.sun[1] * H * .55;   // light shafts from the sun
-    for (let i = 0; i < 4; i++) { const a = 1.2 + i * .28 + .04 * Math.sin(t * .6 + i), w = .05; ctx.fillStyle = `rgba(${sky.sunc},${.05 + .02 * Math.sin(t + i)})`; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(a - w) * H * 1.3, sy + Math.sin(a - w) * H * 1.3); ctx.lineTo(sx + Math.cos(a + w) * H * 1.3, sy + Math.sin(a + w) * H * 1.3); ctx.fill(); }
-    ctx.restore();
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';   // lens flare ghosts strung along the line from the sun through the middle of the picture
-    [[.4, 14, .10], [.7, 22, .07], [1.0, 9, .12], [1.35, 30, .06]].forEach(([k, r, a]) => puff(ctx, sx + (W / 2 - sx) * k, sy + (H * .5 - sy) * k, r * 2.4, sky.sunc, a * 2)); puff(ctx, sx, sy, 70, sky.sunc, .35 + .08 * Math.sin(t * .8)); ctx.restore();
     const vg = ctx.createRadialGradient(W / 2, H * .5, Math.min(W, H) * .35, W / 2, H * .5, Math.max(W, H) * .78); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.4)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);   // vignette
     // HUD: operation tabs along the top
     S.tabs = []; const gap = 4, tw = (W - 24 - gap * (NOPS - 1)) / NOPS;
@@ -597,7 +552,7 @@ const CQ = (() => {
   }
   function scenesInfo(o, cur) {
     const total = o.total, open = isOpen(cur, total, o.cleared), prev = OPS[cur - 1] ? OPS[cur - 1].name.toUpperCase() : '';
-    return { open, line: !open ? `OPERATION ${OPS[cur].name.toUpperCase()} LOCKED \u00b7 LIBERATE OPERATION ${prev} FIRST` : o.cleared < total ? `NEXT TO LIBERATE: ${o.cleared + 1} \u00b7 ${String(o.names[o.cleared] || '').toUpperCase()}` : 'ALL FORTRESSES LIBERATED \u00b7 INDEPENDENCE RESTORED' };
+    return { open, line: !open ? `${OPS[cur].name.toUpperCase()} LOCKED \u00b7 LIBERATE ${prev} FIRST` : o.cleared < total ? `NEXT: ${o.cleared + 1} \u00b7 ${String(o.names[o.cleared] || '').toUpperCase()}` : 'INDEPENDENCE RESTORED' };
   }
 
   let scenes = null, sceneTotal = 0, live = null, pendingOp = null, lastOp = null, lastSel = null;
