@@ -237,8 +237,9 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
       return json(res, 200, r);
     }
     if (path === '/api/rank/floor' && req.method === 'GET') {                                      // XP floor earned by the live balance (0 when not linked); only ever goes up
-      if (link.enabled && link.status(user.id).linked) { const r = await link.balances(user.id); if (r.linked && !r.error) store.balanceFloorBump(user.id, liveUsd(r.accounts)); }
-      return json(res, 200, { xp: store.balanceFloorGet(user.id) });
+      let usd = null;                                                                          // the live USD balance right now, for the progress bars (null when not linked)
+      if (link.enabled && link.status(user.id).linked) { const r = await link.balances(user.id); if (r.linked && !r.error) { usd = liveUsd(r.accounts); store.balanceFloorBump(user.id, usd); } }
+      return json(res, 200, { xp: store.balanceFloorGet(user.id), usd });
     }
     if ((path === '/api/link/engine-test' || path === '/api/link/engine-watch') && req.method === 'POST') return engineRun(res, user, path.endsWith('test') ? 'test' : 'watch', await readJson(req));
     if (path === '/api/link/accounts' && req.method === 'GET') return json(res, 200, link.enabled ? await link.report(user.id) : { enabled: false });
