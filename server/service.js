@@ -125,6 +125,11 @@ export function stepsOf(st) {
     next: ready ? '' : (wait ? `${wait.k}: ${wait.text}` : '') };
 }
 
+// Events older than 3 candles of their timeframe are stale and not alerted, with one exception: right after a restart (`catchUp`) a key level that is active and still valid is
+// announced however old it is, so nothing waits for a new one to form. Only kl_valid can pass: the engine emits it for a key level that is not invalidated.
+export const keepEvent = (ev, now, catchUp) => now - ev.t <= 3 * ev.tf || (catchUp && ev.kind === 'kl_valid');
+export const CATCHUP_KINDS = new Set(['kl_valid', 'kl_unmitigated']);   // sent to Telegram during the first pass after a restart (the rest of the first pass stays silent)
+
 export class Service {
   constructor(store, params = defaultParams, log = console) {
     this.store = store;
@@ -138,6 +143,7 @@ export class Service {
     this.smcAlerts = false;                      // turned on by createApp (SMC_ALERTS)
     this.smcOnly = false;                        // turned on by createApp: the bot's own non-SMC alerts are not stored at all (they never reach Telegram or the Alerts tab)
     this.smcParams = {};                         // SMC engine settings for the order flow (swingLen, internalLen ...)
+    this.catchUp = new Set(this.symbols.map((x) => x.id));   // symbols not evaluated yet since the start: their first pass picks up the key levels that are active right now (see keepEvent)
   }
 
   setCodes(codes) {
@@ -157,12 +163,13 @@ export class Service {
     this.states.set(sid, res.state);
     const fresh = [];
     if (this.smcOnly) return fresh;                            // SMC-only mode: the state above is kept for the app, but no alert is stored or sent
+    const cu = this.catchUp.has(sid);
     for (const ev of res.events) {
-      if (now - ev.t > 3 * ev.tf) continue;                    // stale events are not alerted
+      if (!keepEvent(ev, now, cu)) continue;                   // stale events are not alerted (a key level that is still valid after a restart is not stale)
       const a = {
         key: `${sid}|${ev.concept}|${ev.kind}|${ev.uid}`, ts: Math.min(ev.t, Math.floor(now)), symbol: sid, symbol_name: s.name, concept: ev.concept,
         kind: ev.kind, dir: ev.dir, title: ev.title, body: ev.body,
-        payload: { ...ev.extra, tf: ev.tf, bias: res.state.s ? res.state.s.bias : 0 },
+        payload: { ...ev.extra, tf: ev.tf, bias: res.state.s ? res.state.s.bias : 0, ...(cu && CATCHUP_KINDS.has(ev.kind) ? { catchup: true } : {}) },
       };
       if (ev.kind === 'kl_unmitigated' && this.store.hasAlert(a.key.replace('|kl_unmitigated|', '|kl_valid|'))) a.payload.dup = true;   // already announced when it formed: not posted to the channel again and not listed (private messages still go out)
       if (ev.kind === 'qml_unmitigated' && this.store.hasAlert(a.key.replace('|qml_unmitigated|', '|qml_valid|').replace('-unmit', ''))) a.payload.dup = true;
@@ -216,6 +223,7 @@ export class Service {
     if (!changed && this.states.has(sid)) return [];
     const fresh = this.apply(sid, cache[H4].cs, cache[H1].cs, cache[M5].cs, now);
     if (this.smcAlerts) { try { fresh.push(...this.applySmc(sid, cache[H4].cs, cache[H1].cs, cache[M5].cs, now)); } catch (e) { this.log.warn('smc flow', sid, 'failed:', e.message); } }
+    this.catchUp.delete(sid);                                  // first pass after the start is done for this symbol
     return fresh;
   }
 
@@ -229,12 +237,13 @@ export class Service {
     delete res.state.candles;                                  // the chart already has its candles; keep the SMC state small
     this.smcStates.set(sid, res.state);
     const fresh = [];
+    const cu = this.catchUp.has(sid);
     for (const ev of res.events) {
-      if (now - ev.t > 3 * ev.tf) continue;                    // stale events are not alerted
+      if (!keepEvent(ev, now, cu)) continue;                   // stale events are not alerted (a key level that is still valid after a restart is not stale)
       const a = {
         key: `${sid}|smc|${ev.concept}|${ev.kind}|${ev.uid}`, ts: Math.min(ev.t, Math.floor(now)), symbol: sid, symbol_name: s.name, concept: ev.concept,
         kind: ev.kind, dir: ev.dir, title: ev.title, body: ev.body,
-        payload: { ...ev.extra, tf: ev.tf, bias: res.state.s ? res.state.s.bias : 0, src: 'smc' },
+        payload: { ...ev.extra, tf: ev.tf, bias: res.state.s ? res.state.s.bias : 0, src: 'smc', ...(cu && CATCHUP_KINDS.has(ev.kind) ? { catchup: true } : {}) },
       };
       if (ev.kind === 'kl_unmitigated' && this.store.hasAlert(a.key.replace('|kl_unmitigated|', '|kl_valid|'))) a.payload.dup = true;   // already announced when it formed: not posted to the channel again and not listed (private messages still go out)
       if (ev.kind === 'qml_unmitigated' && this.store.hasAlert(a.key.replace('|qml_unmitigated|', '|qml_valid|').replace('-unmit', ''))) a.payload.dup = true;

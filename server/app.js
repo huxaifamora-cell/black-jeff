@@ -325,7 +325,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
   // ------------------------------------------------------------ background work
   const CHAT_SKIP_KINDS = new Set(['kl_invalid', 'invalidated', 'qml_invalid']);   // alert kinds never posted to groups or channels
   async function notify(alert, force) {
-    if (!bot || (!warm && !force)) return;
+    if (!bot || (!warm && !force && !(alert.payload && alert.payload.catchup))) return;   // the first pass after a start is silent, except key levels that are active and still valid (catchup)
     if (cfg.smcOnly && !isSmcAlert(alert)) return;      // SMC-only mode (default): the bot's own non-SMC SORK alerts are never sent to Telegram (they stay in the app's Alerts tab)
     const short = alert.symbol_name.replace('Volatility ', 'V').replace(' Index', '');
     const label = `Open ${short} chart`;
