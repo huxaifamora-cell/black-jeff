@@ -20,8 +20,8 @@
 //          they cannot make the new trend until the DISR of the standing trend is invalidated.
 //  - Trend flip (SORK rule): the trend ends only when the DISR zone is invalidated, i.e. a candle BODY closes beyond its far side
 //          (bull trend: close below the DISR zone, bear trend: close above it). The other side becomes the trend AT ONCE, using the breaks that already exist in that direction
-//          (no waiting for new ones): the most recent one is the IDM, the one before it the DISR, then LIQ. With only one existing break there is an IDM and no DISR yet (the next break in the new direction is the new IDM, this one becomes the DISR).
-//          Only when the other side has no break at all is there no trend (0). The new IDM / DISR / LIQ are NOT simply the newest breaks of any age: they come from the stepping sequence of that direction (see 'Stepping sequence').
+//          (no waiting for new ones): the most recent one is the IDM, the one before it the DISR, then the LIQ. With only one existing break there is an IDM and no DISR yet (the next break in the new direction is the new IDM, this one becomes the DISR).
+//          Only when the other side has no break at all is there no trend (0).
 //          (idmMode 'swing', the old rule, has no zones: there the first break still sets the trend.)
 //  - Liquidity sweep: a candle WICKS beyond an unbroken swing (or an equal-highs / equal-lows pool) but CLOSES back on the near side of it.
 //          Wick above highs = buy-side liquidity taken (bearish reaction expected, dir -1). Wick below lows = sell-side liquidity taken (dir +1).
@@ -29,11 +29,10 @@
 //          at the lowest low between the broken swing and the break, plus the first bullish candle after it (B), body to body. Down break = supply zone, mirrored.
 //          50% rule: a candle with a LONG body (more than `longBodyMult` x the average body of the previous `avgBodyLen` candles) only counts for the half of its body that
 //          is on the zone side (demand: bottom 50%, supply: top 50%); a long A is the zone on its own, like the long order block body in SORK.
-//          Which zones are shown follows the trend: IDM = the zone of the LATEST BOS in the trend direction, DISR (disruption) = the previous leg of the stepping sequence, LIQ = the one before that.
-//  - Stepping sequence (per direction): walk back from the latest BOS of that direction and keep only the legs that really step. Up: each older leg must have a LOWER pullback low (HL, the zone's `line`) and a LOWER broken swing high (HH, `bos_level`)
-//          than the leg kept after it, and its zone's far edge must be beyond the newer zone's (up: lower `lo`, down: higher `hi`), so the boxes can never overlap the wrong way round; down: mirrored (LH / LL). A leg that does not step is skipped and the walk goes on with the next older one, compared with the last KEPT leg. The latest BOS is always the anchor (the IDM).
-//          So the IDM always sits above the DISR in an up trend (below it in a down trend), and each zone belongs to a higher low (lower high) than the one before it.
-//          The sequence feeds the roles (IDM / DISR / LIQ), the 2-break trend rule and the DISR that invalidates the trend. After a DISR invalidation the new direction is mapped from the two most recent stepping legs, whenever they formed.
+//          Which zones are shown follows the trend: IDM = the zone of the LATEST BOS in the trend direction, DISR (disruption) = the BOS before it, LIQ = the one before that.
+//  - Legs of a direction: every break of that direction, oldest first, no stepping filter. IDM = the most recent break in the trend direction, DISR = the nearest earlier break whose zone is on
+//          the right side of the IDM (up: far edge lower, down: higher), LIQ = the one before that. With no break on the right side the break right before the IDM is used, so the flow is complete, but that DISR cannot flip the trend. When a new break forms in the trend direction it becomes the IDM,
+//          the old IDM becomes the DISR and the old DISR becomes the LIQ. A symbol always has a complete order flow (IDM + DISR) as long as its direction has 2 breaks in the loaded candles.
 //          A wick back into a zone = taken (status 'swept'). A zone that drops out of the three (or belongs to the old trend after a flip) gets status 'void' and leaves the chart.
 //  - Inducement (IDM), idmMode 'swing' (the old rule): in an up trend, the FIRST minor swing low (internal pivot, `internalLen`) that forms in the pullback after the latest major swing high.
 //          Price wicking below it = the inducement is taken (status 'swept'). Down trend: mirrored with the first minor swing high after the latest swing low.
@@ -313,46 +312,51 @@ export class SmcEngine {
     return avg > 0 && Math.abs(q.c - q.o) > this.p.longBodyMult * avg;
   }
 
-  // Stepping sequence of a direction, oldest first (see the header). Newest break = anchor; older breaks are kept only if they step: HL + HH (up) or LH + LL (down) against the last kept leg.
-  #steps(dir) {
-    const out = [];
-    for (let k = this.brks.length - 1; k >= 0; k--) {
-      const b = this.brks[k];
-      if (b.dir !== dir) continue;
-      const n = out[out.length - 1];
-      if (n) {
-        const z = b.zone, y = n.zone;
-        if (!(dir === 1 ? z.line < y.line && z.bos_level < y.bos_level && z.lo < y.lo : z.line > y.line && z.bos_level > y.bos_level && z.hi > y.hi)) continue;   // HL + HH, and the zone itself must sit beyond the newer one (up: lower far edge, down: higher far edge) so the boxes never draw the wrong way round
-      }
-      out.push(b);
+  // Legs of a direction, oldest first: every break of that direction. The newest is the IDM, the one before it the DISR, then the LIQ. No stepping filter.
+  #steps(dir) { return this.brks.filter((b) => b.dir === dir); }
+
+  // [IDM, DISR, LIQ] of a direction, newest first. IDM = the most recent break. DISR = the nearest earlier break whose zone sits on the right side of the IDM (up: its far edge is lower,
+  // down: higher), so the boxes never draw the wrong way round; when none does, the break right before the IDM is used anyway, so the order flow is complete, but it cannot end the trend
+  // (`flips: false`). LIQ = the same choice again, older than the DISR. A direction with one break gives [IDM] only, with none [].
+  #order(dir) {
+    const all = this.#steps(dir), out = [];
+    if (!all.length) return out;
+    const side = (z, ref) => (dir === 1 ? z.lo < ref.lo : z.hi > ref.hi);
+    let ref = all[all.length - 1], rest = all.slice(0, -1).reverse(), ok = true;
+    out.push(ref);
+    for (let n = 0; n < 2 && rest.length; n++) {
+      const pick = rest.find((b) => side(b.zone, ref.zone)) || null, b = pick || rest[0];
+      if (n === 0) ok = !!pick;
+      out.push(b); rest = rest.filter((x) => x.idx < b.idx); ref = b;
     }
-    return out.reverse();
+    out.flips = ok;
+    return out;
   }
 
-  // Which zones are on the chart, newest candle i = c. IDM = latest BOS in the trend direction, DISR = the previous leg of the stepping sequence, LIQ = the one before that.
+  // Which zones are on the chart, newest candle i = c. IDM = latest BOS in the trend direction, DISR = the BOS before it, LIQ = the one before that.
   // SORK invalidation: a body closing beyond the far side of the DISR zone flips the trend and maps the order flow again in the new direction.
   #mapZones(i, c, changed) {
     const p = this.p, ROLES = ['idm', 'disr', 'liq'].slice(0, Math.max(1, Math.min(3, p.idmMaxOpen)));
     let d = this.trend;
-    const cands = (dir) => this.#steps(dir);                      // stepping HH/HL (or LH/LL) sequence, not every break
-    let cand = d ? cands(d) : [];
+    const cands = (dir) => this.#steps(dir);                      // every break of that direction, oldest first
+    let ord = d ? this.#order(d) : [];
     if (d === 0) {
-      // No trend yet (cold start / loaded candles, or the old trend was invalidated and the other side has no break at all). The LATEST break sets the trend,
-      // but only when its direction already has 2 breaks (IDM + DISR). One break, or a lone break against older ones, is not a trend.
+      // No trend yet (cold start / loaded candles, or the old trend was invalidated and the other side had no break at all). The direction of the LATEST break sets the trend
+      // when it has 2 breaks (IDM + DISR). If it has only one, the other direction takes it when that one has 2: the order flow is always complete when it can be.
       const lb = this.brks[this.brks.length - 1];
-      if (lb && lb.idx === i && cands(lb.dir).length >= 2) { this.trend = d = lb.dir; cand = cands(d); }
+      if (lb) { const pick = [lb.dir, -lb.dir].find((x) => cands(x).length >= 2); if (pick) { this.trend = d = pick; ord = this.#order(d); } }
     } else {
       // A trend only ends when its DISR is invalidated. Until then the 2 newest breaks the other way can NOT make a new trend, however recent they are.
-      const dis = cand.length >= 2 ? cand[cand.length - 2] : null;
+      const dis = ord.length >= 2 && ord.flips ? ord[1] : null;
       if (dis && dis.idx < i && (d === 1 ? c.c < dis.zone.lo : c.c > dis.zone.hi)) {
         this.flip = { dir: d, t: c.t, idx: i, by: 'disruption' }; this.pb = null;
-        // the other side takes over at once: walk back through its swings, keep the stepping HH/HL (or LH/LL) sequence, and map the two most recent legs (IDM, DISR) and the one before (LIQ), no waiting for new ones.
+        // the other side takes over at once: its most recent break is the IDM, the break before it the DISR, the one before the LIQ, no waiting for new ones.
         // only if it has no break at all is there no trend
         this.trend = d = cands(-d).length >= 1 ? -d : 0;
-        cand = d ? cands(d) : [];
+        ord = d ? this.#order(d) : [];
       }
     }
-    const roles = cand.slice(-ROLES.length).reverse();             // newest first
+    const roles = ord.slice(0, ROLES.length);                      // newest first
     for (const b of this.brks) if (b.ann && b.ann.status !== 'void' && !roles.includes(b)) { b.ann.status = 'void'; b.ann.t1 = c.t; this.#put(b.ann, changed); }
     roles.forEach((b, k) => {
       const role = ROLES[k];
