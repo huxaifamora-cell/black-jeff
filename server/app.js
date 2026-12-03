@@ -20,7 +20,7 @@ import { alertParam, alertId, checkParam, isAlertId, xpStatusText } from './aler
 import { alertStatus } from './alertstatus.js';
 import { rankTag } from './ranks.js';
 import { liveUsd } from './balancerank.js';
-import { PRIVATE_TYPES, PRIVATE_ONLY_KINDS, privateTypesOf } from './privatealerts.js';
+import { PRIVATE_TYPES, GENERAL_TYPES, PRIVATE_ONLY_KINDS, privateTypesOf } from './privatealerts.js';
 import { ALL_CONCEPTS, MAX_PRICE_ALERTS, MAX_SNIPER_FLOWS, Store } from './store.js';
 
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -244,7 +244,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
     if ((path === '/api/link/engine-test' || path === '/api/link/engine-watch') && req.method === 'POST') return engineRun(res, user, path.endsWith('test') ? 'test' : 'watch', await readJson(req));
     if (path === '/api/link/accounts' && req.method === 'GET') return json(res, 200, link.enabled ? await link.report(user.id) : { enabled: false });
     if (path === '/api/link/unlink' && req.method === 'POST') return json(res, 200, { ok: link.unlink(user.id), note: 'Also revoke the app in your Deriv account settings.' });
-    if (path === '/api/me' && req.method === 'GET') return json(res, 200, { me: store.upsertUser(user.id, user.first_name || ''), concepts: ALL_CONCEPTS, private_types: PRIVATE_TYPES,
+    if (path === '/api/me' && req.method === 'GET') return json(res, 200, { me: store.upsertUser(user.id, user.first_name || ''), concepts: ALL_CONCEPTS, private_types: PRIVATE_TYPES, general_types: GENERAL_TYPES,
       links: { group: /^https:\/\/t\.me\//.test(cfg.groupUrl || '') ? cfg.groupUrl : '', channel: /^https:\/\/t\.me\//.test(cfg.channelUrl || '') ? cfg.channelUrl : '' } });
     if (path === '/api/me/settings' && req.method === 'POST') {
       store.upsertUser(user.id, user.first_name || '');

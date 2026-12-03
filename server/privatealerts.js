@@ -77,4 +77,19 @@ export function privateTypesOf(a) {
 }
 
 // Alerts that exist only for private messages: never posted to the Telegram channel or group, and kept out of the Alerts lists.
-export const PRIVATE_ONLY_KINDS = ['bos', 'inducement_invalid', 'qml_forming', 'qml_invalid', 'qml_mitigated', 'qml_unmitigated'];
+export const PRIVATE_ONLY_KINDS = ['bos', 'inducement_invalid', 'kl_forming', 'qml_forming', 'qml_invalid', 'qml_mitigated', 'qml_unmitigated'];
+
+// What the Telegram channel and group receive (ALERTS > General). Shown in the app as a fixed list: nobody can switch these off. Keep it in step with the
+// chat filter in server/app.js (concepts R, K, QML, ADV; never an invalidation and never a PRIVATE_ONLY_KIND). Forming alerts are private only.
+const CANDLES = 'harami, engulfing, morning / evening star';
+export const GENERAL_TYPES = [
+  { label: 'Valid reclamation', group: 'R' },
+  { label: 'Valid key level', group: 'K' },
+  { label: 'Key level entry: unmitigated', group: 'K' },
+  { label: 'Key level entry: mitigated', group: 'K' },
+  { label: `Key level entry: candle confirmation (${CANDLES})`, group: 'K' },
+  { label: 'Key level B-Jeff zone', group: 'K' },
+  { label: '50% key level POI', group: 'K' },
+  { label: 'Valid QML', group: 'K' },
+  { label: `QML entry: candle confirmation (${CANDLES})`, group: 'K' },
+];
