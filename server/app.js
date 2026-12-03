@@ -20,7 +20,7 @@ import { alertParam, alertId, checkParam, isAlertId, xpStatusText } from './aler
 import { alertStatus } from './alertstatus.js';
 import { rankTag } from './ranks.js';
 import { liveUsd } from './balancerank.js';
-import { PRIVATE_TYPES, GENERAL_TYPES, PRIVATE_ONLY_KINDS, privateTypesOf } from './privatealerts.js';
+import { PRIVATE_TYPES, GENERAL_TYPES, PRIVATE_ONLY_KINDS, NOT_GENERAL_KINDS, privateTypesOf } from './privatealerts.js';
 import { ALL_CONCEPTS, MAX_PRICE_ALERTS, MAX_SNIPER_FLOWS, Store } from './store.js';
 
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -347,9 +347,9 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
       if (chart) { try { return await bot.sendPhoto(chat, chart, text, b); } catch (e) { log.warn('chart not sent to', chat + ', sending text only:', e.message); } }
       return bot.send(chat, text, b);
     };
-    // Groups and channels: reclamation, key level, QML and bjeff zone only, and never an invalidation (those stay in the app's Alerts tab and in private messages).
+    // Groups and channels: reclamation, key level, QML and bjeff zone only, and never an invalidation or a key level forming alert (those stay in the app's Alerts tab and in private messages).
     // A key level 'Entry: unmitigated' is posted even when the same key level was already announced as 'Valid key level' (the dup flag only hides it from the Alerts list).
-    if ((cfg.chatConcepts || ['R', 'K', 'QML', 'ADV']).includes(alert.concept) && !CHAT_SKIP_KINDS.has(alert.kind) && !PRIVATE_ONLY_KINDS.includes(alert.kind) && !(alert.payload && alert.payload.dup && alert.kind !== 'kl_unmitigated') && (!isSmcAlert(alert) || cfg.smcAlertChats || cfg.smcOnly)) {
+    if ((cfg.chatConcepts || ['R', 'K', 'QML', 'ADV']).includes(alert.concept) && !CHAT_SKIP_KINDS.has(alert.kind) && !PRIVATE_ONLY_KINDS.includes(alert.kind) && !NOT_GENERAL_KINDS.includes(alert.kind) && !(alert.payload && alert.payload.dup && alert.kind !== 'kl_unmitigated') && (!isSmcAlert(alert) || cfg.smcAlertChats || cfg.smcOnly)) {
       for (const chat of cfg.alertChats || []) {
         try { await deliver(chat, btn(true)); }
         catch (e) { log.warn('could not post to', chat + ':', e.message); }
