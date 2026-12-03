@@ -171,7 +171,6 @@ export class Service {
         kind: ev.kind, dir: ev.dir, title: ev.title, body: ev.body,
         payload: { ...ev.extra, tf: ev.tf, bias: res.state.s ? res.state.s.bias : 0, ...(cu && CATCHUP_KINDS.has(ev.kind) ? { catchup: true } : {}) },
       };
-      if (ev.kind === 'kl_unmitigated' && this.store.hasAlert(a.key.replace('|kl_unmitigated|', '|kl_valid|'))) a.payload.dup = true;   // already announced when it formed: not posted to the channel again and not listed (private messages still go out)
       if (ev.kind === 'qml_unmitigated' && this.store.hasAlert(a.key.replace('|qml_unmitigated|', '|qml_valid|').replace('-unmit', ''))) a.payload.dup = true;
       a.id = this.store.addAlert(a);
       if (a.id) {
@@ -245,7 +244,6 @@ export class Service {
         kind: ev.kind, dir: ev.dir, title: ev.title, body: ev.body,
         payload: { ...ev.extra, tf: ev.tf, bias: res.state.s ? res.state.s.bias : 0, src: 'smc', ...(cu && CATCHUP_KINDS.has(ev.kind) ? { catchup: true } : {}) },
       };
-      if (ev.kind === 'kl_unmitigated' && this.store.hasAlert(a.key.replace('|kl_unmitigated|', '|kl_valid|'))) a.payload.dup = true;   // already announced when it formed: not posted to the channel again and not listed (private messages still go out)
       if (ev.kind === 'qml_unmitigated' && this.store.hasAlert(a.key.replace('|qml_unmitigated|', '|qml_valid|').replace('-unmit', ''))) a.payload.dup = true;
       a.id = this.store.addAlert(a);
       if (a.id) {

@@ -460,6 +460,7 @@ export function klInvalidation(kl, h1, m5) {
 
 // First M5 candle at or after `from` whose wick reached the POI box (buy: low at or below the top of the box; sell: high at or above the bottom of it).
 // The forming candle counts, so a touch is seen at once. Returns its open time, or null while the box is untouched.
+export const ENTRY_PRIORITY = { unmitigated: 1, mitigated: 2, confirmation: 3 };   // lower number = higher priority
 export function boxTouch(m5, lo, hi, d, from) {
   for (const c of m5) if (c.t >= from && (d === 1 ? c.l <= hi : c.h >= lo)) return c.t;
   return null;
@@ -918,12 +919,14 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
         `POI ${f(act.lo)} to ${f(act.hi)}, ${act.wicks} wick(s) inside (high probability). ${cap(side(act.dir))} limit ${f(plan.entry)}, SL ${f(plan.sl)}, TP (1:${p.rr}) ${f(plan.tp)}.`,
         uid, { lo: act.lo, hi: act.hi, t0: act.t0, ...plan, sub: act.type }));
       const kb = mp || act;                                         // confirmations are read inside the M5 key level POI box (the H1 box when there is no M5 order block)
-      const cfs = klConfirmations(m5c, kb.lo, kb.hi, act.dir, act.t_valid + H1).slice(-3);
+      // Entries wait for the pullback: nothing is alerted until price has come back into the M5 POI box after the H1 BOS (boxTouch), and only the candles from that touch on count.
+      const pbAct = boxTouch(m5, kb.lo, kb.hi, act.dir, act.t_valid + H1);
+      const cfs = pbAct === null ? [] : klConfirmations(m5c, kb.lo, kb.hi, act.dir, pbAct).slice(-3);
       state.signals = cfs;
       for (const cf of cfs) {
         events.push(ev('K', 'kl_entry', act.dir, cf.t + M5, M5, `K: ${side(act.dir)} confirmation on key level (${nice(cf.type, act.dir)})`,
           `${cap(nice(cf.type, act.dir))} inside the M5 key level POI. ${cap(side(act.dir))} limit ${f(plan.entry)}, SL ${f(plan.sl)}, TP ${f(plan.tp)}.`,
-          `${uid}-${cf.t}-${cf.type}`, { lo: act.lo, hi: act.hi, t0: act.t0, ...plan, sub: act.type, conf: nice(cf.type, act.dir) }));
+          `${uid}-${cf.t}-${cf.type}`, { lo: act.lo, hi: act.hi, t0: act.t0, ...plan, sub: act.type, conf: nice(cf.type, act.dir), entry_priority: ENTRY_PRIORITY.confirmation }));
       }
       // The 50% POI sits inside the key level POI box DRAWN ON M5 (the M5 order block box; the H1 box when there is no M5 order block).
       const adv = advanced(mp ? { ...act, lo: mp.lo, hi: mp.hi } : act, m5, p, null);
@@ -942,7 +945,9 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
       }
     }
   }
-  // Mitigated / unmitigated key levels (high AND low probability), judged on M5 by the first candle whose body left the key level POI box (see klLeave):
+  // Entry alerts on a key level (unmitigated, mitigated, candle confirmation) wait for the pullback: price must come back into the M5 POI box after the H1 BOS.
+// Priority when more than one applies: unmitigated (1, highest) > mitigated (2) > candle confirmation (3); it is carried in each alert's payload as entry_priority.
+// Mitigated / unmitigated key levels (high AND low probability), judged on M5 by the first candle whose body left the key level POI box (see klLeave):
   // its wick came back into the box = mitigated, it did not = unmitigated. Box = the M5 POI (m5Poi, the M5 order block box); with no M5 order block, the H1 box.
   // One alert per key level, sent when that candle closes. Only while the latest valid key level is still alive: its invalidation kills the older ones too.
   state.k_unmitigated = [];
@@ -952,18 +957,20 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
       const mp5 = m5Poi(k, m5, atr5, p), box = mp5 || k;
       const lv = klLeave(m5c, box.lo, box.hi, k.dir, mp5 ? mp5.t + M5 : k.t1 + H1);
       if (!lv) continue;                                                                   // no candle has left the box yet
-      const pl = tradePlan(k.lo, k.hi, k.dir, atr5, p), t = Math.max(lv.t + M5, k.t_valid + H1);   // never before the key level itself is valid
+      const pb = boxTouch(m5, box.lo, box.hi, k.dir, k.t_valid + H1);                      // the pullback: first M5 candle (forming one too) back in the box after the H1 BOS
+      if (pb === null) continue;                                                           // price has not come back yet: no entry alert
+      const pl = tradePlan(k.lo, k.hi, k.dir, atr5, p), t = Math.max(lv.t + M5, pb + M5);   // sent when price pulls back into the box, never before
       const lp = k.high_prob ? '' : ` Low probability (${k.wicks} wicks in the POI).`;
       const x = { lo: box.lo, hi: box.hi, t0: mp5t(box, k), ...pl, sub: k.type, ...(k.high_prob ? {} : { low_prob: true }) };
       if (lv.mitigated) {
         events.push(ev('K', 'kl_mitigated', k.dir, t, M5, `K: key level mitigated (${side(k.dir)} setup)`,
-          `M5 POI ${f(box.lo)} to ${f(box.hi)}. The first candle whose body left the POI wicked back into it.${lp} ${cap(side(k.dir))} limit ${f(pl.entry)}, SL ${f(pl.sl)}, TP (1:${p.rr}) ${f(pl.tp)}.`,
-          `${k.type}-${k.t_valid}-mit`, x));
+          `Price pulled back into the M5 POI ${f(box.lo)} to ${f(box.hi)} after the H1 break. The first candle whose body left the POI had wicked back into it.${lp} ${cap(side(k.dir))} limit ${f(pl.entry)}, SL ${f(pl.sl)}, TP (1:${p.rr}) ${f(pl.tp)}.`,
+          `${k.type}-${k.t_valid}-mit`, { ...x, entry_priority: ENTRY_PRIORITY.mitigated }));
       } else {
         state.k_unmitigated.push({ type: k.type, dir: k.dir, lo: box.lo, hi: box.hi, t0: mp5t(box, k), t_valid: k.t_valid });
         events.push(ev('K', 'kl_unmitigated', k.dir, t, M5, `K: unmitigated key level (${side(k.dir)} setup)`,
-          `M5 POI ${f(box.lo)} to ${f(box.hi)}. The first candle whose body left the POI did not wick back into it.${lp} ${cap(side(k.dir))} limit ${f(pl.entry)}, SL ${f(pl.sl)}, TP (1:${p.rr}) ${f(pl.tp)}.`,
-          `${k.type}-${k.t_valid}`, x));
+          `Price pulled back into the M5 POI ${f(box.lo)} to ${f(box.hi)} after the H1 break. The first candle whose body left the POI did not wick back into it: highest priority entry.${lp} ${cap(side(k.dir))} limit ${f(pl.entry)}, SL ${f(pl.sl)}, TP (1:${p.rr}) ${f(pl.tp)}.`,
+          `${k.type}-${k.t_valid}`, { ...x, entry_priority: ENTRY_PRIORITY.unmitigated }));
       }
     }
   }
