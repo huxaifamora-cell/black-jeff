@@ -901,10 +901,19 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
         }
       }
     } else if (!act.high_prob) {
-      // Low probability key level: still alerted (kl_forming), but flagged with the reason. It is not traded, so no entry confirmations follow.
+      // Low probability key level: still alerted (kl_forming, private only), flagged with the reason. Its mitigated / unmitigated entries and candle confirmations are alerted too.
       events.push(ev('K', 'kl_forming', act.dir, act.t_valid + H1, H1, `K: key level forming, LOW PROBABILITY (${side(act.dir)} setup)`,
-        `A candle body closed beyond the key level tip, so it is valid. POI ${f(act.lo)} to ${f(act.hi)}. Low probability: ${act.wicks} wick(s) inside the POI, more than the ${p.maxKlWicks} allowed. Not traded.`,
+        `A candle body closed beyond the key level tip, so it is valid. POI ${f(act.lo)} to ${f(act.hi)}. Low probability: ${act.wicks} wick(s) inside the POI, more than the ${p.maxKlWicks} allowed.`,
         uid, { lo: act.lo, hi: act.hi, t0: act.t0, sub: act.type, low_prob: true, wicks: act.wicks, max_wicks: p.maxKlWicks }));
+      // Low probability key levels get the candle confirmation entries too (same rules as a high probability one), flagged low_prob.
+      const kbl = mp || act, pbl = boxTouch(m5, kbl.lo, kbl.hi, act.dir, act.t_valid + H1);
+      const cfl = pbl === null ? [] : klConfirmations(m5c, kbl.lo, kbl.hi, act.dir, pbl).slice(-3);
+      state.signals = cfl;
+      for (const cf of cfl) {
+        events.push(ev('K', 'kl_entry', act.dir, cf.t + M5, M5, `K: ${side(act.dir)} confirmation on key level (${nice(cf.type, act.dir)}), LOW PROBABILITY`,
+          `${cap(nice(cf.type, act.dir))} inside the M5 key level POI. Low probability (${act.wicks} wicks in the POI). ${cap(side(act.dir))} limit ${f(plan.entry)}, SL ${f(plan.sl)}, TP ${f(plan.tp)}.`,
+          `${uid}-${cf.t}-${cf.type}`, { lo: act.lo, hi: act.hi, t0: act.t0, ...plan, sub: act.type, conf: nice(cf.type, act.dir), low_prob: true, entry_priority: ENTRY_PRIORITY.confirmation }));
+      }
     } else if (act.high_prob) {
       // Key level forming = the key level has just become valid: a candle body closed beyond its tip (its break of structure). Waiting for the pullback into the POI.
       events.push(ev('K', 'kl_forming', act.dir, act.t_valid + H1, H1, `K: key level forming (${side(act.dir)} setup)`,

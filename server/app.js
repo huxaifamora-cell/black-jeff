@@ -347,7 +347,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
       if (chart) { try { return await bot.sendPhoto(chat, chart, text, b); } catch (e) { log.warn('chart not sent to', chat + ', sending text only:', e.message); } }
       return bot.send(chat, text, b);
     };
-    // Groups and channels: reclamation, key level, QML and bjeff zone only, and never an invalidation or a key level forming alert (those stay in the app's Alerts tab and in private messages).
+    // Groups and channels: reclamation, key level, QML and bjeff zone only, and never an invalidation or a key level forming alert (low probability entries are posted) (those stay in the app's Alerts tab and in private messages).
     // A key level 'Entry: unmitigated' is posted even when the same key level was already announced as 'Valid key level' (the dup flag only hides it from the Alerts list).
     if ((cfg.chatConcepts || ['R', 'K', 'QML', 'ADV']).includes(alert.concept) && !CHAT_SKIP_KINDS.has(alert.kind) && !PRIVATE_ONLY_KINDS.includes(alert.kind) && !NOT_GENERAL_KINDS.includes(alert.kind) && !(alert.payload && alert.payload.dup && alert.kind !== 'kl_unmitigated') && (!isSmcAlert(alert) || cfg.smcAlertChats || cfg.smcOnly)) {
       for (const chat of cfg.alertChats || []) {

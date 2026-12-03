@@ -85,9 +85,9 @@ export const NOT_GENERAL_KINDS = ['kl_forming'];
 const CANDLES = 'harami, engulfing, morning / evening star';
 export const GENERAL_TYPES = [
   { label: 'Valid reclamation', group: 'R' },
-  { label: 'Key level entry: unmitigated', group: 'K' },
-  { label: 'Key level entry: mitigated', group: 'K' },
-  { label: `Key level entry: candle confirmation (${CANDLES})`, group: 'K' },
+  { label: 'Key level entry: unmitigated (also low probability)', group: 'K' },
+  { label: 'Key level entry: mitigated (also low probability)', group: 'K' },
+  { label: `Key level entry: candle confirmation (${CANDLES}) (also low probability)`, group: 'K' },
   { label: 'Key level B-Jeff zone', group: 'K' },
   { label: '50% key level POI', group: 'K' },
   { label: 'Valid QML', group: 'K' },
