@@ -428,6 +428,7 @@ canvas{touch-action:pan-y;user-select:none;-webkit-user-select:none}
 /* ALERTS > Private: one switch row per alert type */
 .plist{max-height:280px;overflow-y:auto;margin-top:6px}
 .prow{display:flex;align-items:center;gap:12px;min-height:44px;padding:6px 0;border-top:1px solid var(--edge);cursor:pointer}
+.grow{padding:8px 0;border-top:1px solid var(--edge);font-size:14px}
 .prow input{width:20px;height:20px;flex:none;accent-color:var(--gold)}
 .rl .usd{font:700 11px var(--mono);color:var(--gold);border:1px solid var(--edge);padding:1px 6px;white-space:nowrap}
 
