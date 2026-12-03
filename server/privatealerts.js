@@ -29,11 +29,12 @@ export const PRIVATE_TYPES = [
   { id: 'qml_invalid', label: 'Invalidated QML', group: 'K' },
   { id: 'qml_mitigated', label: 'Mitigated QML', group: 'K' },
   { id: 'qml_unmitigated', label: 'Unmitigated QML', group: 'K' },
-  { id: 'qml_entry_unmitigated', label: 'QML entry: unmitigated', group: 'K' },
-  { id: 'qml_entry_mitigated', label: 'QML entry: mitigated', group: 'K' },
   ...CONF.map(([k, l]) => ({ id: `qml_entry_${k}`, label: `QML entry: ${l.toLowerCase()}`, group: 'K' })),
 ];
 export const PRIVATE_IDS = new Set(PRIVATE_TYPES.map((t) => t.id));
+// Switches that were merged into another one: a person who saved the old id keeps getting the alert through the new one.
+export const LEGACY_PRIVATE_IDS = { qml_entry_mitigated: 'qml_mitigated', qml_entry_unmitigated: 'qml_unmitigated' };
+export const normPrivate = (ids) => [...new Set((ids || []).map((x) => LEGACY_PRIVATE_IDS[x] || x))];
 
 // The candle confirmation named in an entry alert (payload.conf, e.g. "bullish harami", "engulf", "morning star") -> a type suffix. The direction of the
 // alert says bullish (buy) or bearish (sell). A breakout has no private type.
@@ -68,8 +69,8 @@ export function privateTypesOf(a) {
     case 'qml_forming': return ['qml_forming'];
     case 'qml_valid': return ['qml_valid'];
     case 'qml_invalid': return ['qml_invalid'];
-    case 'qml_mitigated': return ['qml_mitigated', 'qml_entry_mitigated'];
-    case 'qml_unmitigated': return ['qml_unmitigated', 'qml_entry_unmitigated'];
+    case 'qml_mitigated': return ['qml_mitigated'];
+    case 'qml_unmitigated': return ['qml_unmitigated'];
     case 'qml_entry': { const c = confId(p.conf, a.dir); return c ? [`qml_entry_${c}`] : []; }
     default: return [];
   }

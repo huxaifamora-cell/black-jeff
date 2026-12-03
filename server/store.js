@@ -1,6 +1,6 @@
 // In-memory SQLite (Node's built-in node:sqlite): alert feed and Telegram users. Nothing is written to disk;
 // users survive restarts through backup.js and ALERT_CHAT_IDS, alerts are rebuilt from the market feed.
-import { PRIVATE_IDS, PRIVATE_ONLY_KINDS } from './privatealerts.js';
+import { PRIVATE_IDS, PRIVATE_ONLY_KINDS, normPrivate } from './privatealerts.js';
 import { balanceXp } from './balancerank.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
@@ -90,12 +90,12 @@ export class Store {
   getUser(tgId) {
     const r = this.db.prepare('SELECT * FROM users WHERE tg_id=?').get(tgId);
     const concepts = JSON.parse(r.concepts || '[]');
-    return { ...r, private_alerts: JSON.parse(r.private_alerts || '[]').filter((x) => PRIVATE_IDS.has(x)), private_symbols_off: JSON.parse(r.private_symbols_off || '[]'), muted: JSON.parse(r.muted || '[]'), concepts: concepts.length ? concepts : [...ALL_CONCEPTS], subscribed: !!r.subscribed };
+    return { ...r, private_alerts: normPrivate(JSON.parse(r.private_alerts || '[]')).filter((x) => PRIVATE_IDS.has(x)), private_symbols_off: JSON.parse(r.private_symbols_off || '[]'), muted: JSON.parse(r.muted || '[]'), concepts: concepts.length ? concepts : [...ALL_CONCEPTS], subscribed: !!r.subscribed };
   }
 
   updateSettings(tgId, { subscribed, muted, concepts, private_alerts, private_symbols_off } = {}) {
     if (Array.isArray(private_symbols_off)) this.db.prepare('UPDATE users SET private_symbols_off=? WHERE tg_id=?').run(JSON.stringify([...new Set(private_symbols_off.filter((x) => typeof x === 'string' && x && x.length <= 60))].slice(0, 500)), tgId);   // the symbols switched OFF: [] = every symbol is on
-    if (Array.isArray(private_alerts)) this.db.prepare('UPDATE users SET private_alerts=? WHERE tg_id=?').run(JSON.stringify([...new Set(private_alerts.filter((x) => PRIVATE_IDS.has(x)))]), tgId);
+    if (Array.isArray(private_alerts)) this.db.prepare('UPDATE users SET private_alerts=? WHERE tg_id=?').run(JSON.stringify([...new Set(normPrivate(private_alerts).filter((x) => PRIVATE_IDS.has(x)))]), tgId);
     if (subscribed !== undefined && subscribed !== null) this.db.prepare('UPDATE users SET subscribed=? WHERE tg_id=?').run(subscribed ? 1 : 0, tgId);
     if (Array.isArray(muted)) this.db.prepare('UPDATE users SET muted=? WHERE tg_id=?').run(JSON.stringify(muted), tgId);
     if (Array.isArray(concepts)) this.db.prepare('UPDATE users SET concepts=? WHERE tg_id=?').run(JSON.stringify(concepts.filter((c) => ALL_CONCEPTS.includes(c))), tgId);
@@ -266,7 +266,7 @@ export class Store {
     for (const r of this.db.prepare("SELECT chat_id, muted, private_alerts, private_symbols_off FROM users WHERE private_alerts <> '[]'").all()) {
       if (JSON.parse(r.muted || '[]').includes(symbolId)) continue;
       if (JSON.parse(r.private_symbols_off || '[]').includes(symbolId)) continue;   // switched off in ALERTS > Private > Symbols
-      const on = JSON.parse(r.private_alerts || '[]');
+      const on = normPrivate(JSON.parse(r.private_alerts || '[]'));
       if (typeIds.some((t) => on.includes(t))) out.push(r.chat_id);
     }
     return out;
