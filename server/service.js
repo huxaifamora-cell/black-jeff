@@ -289,7 +289,7 @@ export class Service {
     const res = evaluate(h4, h1, m5, this.p, digits, { manual });
     const iv = res.state.o && res.state.o.invalidated, invT = iv ? iv.t + H1 : null, alerts = [];
     for (const ev of res.events) {
-      if (ev.kind === 'kl_unmitigated' || (PRIVATE_ONLY_KINDS.includes(ev.kind) && ev.kind !== 'bos')) continue;   // Sniper Mode keeps its own alert list
+      if (ev.kind === 'kl_unmitigated' || ev.kind === 'kl_forming' || ev.kind === 'kl_mitigated' || (PRIVATE_ONLY_KINDS.includes(ev.kind) && ev.kind !== 'bos')) continue;   // Sniper Mode keeps its own alert list
       if (ev.t < flow.created || now - ev.t > 3 * ev.tf) continue;
       if (invT !== null && ev.kind !== 'invalidated' && ev.t >= invT) continue;       // the flow is over: nothing more is said about it
       const a = { key: `${flow.id}|${ev.concept}|${ev.kind}|${ev.uid}`, ts: Math.min(ev.t, Math.floor(now)), symbol: sid, symbol_name: s.name, concept: ev.concept,

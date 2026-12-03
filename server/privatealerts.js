@@ -77,4 +77,4 @@ export function privateTypesOf(a) {
 }
 
 // Alerts that exist only for private messages: never posted to the Telegram channel or group, and kept out of the Alerts lists.
-export const PRIVATE_ONLY_KINDS = ['bos', 'inducement_invalid', 'kl_forming', 'kl_mitigated', 'qml_forming', 'qml_invalid', 'qml_mitigated', 'qml_unmitigated'];
+export const PRIVATE_ONLY_KINDS = ['bos', 'inducement_invalid', 'qml_forming', 'qml_invalid', 'qml_mitigated', 'qml_unmitigated'];
