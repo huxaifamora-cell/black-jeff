@@ -17,7 +17,6 @@ export const PRIVATE_TYPES = [
   { id: 'bos_valid', label: 'New break of structure', group: 'O' },
   { id: 'reclamation_valid', label: 'Valid reclamation', group: 'R' },
   { id: 'kl_forming', label: 'Key level forming', group: 'K' },
-  { id: 'kl_valid', label: 'Valid key level', group: 'K' },
   { id: 'kl_invalid', label: 'Invalidated key level', group: 'K' },
   { id: 'kl_entry_unmitigated', label: 'Key level entry: unmitigated', group: 'K' },
   { id: 'kl_entry_mitigated', label: 'Key level entry: mitigated', group: 'K' },
@@ -59,7 +58,6 @@ export function privateTypesOf(a) {
     case 'invalidated': return p.by === 'key_level' ? ['trend_invalid'] : ['trend_invalid', 'disruption_invalid'];   // the disruption breaking is what flips (invalidates) the trend
     case 'reclamation': return ['reclamation_valid'];
     case 'kl_forming': return ['kl_forming'];
-    case 'kl_valid': return ['kl_valid'];
     case 'kl_invalid': return ['kl_invalid'];
     case 'kl_unmitigated': return ['kl_entry_unmitigated'];
     case 'kl_mitigated': return ['kl_entry_mitigated'];
@@ -77,10 +75,10 @@ export function privateTypesOf(a) {
 }
 
 // Alerts that exist only for private messages: never posted to the Telegram channel or group, and kept out of the Alerts lists.
-export const PRIVATE_ONLY_KINDS = ['bos', 'inducement_invalid', 'kl_forming', 'qml_forming', 'qml_invalid', 'qml_mitigated', 'qml_unmitigated'];
+export const PRIVATE_ONLY_KINDS = ['bos', 'inducement_invalid', 'qml_forming', 'qml_invalid', 'qml_mitigated', 'qml_unmitigated'];
 
 // What the Telegram channel and group receive (ALERTS > General). Shown in the app as a fixed list: nobody can switch these off. Keep it in step with the
-// chat filter in server/app.js (concepts R, K, QML, ADV; never an invalidation and never a PRIVATE_ONLY_KIND). Forming alerts are private only.
+// chat filter in server/app.js (concepts R, K, QML, ADV; never an invalidation and never a PRIVATE_ONLY_KIND). QML forming is private only; key level forming is the key level alert and goes everywhere the valid one used to.
 const CANDLES = 'harami, engulfing, morning / evening star';
 export const GENERAL_TYPES = [
   { label: 'Valid reclamation', group: 'R' },

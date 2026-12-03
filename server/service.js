@@ -30,9 +30,8 @@ export function statusOf(a) {
   const p = a.payload || {}, buy = a.dir === 1, sd = buy ? 'buy' : 'sell', sub = 'key level';                      // never RBS / SBR in alert text
   switch (a.kind) {
     case 'reclamation': return `Valid ${buy ? 'bullish' : 'bearish'} reclamation`;
-    case 'kl_valid': return `Valid ${sub} (${sd} setup)`;
     case 'kl_unmitigated': return `Unmitigated ${sub} (${sd} setup)`;
-    case 'kl_forming': return `Key level forming (${sd} setup)`;
+    case 'kl_forming': return `Key level forming (${sd} setup)${p.low_prob ? ', low probability' : ''}`;
     case 'kl_mitigated': return `Mitigated ${sub} (${sd} setup)`;
     case 'kl_invalid': return `${sub} invalidated`;
     case 'qml_valid': return `Valid QML (${sd} setup)`;
@@ -52,7 +51,7 @@ export function statusOf(a) {
 // The dot matches the button colour: green bullish, red bearish, white for invalidations and alerts with no direction.
 // The type is the kind of alert: RECLAMATION, KEY LEVEL, QML, BJEFF ZONE or 50% KEYLEVEL POI (structure and order flow alerts
 // keep their own names). The button under the message is added by the caller and is not part of this text.
-const KIND_TYPE = { reclamation: 'RECLAMATION', kl_valid: 'KEY LEVEL', kl_unmitigated: 'KEY LEVEL', kl_forming: 'KEY LEVEL', kl_mitigated: 'KEY LEVEL', qml_forming: 'QML', qml_invalid: 'QML', qml_mitigated: 'QML', qml_unmitigated: 'QML', kl_entry: 'KEY LEVEL', kl_invalid: 'KEY LEVEL',
+const KIND_TYPE = { reclamation: 'RECLAMATION', kl_unmitigated: 'KEY LEVEL', kl_forming: 'KEY LEVEL', kl_mitigated: 'KEY LEVEL', qml_forming: 'QML', qml_invalid: 'QML', qml_mitigated: 'QML', qml_unmitigated: 'QML', kl_entry: 'KEY LEVEL', kl_invalid: 'KEY LEVEL',
   qml_valid: 'QML', qml_entry: 'QML', bjeff_valid: 'BJEFF ZONE', adv_entry: '50% KEYLEVEL POI',
   bos: 'BREAK OF STRUCTURE', choch: 'CHANGE OF STRUCTURE' };      // bos / choch / invalidated(ORDER FLOW) come from Sniper Mode flows
 const INVALID_KINDS = new Set(['kl_invalid', 'invalidated', 'qml_invalid', 'inducement_invalid']);
@@ -65,9 +64,9 @@ const confSuffix = (a) => {
   if ((a.kind === 'kl_entry' || a.kind === 'qml_entry') && conf) return ' · ' + String(conf).toUpperCase();
   if (a.kind === 'kl_unmitigated' || a.kind === 'qml_unmitigated') return ' · UNMITIGATED';
   if (a.kind === 'kl_mitigated' || a.kind === 'qml_mitigated') return ' · MITIGATED';
+  if (a.kind === 'kl_forming' && a.payload && a.payload.low_prob) return ' · FORMING · LOW PROBABILITY';
   if (a.kind === 'kl_forming' || a.kind === 'qml_forming') return ' · FORMING';
-  if (a.kind === 'kl_valid' && a.payload && a.payload.low_prob) return ' · LOW PROBABILITY';
-  if (a.kind === 'kl_valid' || a.kind === 'qml_valid') return ' · CONFIRMED';
+  if (a.kind === 'qml_valid') return ' · CONFIRMED';
   return '';
 };
 export const formatAlert = (a) => {
@@ -77,7 +76,7 @@ export const formatAlert = (a) => {
     : a.dir === 1 ? `🟢 <b>${type}</b>`
     : a.dir === -1 ? `🔴 <b>${type}</b>`
     : `⚪ <b>${type}</b>`;
-  const lp = a.kind === 'kl_valid' && a.payload && a.payload.low_prob, pl = a.payload || {};
+  const lp = a.kind === 'kl_forming' && a.payload && a.payload.low_prob, pl = a.payload || {};
   const why = lp ? `\n⚠️ Low probability: ${esc(pl.wicks)} wick${pl.wicks === 1 ? '' : 's'} inside the POI (max ${esc(pl.max_wicks)} allowed). Not traded.` : '';
   return `${head}\n${esc(a.symbol_name)}${isSmcAlert(a) ? '\n🧭 <b>SMC</b>' : ''}${why}`;      // SMC alerts say so; the same rules on the SMC order flow (IDM / DISR)
 };
@@ -125,10 +124,11 @@ export function stepsOf(st) {
     next: ready ? '' : (wait ? `${wait.k}: ${wait.text}` : '') };
 }
 
-// Events older than 3 candles of their timeframe are stale and not alerted, with one exception: right after a restart (`catchUp`) a key level that is active and still valid is
-// announced however old it is, so nothing waits for a new one to form. Only kl_valid can pass: the engine emits it for a key level that is not invalidated.
-export const keepEvent = (ev, now, catchUp) => now - ev.t <= 3 * ev.tf || (catchUp && ev.kind === 'kl_valid');
-export const CATCHUP_KINDS = new Set(['kl_valid', 'kl_unmitigated']);   // sent to Telegram during the first pass after a restart (the rest of the first pass stays silent)
+// Events older than 3 candles of their timeframe are stale and not alerted (key level forming: 200 candles), with one exception: right after a restart (`catchUp`) a key level that is active and still valid is
+// announced however old it is, so nothing waits for a new one to form. Only kl_forming can pass: the engine emits it for a key level that is not invalidated.
+export const KL_FORMING_WINDOW = 200;   // key level forming is still alerted up to 200 candles of its timeframe (H1) after the candle that made it valid
+export const keepEvent = (ev, now, catchUp) => now - ev.t <= (ev.kind === 'kl_forming' ? KL_FORMING_WINDOW : 3) * ev.tf || (catchUp && ev.kind === 'kl_forming');
+export const CATCHUP_KINDS = new Set(['kl_forming', 'kl_unmitigated']);   // sent to Telegram during the first pass after a restart (the rest of the first pass stays silent)
 
 export class Service {
   constructor(store, params = defaultParams, log = console) {
@@ -287,7 +287,7 @@ export class Service {
     const res = evaluate(h4, h1, m5, this.p, digits, { manual });
     const iv = res.state.o && res.state.o.invalidated, invT = iv ? iv.t + H1 : null, alerts = [];
     for (const ev of res.events) {
-      if (ev.kind === 'kl_unmitigated' || ev.kind === 'kl_forming' || ev.kind === 'kl_mitigated' || (PRIVATE_ONLY_KINDS.includes(ev.kind) && ev.kind !== 'bos')) continue;   // Sniper Mode keeps its own alert list
+      if (ev.kind === 'kl_unmitigated' || ev.kind === 'kl_mitigated' || (PRIVATE_ONLY_KINDS.includes(ev.kind) && ev.kind !== 'bos')) continue;   // Sniper Mode keeps its own alert list
       if (ev.t < flow.created || now - ev.t > 3 * ev.tf) continue;
       if (invT !== null && ev.kind !== 'invalidated' && ev.t >= invT) continue;       // the flow is over: nothing more is said about it
       const a = { key: `${flow.id}|${ev.concept}|${ev.kind}|${ev.uid}`, ts: Math.min(ev.t, Math.floor(now)), symbol: sid, symbol_name: s.name, concept: ev.concept,

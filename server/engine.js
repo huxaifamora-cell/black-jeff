@@ -847,19 +847,6 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
   const kl = klFor(of, bias, since), valid = kl.valid;
   state.k_bias = bias;
   if (kl.pbState) state.pullback = kl.pbState;
-  // Key level forming (private alert "key level forming"): the key level has just become VALID, i.e. a candle body closed beyond its tip (its break of
-  // structure, status 'valid' = RBS / SBR). It is now waiting for price to pull back into its POI. Fires on the H1 close that made it valid (and stays
-  // in the list for the next two H1 candles). A key level an M5 body already closed outside of (invalidated) is not alerted. The key is unchanged
-  // (`kf-<kind>-<t1>`), so one alert per key level.
-  if (kl.hasFlow) {
-    for (const k of vk.filter((x) => x.status === 'valid' && x.t_valid >= h1[h1.length - 1].t - 2 * H1)) {
-      const d = k.dir;
-      if ((p.klWithBias && (bias === 0 || d !== bias)) || !klFitsOrderFlow(k, of, livePx) || klInvalidation(k, h1, m5)) continue;
-      events.push(ev('K', 'kl_forming', d, k.t_valid + H1, H1, `K: key level forming (${side(d)} setup)`,
-        `A candle body closed beyond ${f(k.tip)}, so the ${k.type} key level is valid (${k.wicks} wick(s) inside${k.high_prob ? '' : ', LOW PROBABILITY'}). POI ${f(k.lo)} to ${f(k.hi)}. Wait for price to pull back into it.`,
-        `kf-${k.kind}-${k.t1}`, { lo: k.lo, hi: k.hi, t0: k.t0, sub: k.type }));
-    }
-  }
   const kState = { active: null, pending: [] };      // RKL/SKL (levels not yet valid) are not shown or alerted
   state.k = kState;
   const acts = [];
@@ -914,13 +901,14 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
         }
       }
     } else if (!act.high_prob) {
-      // Low probability key level: still alerted (valid kl_valid), but flagged with the reason. It is not traded, so no entry confirmations follow.
-      events.push(ev('K', 'kl_valid', act.dir, act.t_valid + H1, H1, `K: valid key level, LOW PROBABILITY (${side(act.dir)} setup)`,
-        `POI ${f(act.lo)} to ${f(act.hi)}. Low probability: ${act.wicks} wick(s) inside the POI, more than the ${p.maxKlWicks} allowed. Not traded.`,
+      // Low probability key level: still alerted (kl_forming), but flagged with the reason. It is not traded, so no entry confirmations follow.
+      events.push(ev('K', 'kl_forming', act.dir, act.t_valid + H1, H1, `K: key level forming, LOW PROBABILITY (${side(act.dir)} setup)`,
+        `A candle body closed beyond the key level tip, so it is valid. POI ${f(act.lo)} to ${f(act.hi)}. Low probability: ${act.wicks} wick(s) inside the POI, more than the ${p.maxKlWicks} allowed. Not traded.`,
         uid, { lo: act.lo, hi: act.hi, t0: act.t0, sub: act.type, low_prob: true, wicks: act.wicks, max_wicks: p.maxKlWicks }));
     } else if (act.high_prob) {
-      events.push(ev('K', 'kl_valid', act.dir, act.t_valid + H1, H1, `K: valid key level (${side(act.dir)} setup)`,
-        `POI ${f(act.lo)} to ${f(act.hi)}, ${act.wicks} wick(s) inside (high probability). ${cap(side(act.dir))} limit ${f(plan.entry)}, SL ${f(plan.sl)}, TP (1:${p.rr}) ${f(plan.tp)}.`,
+      // Key level forming = the key level has just become valid: a candle body closed beyond its tip (its break of structure). Waiting for the pullback into the POI.
+      events.push(ev('K', 'kl_forming', act.dir, act.t_valid + H1, H1, `K: key level forming (${side(act.dir)} setup)`,
+        `A candle body closed beyond the key level tip, so it is valid. POI ${f(act.lo)} to ${f(act.hi)}, ${act.wicks} wick(s) inside (high probability). ${cap(side(act.dir))} limit ${f(plan.entry)}, SL ${f(plan.sl)}, TP (1:${p.rr}) ${f(plan.tp)}. Wait for price to pull back into it.`,
         uid, { lo: act.lo, hi: act.hi, t0: act.t0, ...plan, sub: act.type }));
       const kb = mp || act;                                         // confirmations are read inside the M5 key level POI box (the H1 box when there is no M5 order block)
       // Entries wait for the pullback: nothing is alerted until price has come back into the M5 POI box after the H1 BOS (boxTouch), and only the candles from that touch on count.
