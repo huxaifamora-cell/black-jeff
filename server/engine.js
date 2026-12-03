@@ -847,13 +847,17 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
   const kl = klFor(of, bias, since), valid = kl.valid;
   state.k_bias = bias;
   if (kl.pbState) state.pullback = kl.pbState;
-  // Key levels forming: two opposite bodies side by side that agree with the order flow, still waiting for the candle that closes beyond the tip (private alert "key level forming").
+  // Key level forming (private alert "key level forming"): the key level has just become VALID, i.e. a candle body closed beyond its tip (its break of
+  // structure, status 'valid' = RBS / SBR). It is now waiting for price to pull back into its POI. Fires on the H1 close that made it valid (and stays
+  // in the list for the next two H1 candles). A key level an M5 body already closed outside of (invalidated) is not alerted. The key is unchanged
+  // (`kf-<kind>-<t1>`), so one alert per key level.
   if (kl.hasFlow) {
-    for (const k of vk.filter((x) => x.status === 'pending' && x.t1 >= h1[h1.length - 1].t - 2 * H1)) {
-      const d = k.kind === 'R' ? 1 : -1;
-      if ((p.klWithBias && (bias === 0 || d !== bias)) || !klFitsOrderFlow({ ...k, dir: d }, of, livePx)) continue;
-      events.push(ev('K', 'kl_forming', d, k.t1 + H1, H1, `K: key level forming (${side(d)} setup)`,
-        `Two opposite candle bodies formed a possible ${side(d)} key level, POI ${f(k.lo)} to ${f(k.hi)}. It is valid once a candle body closes beyond ${f(k.tip)}.`, `kf-${k.kind}-${k.t1}`, { lo: k.lo, hi: k.hi, t0: k.t0 }));
+    for (const k of vk.filter((x) => x.status === 'valid' && x.t_valid >= h1[h1.length - 1].t - 2 * H1)) {
+      const d = k.dir;
+      if ((p.klWithBias && (bias === 0 || d !== bias)) || !klFitsOrderFlow(k, of, livePx) || klInvalidation(k, h1, m5)) continue;
+      events.push(ev('K', 'kl_forming', d, k.t_valid + H1, H1, `K: key level forming (${side(d)} setup)`,
+        `A candle body closed beyond ${f(k.tip)}, so the ${k.type} key level is valid (${k.wicks} wick(s) inside${k.high_prob ? '' : ', LOW PROBABILITY'}). POI ${f(k.lo)} to ${f(k.hi)}. Wait for price to pull back into it.`,
+        `kf-${k.kind}-${k.t1}`, { lo: k.lo, hi: k.hi, t0: k.t0, sub: k.type }));
     }
   }
   const kState = { active: null, pending: [] };      // RKL/SKL (levels not yet valid) are not shown or alerted
