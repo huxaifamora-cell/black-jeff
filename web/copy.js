@@ -1,7 +1,10 @@
 // Copy tab: follow masters like a social network, choose manual or automatic copying for each, and switch the follower / master roles on or off.
 // Uses api(), esc() and tg from app.js (called later, so load order does not matter). Everything user-written goes through esc().
 const CopyTab = (() => {
-  let host = null, sub = 'discover', me = null, q = '', list = null, msg = '';
+  let host = null, sub = 'discover', me = null, q = '', list = null, msg = '', pollT = null;
+  const stopPoll = () => { clearInterval(pollT); pollT = null; };
+  const money = (n) => (n >= 0 ? '+' : '') + Number(n).toFixed(2);
+  const engineNote = (m) => m === 'live' ? '' : `<p class="small">${m === 'demo' ? 'Copying is in demo-only mode: copies are placed on demo accounts only.' : 'Trade copying is not switched on yet. You can follow masters and choose your settings now, and nothing is traded for you.'}</p>`;
 
   const flash = (m) => { msg = m || ''; const el = document.getElementById('cmsg'); if (el) el.textContent = msg; };
   const ask = (text, yes) => tg && tg.showConfirm ? tg.showConfirm(text, (ok) => ok && yes()) : (confirm(text) && yes());
@@ -15,12 +18,13 @@ const CopyTab = (() => {
   }
 
   function draw() {
-    const tabs = [['discover', 'Discover'], ['following', `Following${me.followingCount ? ' ' + me.followingCount : ''}`], ['me', 'Me']];
+    const tabs = [['discover', 'Discover'], ['following', `Following${me.followingCount ? ' ' + me.followingCount : ''}`], ['activity', `Activity${me.pendingOffers ? ' (' + me.pendingOffers + ')' : ''}`], ['me', 'Me']];
     host.innerHTML = `<div class="pills">${tabs.map(([k, n]) => `<button data-s="${k}" class="${sub === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-      ${me.engine ? '' : '<p class="small">Trade copying is not switched on yet. You can follow masters and choose your copy settings now, and nothing is traded for you.</p>'}
+      ${engineNote(me.engine)}
       <p class="down small" id="cmsg">${esc(msg)}</p><div id="cbody"></div>`;
     host.querySelectorAll('.pills [data-s]').forEach((b) => b.onclick = () => { sub = b.dataset.s; flash(''); load(); });
-    ({ discover: drawDiscover, following: drawFollowing, me: drawMe })[sub]();
+    stopPoll();
+    ({ discover: drawDiscover, following: drawFollowing, activity: drawActivity, me: drawMe })[sub]();
   }
 
   // ---- Discover: masters, most followed first
@@ -47,8 +51,11 @@ const CopyTab = (() => {
       <p class="small">${esc(f.headline)}${f.masterActive ? '' : ' (this master is not active right now)'}</p>
       <p class="small">Copy mode</p><div class="pills"><button data-mode="manual" class="${f.mode === 'manual' ? 'on' : ''}">Manual</button><button data-mode="auto" class="${f.mode === 'auto' ? 'on' : ''}">Automatic</button></div>
       <p class="small">${f.mode === 'auto' ? 'Their trades are copied to your account by themselves. Needs your Deriv account linked (Me).' : 'You get each trade and choose whether to copy it.'}</p>
-      <p class="small">Account</p><div class="pills"><button data-acct="demo" class="${f.account === 'demo' ? 'on' : ''}">Demo</button><button data-acct="live" class="${f.account === 'live' ? 'on' : ''}">Live</button></div>
-      <p class="small">Stake per trade (USD)</p><div class="row"><input data-stake type="number" inputmode="decimal" min="1" max="1000" step="0.01" value="${f.stake}" style="width:110px"><button class="btn" data-save>Save</button></div>
+      <p class="small">Account</p><div class="pills"><button data-acct="demo" class="${f.account === 'demo' ? 'on' : ''}">Demo</button><button data-acct="live" class="${f.account === 'live' ? 'on' : ''}" ${me.engine === 'live' ? '' : 'disabled'}>Live</button></div>
+      <p class="small">${me.engine === 'live' ? `This master shares ${f.feed} trades.${f.account === 'live' && f.feed !== 'live' ? ' Nothing is copied to your live account until they share live trades.' : ''}` : 'Live copying is not switched on yet, so copies go to your demo account.'}</p>
+      <p class="small">Stake per trade (USD)</p><div class="row"><input data-stake type="number" inputmode="decimal" min="1" max="1000" step="0.01" value="${f.stake}" style="width:110px"></div>
+      <p class="small">Most copied trades open at once</p><div class="row"><input data-open type="number" inputmode="numeric" min="1" max="20" step="1" value="${f.maxOpen}" style="width:110px"></div>
+      <p class="small">Stop copying for the day after losing (USD)</p><div class="row"><input data-loss type="number" inputmode="decimal" min="1" max="10000" step="0.01" value="${f.dailyLoss}" style="width:110px"><button class="btn" data-save>Save</button></div>
       <div class="row"><button class="btn" data-unf>Unfollow</button></div></div>`).join('')
       : '<p class="mut">You are not following anyone yet. Find masters under Discover.</p>';
     body.querySelectorAll('.card').forEach((card) => {
@@ -57,9 +64,28 @@ const CopyTab = (() => {
         ? ask('Automatic copying places this master\'s trades on your account without asking. Continue?', () => save({ mode: 'auto' })) : save({ mode: 'manual' }));
       card.querySelectorAll('[data-acct]').forEach((b) => b.onclick = () => b.dataset.acct === 'live'
         ? ask('Live uses real money. Switch this follow to your live account?', () => save({ account: 'live' })) : save({ account: 'demo' }));
-      card.querySelector('[data-save]').onclick = () => save({ stake: Number(card.querySelector('[data-stake]').value) }, 'Saved.');
+      card.querySelector('[data-save]').onclick = () => save({ stake: Number(card.querySelector('[data-stake]').value), maxOpen: Number(card.querySelector('[data-open]').value), dailyLoss: Number(card.querySelector('[data-loss]').value) }, 'Saved.');
       card.querySelector('[data-unf]').onclick = () => ask('Unfollow this master?', async () => { if (await call('/api/copy/unfollow', { master: m })) load(); });
     });
+  }
+
+  // ---- Activity: offers to copy, my open copied trades, recent results. Refreshes every 5 seconds while open.
+  async function drawActivity() {
+    const body = document.getElementById('cbody');
+    const paint = (a) => {
+      if (!body.isConnected) return stopPoll();
+      body.innerHTML = `<p class="small">Today's losses on copied trades: ${a.lostToday.toFixed(2)} USD</p>
+        <h4>Offers to copy</h4>${a.offers.length ? a.offers.map((o) => `<div class="card"><h4>${esc(o.masterName)}: ${o.type === 'MULTUP' ? 'UP' : 'DOWN'} ${esc(o.symbol)} x${o.multiplier}</h4>
+          <p class="small">Ends in ${o.secondsLeft}s</p><div class="row"><button class="btn" data-copy="${esc(o.id)}">Copy</button><button class="btn" data-skip="${esc(o.id)}">Skip</button></div></div>`).join('') : '<p class="mut">No offers right now. Masters you follow in manual mode appear here when they trade.</p>'}
+        <h4>Open copied trades</h4>${a.open.length ? a.open.map((c) => `<div class="card"><h4>${esc(c.masterName)}: ${c.type === 'MULTUP' ? 'UP' : 'DOWN'} ${esc(c.symbol)} x${c.multiplier}</h4>
+          <p class="small">Stake ${c.stake} USD, ${esc(c.account)} account${c.state === 'close_failed' ? ' (could not close yet, retrying)' : ''}</p><div class="row"><button class="btn" data-close="${esc(c.key)}">Close now</button></div></div>`).join('') : '<p class="mut">Nothing open.</p>'}
+        <h4>Recent</h4>${a.recent.length ? a.recent.map((r) => `<p class="small">${r.state === 'closed' ? `${esc(r.masterName)} ${esc(r.symbol)}: ${r.profit === null ? 'closed' : money(r.profit) + ' USD'} (${esc(r.account)})` : `${esc(r.state === 'failed' ? 'Could not copy' : 'Skipped')} ${esc(r.masterName)} ${esc(r.symbol || '')}: ${esc(r.reason || '')}`}</p>`).join('') : '<p class="mut">No results yet.</p>'}`;
+      body.querySelectorAll('[data-copy]').forEach((b) => b.onclick = async () => { b.disabled = true; await call('/api/copy/offer', { offer: b.dataset.copy }); refresh(); });
+      body.querySelectorAll('[data-skip]').forEach((b) => b.onclick = async () => { await call('/api/copy/offer', { offer: b.dataset.skip, action: 'skip' }); refresh(); });
+      body.querySelectorAll('[data-close]').forEach((b) => b.onclick = async () => { b.disabled = true; await call('/api/copy/close', { copy: b.dataset.close }); refresh(); });
+    };
+    const refresh = async () => { try { paint(await api('/api/copy/activity')); } catch (e) { if (body.isConnected) body.innerHTML = `<p class="down">${esc(e.message)}</p>`; } };
+    await refresh(); stopPoll(); pollT = setInterval(refresh, 5000);
   }
 
   // ---- Me: the Deriv account link first (copying needs it), then the roles
@@ -72,14 +98,20 @@ const CopyTab = (() => {
       <div class="card"><h4>Master</h4>
         <p class="small">${mm ? `Active. ${mm.followers} follower${mm.followers === 1 ? '' : 's'}. Others can find and follow you.` : 'Switch this on so others can follow you and copy your trades.'}</p>
         <p class="small">Headline shown to others</p><div class="row"><input id="mh" maxlength="80" placeholder="e.g. V75 multipliers, tight stops" value="${esc(mm ? mm.headline : '')}" style="flex:1;min-width:0"></div>
+        <p class="small">Which of your accounts followers copy</p><div class="pills"><button data-feed="demo" class="${!mm || mm.feed === 'demo' ? 'on' : ''}">Demo trades</button><button data-feed="live" class="${mm && mm.feed === 'live' ? 'on' : ''}">Live trades</button></div>
         <div class="row"><button class="btn" id="rm">${mm ? 'Save headline' : 'Activate master role'}</button>${mm ? '<button class="btn" id="rmo">Switch off</button>' : ''}</div></div>`;
+    let feed = mm ? mm.feed : 'demo';
+    body.querySelectorAll('[data-feed]').forEach((b) => b.onclick = () => {
+      const pick = () => { feed = b.dataset.feed; body.querySelectorAll('[data-feed]').forEach((x) => x.classList.toggle('on', x === b)); if (mm) role('master', true, { headline: document.getElementById('mh').value, feed }); };
+      b.dataset.feed === 'live' ? ask('Followers with live accounts will copy the trades you make on your LIVE Deriv account. Continue?', pick) : pick();
+    });
     DerivAcct.mount(document.getElementById('dacct'));            // Deriv account card (web/derivacct.js); hidden when linking is off
     const role = async (r, active, extra) => { if (await call('/api/copy/role', { role: r, active, ...extra })) load(); };
     document.getElementById('rf').onclick = () => me.follower ? ask('Switch off the follower role? Your follows are kept but stop working.', () => role('follower', false)) : role('follower', true);
-    document.getElementById('rm').onclick = () => role('master', true, { headline: document.getElementById('mh').value });
+    document.getElementById('rm').onclick = () => role('master', true, { headline: document.getElementById('mh').value, feed });
     const off = document.getElementById('rmo');
     if (off) off.onclick = () => ask('Switch off the master role? Followers stay linked but nothing is copied from you.', () => role('master', false));
   }
 
-  return { mount(h) { host = h; sub = 'discover'; q = ''; msg = ''; host.innerHTML = '<p class="mut">Loading...</p>'; load(); } };
+  return { mount(h) { stopPoll(); host = h; sub = 'discover'; q = ''; msg = ''; host.innerHTML = '<p class="mut">Loading...</p>'; load(); } };
 })();
