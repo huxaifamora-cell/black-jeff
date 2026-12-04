@@ -72,7 +72,7 @@ const Radar = (() => {
         const txt = c.s.short + (c.ready ? (c.buy ? ' \u25B2' : ' \u25BC') : ''), w = g.measureText(txt).width;
         let lx = Math.min(Math.max(c.px - w / 2, 4), W - 4 - w), ly = c.py;
         for (let n = 0; n < 8 && taken.some(r => lx < r.x + r.w && lx + w > r.x && Math.abs(ly - r.y) < 16); n++) ly += 16;      // nudged away from other callsigns
-        taken.push({ x: lx, y: ly, w });
+        taken.push({ x: lx, y: ly, w }); c.lab = { x: lx, y: ly, w };                                   // where the callsign is really drawn (it may be nudged off the contact): this is what a tap hits
         g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.95)'; g.strokeText(txt, lx, ly); g.lineWidth = 1;   // black halo for legibility
         g.fillStyle = `rgba(${col},${glow})`; g.shadowColor = `rgb(${col})`; g.shadowBlur = 6; g.fillText(txt, lx, ly); g.shadowBlur = 0;
         c.hit = { x: c.px, y: c.py };
@@ -99,7 +99,8 @@ const Radar = (() => {
     }
     const pick = e => {
       const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-      let best = null, bd = 28; list.forEach(c => { const d = Math.hypot(c.px - x, c.py - y); if (d < bd) { bd = d; best = c; } });
+      // the nearest callsign wins, measured to the text as drawn (not to the contact dot, which crowded labels are nudged away from)
+      let best = null, bd = 22; list.forEach(c => { const b = c.lab || { x: c.px - 14, y: c.py, w: 28 }, dx = Math.max(b.x - x, 0, x - (b.x + b.w)), dy = Math.max(Math.abs(b.y - y) - 8, 0), d = Math.hypot(dx, dy); if (d < bd) { bd = d; best = c; } });
       if (best) onPick(best.s.id);
     };
     cv.addEventListener('click', pick);
