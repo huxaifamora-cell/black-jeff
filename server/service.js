@@ -30,6 +30,7 @@ export function statusOf(a) {
   const p = a.payload || {}, buy = a.dir === 1, sd = buy ? 'buy' : 'sell', sub = 'key level';                      // never RBS / SBR in alert text
   switch (a.kind) {
     case 'reclamation': return `Valid ${buy ? 'bullish' : 'bearish'} reclamation`;
+    case 'rcl_entry': return `Reclamation entry: ${p.entry_type === 'confirmation' ? 'candle confirmation' + (p.conf ? ' (' + p.conf + ')' : '') : p.entry_type} (${sd})`;
     case 'kl_unmitigated': return `Unmitigated ${sub} (${sd} setup)`;
     case 'kl_forming': return `Key level forming (${sd} setup)${p.low_prob ? ', low probability' : ''}`;
     case 'kl_mitigated': return `Mitigated ${sub} (${sd} setup)`;
@@ -51,7 +52,7 @@ export function statusOf(a) {
 // The dot matches the button colour: green bullish, red bearish, white for invalidations and alerts with no direction.
 // The type is the kind of alert: RECLAMATION, KEY LEVEL, QML, BJEFF ZONE or 50% KEYLEVEL POI (structure and order flow alerts
 // keep their own names). The button under the message is added by the caller and is not part of this text.
-const KIND_TYPE = { reclamation: 'RECLAMATION', kl_unmitigated: 'KEY LEVEL', kl_forming: 'KEY LEVEL', kl_mitigated: 'KEY LEVEL', qml_forming: 'QML', qml_invalid: 'QML', qml_mitigated: 'QML', qml_unmitigated: 'QML', kl_entry: 'KEY LEVEL', kl_invalid: 'KEY LEVEL',
+const KIND_TYPE = { reclamation: 'RECLAMATION', rcl_entry: 'RECLAMATION', kl_unmitigated: 'KEY LEVEL', kl_forming: 'KEY LEVEL', kl_mitigated: 'KEY LEVEL', qml_forming: 'QML', qml_invalid: 'QML', qml_mitigated: 'QML', qml_unmitigated: 'QML', kl_entry: 'KEY LEVEL', kl_invalid: 'KEY LEVEL',
   qml_valid: 'QML', qml_entry: 'QML', bjeff_valid: 'BJEFF ZONE', adv_entry: '50% KEYLEVEL POI',
   bos: 'BREAK OF STRUCTURE', choch: 'CHANGE OF STRUCTURE' };      // bos / choch / invalidated(ORDER FLOW) come from Sniper Mode flows
 const INVALID_KINDS = new Set(['kl_invalid', 'invalidated', 'qml_invalid', 'inducement_invalid']);
@@ -62,6 +63,7 @@ export const alertType = (a) => KIND_TYPE[a.kind] || String(TYPE_NAME[a.concept]
 const confSuffix = (a) => {
   const conf = a.payload && a.payload.conf;
   if ((a.kind === 'kl_entry' || a.kind === 'qml_entry') && conf) return ' · ' + String(conf).toUpperCase();
+  if (a.kind === 'rcl_entry' && a.payload) return a.payload.entry_type === 'confirmation' ? ' · ' + String(a.payload.conf || 'CANDLE CONFIRMATION').toUpperCase() : ` · ${String(a.payload.entry_type).toUpperCase()} ENTRY`;
   if (a.kind === 'kl_unmitigated' || a.kind === 'qml_unmitigated') return ' · UNMITIGATED';
   if (a.kind === 'kl_mitigated' || a.kind === 'qml_mitigated') return ' · MITIGATED';
   if (a.kind === 'kl_forming' && a.payload && a.payload.low_prob) return ' · FORMING · LOW PROBABILITY';
@@ -108,19 +110,22 @@ export function stepsOf(st) {
   if (!st) return { steps: ['S', 'O', 'R', 'K'].map((k) => step(k, 'todo', 'No data yet')), status: 'quiet', plan: null, next: 'Waiting for data' };
   const S = st.s, pois = ((st.o && st.o.pois) || []).filter((p) => p.role !== 'plq'), rs = (st.r || []).filter((r) => r.role !== 'plq');
   const a = st.k && st.k.active, valid = !!(a && !a.invalidated);
+  const r5 = st.r5 || [], rc = r5.filter((r) => r.complete_t && r.active).sort((x, y) => y.complete_t - x.complete_t)[0] || null;   // latest M5 reclamation with all 5 steps met and not spoilt
   const steps = [
     S && S.trend_invalidated ? step('S', 'now', `${S.trend === 1 ? 'Uptrend' : 'Downtrend'}: old trend invalidated (disruption POI broken)`)
       : S && S.valid ? step('S', 'done', `${S.trend === 1 ? 'Uptrend' : 'Downtrend'} valid on H1`) : step('S', 'todo', 'No valid structure yet'),
     pois.length ? step('O', 'done', 'Inducement and disruption mapped') : step('O', 'todo', 'Nothing mapped yet'),
-    rs.some((r) => r.state > 0) ? step('R', 'now', `In progress: step ${Math.max(...rs.map((r) => r.state))} of 5 on H1`)
+    rc ? step('R', 'done', `Reclamation complete on M5${rc.entry_label ? ': ' + rc.entry_label : ''}`)
+      : rs.some((r) => r.state > 0) ? step('R', 'now', `In progress: step ${Math.max(...rs.map((r) => r.state))} of 5 on H1`)
+      : r5.some((r) => r.state > 0) ? step('R', 'now', `In progress: step ${Math.max(...r5.map((r) => r.state))} of 5 on M5`)
       : rs.some((r) => r.last_complete) ? step('R', 'done', 'Reclamation complete') : step('R', 'todo', 'Waiting for a reclamation'),
     valid ? step('K', 'done', 'Key level is valid')
       : step('K', 'todo', a ? 'Last key level was invalidated' : 'No valid key level yet'),
   ];
-  const ready = valid && pois.length > 0 && !!(S && S.valid);   // a setup needs structure and order flow, not just a key level
+  const ready = (valid || !!rc) && pois.length > 0 && !!(S && S.valid);   // a key level, or a completed M5 reclamation, on a valid structure with order flow   // a setup needs structure and order flow, not just a key level
   const wait = steps.find((x) => x.state !== 'done');
   return { steps, status: ready ? 'ready' : (S && S.valid ? 'building' : 'quiet'),
-    plan: valid ? { dir: a.dir, type: a.type, entry: a.plan ? a.plan.entry : null } : null,
+    plan: valid ? { dir: a.dir, type: a.type, entry: a.plan ? a.plan.entry : null } : rc ? { dir: rc.dir, type: 'reclamation', entry: rc.entry } : null,
     next: ready ? '' : (wait ? `${wait.k}: ${wait.text}` : '') };
 }
 

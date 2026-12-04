@@ -16,6 +16,9 @@ export const PRIVATE_TYPES = [
   { id: 'disruption_invalid', label: 'Invalidated disruption', group: 'O' },
   { id: 'bos_valid', label: 'New break of structure', group: 'O' },
   { id: 'reclamation_valid', label: 'Valid reclamation', group: 'R' },
+  { id: 'rcl_entry_unmitigated', label: 'Reclamation entry: unmitigated', group: 'R' },
+  { id: 'rcl_entry_mitigated', label: 'Reclamation entry: mitigated', group: 'R' },
+  { id: 'rcl_entry_candle', label: 'Reclamation entry: candle confirmation', group: 'R' },
   { id: 'kl_forming', label: 'Key level forming', group: 'K' },
   { id: 'kl_invalid', label: 'Invalidated key level', group: 'K' },
   { id: 'kl_entry_unmitigated', label: 'Key level entry: unmitigated', group: 'K' },
@@ -57,6 +60,7 @@ export function privateTypesOf(a) {
     case 'bos': return ['bos_valid'];
     case 'invalidated': return p.by === 'key_level' ? ['trend_invalid'] : ['trend_invalid', 'disruption_invalid'];   // the disruption breaking is what flips (invalidates) the trend
     case 'reclamation': return ['reclamation_valid'];
+    case 'rcl_entry': return [p.entry_type === 'unmitigated' ? 'rcl_entry_unmitigated' : p.entry_type === 'mitigated' ? 'rcl_entry_mitigated' : 'rcl_entry_candle'];
     case 'kl_forming': return ['kl_forming'];
     case 'kl_invalid': return ['kl_invalid'];
     case 'kl_unmitigated': return ['kl_entry_unmitigated'];
@@ -85,6 +89,9 @@ export const NOT_GENERAL_KINDS = ['kl_forming'];
 const CANDLES = 'harami, engulfing, morning / evening star';
 export const GENERAL_TYPES = [
   { label: 'Valid reclamation', group: 'R' },
+  { label: 'Reclamation entry: unmitigated', group: 'R' },
+  { label: 'Reclamation entry: mitigated', group: 'R' },
+  { label: `Reclamation entry: candle confirmation (${CANDLES})`, group: 'R' },
   { label: 'Key level entry: unmitigated (also low probability)', group: 'K' },
   { label: 'Key level entry: mitigated (also low probability)', group: 'K' },
   { label: `Key level entry: candle confirmation (${CANDLES}) (also low probability)`, group: 'K' },
