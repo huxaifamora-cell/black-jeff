@@ -54,7 +54,7 @@ async function renderSymbols() {
       const buy = s.plan && s.plan.dir === 1, cls = s.status === 'ready' ? (buy ? 'buy' : 'sell') : s.status === 'building' ? 'build' : '';
       const label = s.status === 'ready' ? `${buy ? 'BUY' : 'SELL'} SETUP READY` : s.status === 'building' ? 'BUILDING' : 'QUIET';
       const sub = !s.available ? 'not on Deriv' : s.price == null ? 'waiting for data'
-        : s.status === 'ready' ? `key level &middot; entry ${N(s.plan.entry, s.digits)}` : (s.next ? esc(s.next) : 'No setup');
+        : s.status === 'ready' ? `${s.plan && s.plan.type === 'reclamation' ? 'reclamation' : 'key level'} &middot; entry ${N(s.plan.entry, s.digits)}` : (s.next ? esc(s.next) : 'No setup');
       return `<button class="rrow ${cls}" data-id="${s.id}"><span class="mid"><b>${esc(s.short)}</b><span class="st ${cls || 'quiet'}">${label}</span>${s.qml ? '<span class="tag alt">QML</span>' : ''}<br><span class="small">${sub}</span></span>
         <span><span class="px">${s.price != null ? N(s.price, s.digits) : ''}</span>${arrow(s.trend)}</span></button>`;
     };
@@ -213,14 +213,14 @@ function cards(s, d) {
 // Zone colours avoid the candle colours (green up, red-orange down) and the cyan live-price line.
 // TradingView look: dark navy canvas, faint grid, teal / red candles with wicks in the body colour, muted axis text.
 const TV = { bg: '#000000', grid: '#2A2E39', text: '#B2B5BE', dim: '#787B86', up: '#089981', dn: '#F23645', upTxt: '#26A69A', dnTxt: '#EF5350' };
-const TONE = { s: '#8A94A6', o: '#FFFFFF', k: '#8DC3FF', qml: '#A9B1BD', pending: '#5d6875', dead: '#6B7480', adv: '#E3C16A', adv2: '#4A7CFF', dis: '#F5D547', bos: '#9AA3B2' };   // dis = disruption POI, yellowish
+const TONE = { s: '#8A94A6', o: '#FFFFFF', k: '#8DC3FF', qml: '#A9B1BD', pending: '#5d6875', dead: '#6B7480', adv: '#E3C16A', adv2: '#4A7CFF', dis: '#F5D547', bos: '#9AA3B2', rcl: '#69F0AE' };   // dis = disruption POI, yellowish
 // Which overlays each timeframe shows (everything else is hidden, not deleted: the engine still computes and alerts on it).
 //  H4: BOS lines.  H1: inducement, disruption, key level POI, QML POI.  M5: key level POI with its 50% POI, and the bjeff zone.
 const SMC_ONLY = true;                                      // true: the chart shows only the SMC overlay (web/smc.js); the old engine's boxes, lines, swing tags and H1 badge are hidden. false: bring them back.
 const SHOW = {
   h4: o => o.type === 'line' && /BOS$/.test(o.label),
   h1: o => o.grp === 'o' || o.grp === 'k' || o.label === 'QML',
-  m5: o => o.grp === 'k5' || o.tone === 'adv' || o.tone === 'adv2',
+  m5: o => o.grp === 'k5' || o.grp === 'r5' || o.tone === 'adv' || o.tone === 'adv2',
 };
 // ---- zoom and pan. Per timeframe: n = candles on screen, off = candles hidden on the right (0 = the live edge). Kept across the 3 s refreshes.
 const ZOOM_DEF = 80, ZOOM_MIN = 12;

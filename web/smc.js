@@ -201,12 +201,12 @@ const SMC = (() => {
     // SORK rules on the SMC order flow. H1 chart: the key level box and the QML. M5 chart: the key level POI box (from the M5 order block), its 50% POI and the bjeff zone.
     const fs_ = st.flow.state;
     if (pref.kl && fs_ && Array.isArray(fs_.overlays) && (E.tf === 'h1' || E.tf === 'm5')) {
-      const mine = (o) => o.type === 'box' && (E.tf === 'h1' ? o.grp === 'k' || o.label === 'QML' : o.grp === 'k5' || o.label === '50% POI' || o.label === 'bjeff zone');
+      const mine = (o) => o.type === 'box' && (E.tf === 'h1' ? o.grp === 'k' || o.label === 'QML' : o.grp === 'k5' || o.grp === 'r5' || o.label === '50% POI' || o.label === 'bjeff zone');
       for (const o of fs_.overlays.filter(mine)) {
         if (o.t0 > tEnd) continue;
         const dead = o.tone === 'dead', low = /low probability/.test(o.label || '');
-        const nm = o.label === 'QML' ? 'QML' : o.label === '50% POI' ? '50% POI' : o.label === 'bjeff zone' ? 'BJEFF ZONE' : 'KLV' + (low ? ' (LOW PROB)' : '');
-        const col = dead ? COL.dead : o.label === 'QML' ? COL.qml : o.label === '50% POI' ? COL.adv : o.label === 'bjeff zone' ? COL.rec : COL.kl;
+        const nm = o.grp === 'r5' ? String(o.label).toUpperCase() : o.label === 'QML' ? 'QML' : o.label === '50% POI' ? '50% POI' : o.label === 'bjeff zone' ? 'BJEFF ZONE' : 'KLV' + (low ? ' (LOW PROB)' : '');
+        const col = dead ? COL.dead : o.grp === 'r5' ? COL.rec : o.label === 'QML' ? COL.qml : o.label === '50% POI' ? COL.adv : o.label === 'bjeff zone' ? COL.rec : COL.kl;
         const x0 = Math.max(0, X(o.t0)), yt = Math.round(y(o.hi)), yb = Math.round(y(o.lo)), h = Math.max(2, yb - yt);
         if (yb < 0 || yt > E.Hh) continue;
         const al = dead ? .45 : 1;
