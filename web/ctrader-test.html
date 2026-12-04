@@ -27,12 +27,19 @@
   <button id="unlink" class="g">Unlink</button>
 </div>
 <div id="out"><div class="card">Loading…</div></div>
+<h2>Watch an account</h2>
+<p class="s">Read-only. Listens for 60 seconds. Open and close a trade in cTrader (ct.deriv.com) while it runs, then read what was seen.</p>
+<div>
+  <button id="wdemo">Watch demo account (60s)</button>
+  <button id="wlive" class="g">Watch live account (60s)</button>
+</div>
+<div id="watch"></div>
 <script>
   const tg = window.Telegram && Telegram.WebApp;
   if (tg) { tg.ready(); tg.expand(); }
   const out = document.getElementById('out');
-  async function api(path, method) {
-    const r = await fetch(path, { method: method || 'GET', headers: { 'x-telegram-init-data': (tg && tg.initData) || '' } });
+  async function api(path, method, body) {
+    const r = await fetch(path, { method: method || 'GET', headers: { 'x-telegram-init-data': (tg && tg.initData) || '', 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || ('error ' + r.status));
     return data;
@@ -69,6 +76,22 @@
     catch (e) { out.replaceChildren(card(e.message, 'bad')); }
   };
   document.getElementById('unlink').onclick = async () => { try { await api('/api/ctrader/unlink', 'POST'); } catch (e) { /* shown by load */ } load(); };
+  const wbox = document.getElementById('watch');
+  function renderWatch(r) {
+    wbox.replaceChildren();
+    for (const s of r.steps || []) wbox.append(card((s.ok ? 'OK  ' : 'FAILED  ') + s.name + (s.detail ? ': ' + s.detail : ''), s.ok ? 'ok' : 'bad'));
+    if (r.positions && r.positions.before !== undefined) wbox.append(card('Open positions: ' + r.positions.before + ' at the start, ' + (r.positions.after === undefined || r.positions.after === null ? 'unknown' : r.positions.after) + ' at the end'));
+    wbox.append(head('Seen while watching'));
+    wbox.append(card(r.timeline && r.timeline.length ? r.timeline.map((t) => t.atSecond + 's ' + t.type + (t.executionType ? ' (' + t.executionType + ')' : '')).join('   ') : 'Nothing arrived. Open a trade in cTrader during the watch.', r.timeline && r.timeline.length ? 'ok' : 'bad'));
+    for (const x of r.executions || []) wbox.append(card([x.atSecond + 's', x.executionType, x.symbol, 'side ' + x.side, 'volume ' + x.volume, 'price ' + x.price, 'SL ' + x.stopLoss, 'TP ' + x.takeProfit, 'position ' + x.positionId, x.positionStatus].join('   ')));
+    wbox.append(head('Raw answer (secrets hidden)')); wbox.append(raw(r));
+  }
+  async function runWatch(env) {
+    wbox.replaceChildren(card('Watching your ' + env + ' account for 60 seconds. Now open and close a trade in cTrader…'));
+    try { renderWatch(await api('/api/ctrader/watch', 'POST', { env, seconds: 60 })); } catch (e) { wbox.replaceChildren(card(e.message, 'bad')); }
+  }
+  document.getElementById('wdemo').onclick = () => runWatch('demo');
+  document.getElementById('wlive').onclick = () => runWatch('live');
   load();
 </script>
 </body>
