@@ -13,8 +13,8 @@ const SMC = (() => {
   const HIDE = { sweep: 1 };                                          // drawn nowhere: liquidity sweeps (the engine still tracks them)
   const ZN = { idm: 'IDM', disr: 'DISR', liq: 'LIQ' };                // zone roles set by the engine (latest BOS in the trend direction, the one before, the one before that)
   const EXT = { idm: 1, disr: 1 };                                    // these boxes run on to the right, slightly past the forming candle
-  const LAYERS = [['st', 'BOS'], ['idm', 'IDM'], ['kl', 'KLV']];
-  let pref = { on: true, st: true, idm: true, kl: true, liq: true };
+  const LAYERS = [['st', 'BOS'], ['idm', 'IDM'], ['rcl', 'RCL'], ['kl', 'KLV']];
+  let pref = { on: true, st: true, idm: true, rcl: true, kl: true, liq: true };
   try { Object.assign(pref, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* storage blocked: defaults */ }
   pref.on = true; pref.liq = true;                                                       // SMC is always on: it has no button any more (an old saved 'off' is ignored)
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(pref)); } catch { /* ignore */ } };
@@ -97,7 +97,7 @@ const SMC = (() => {
   function ensure(tf) {
     lastDraw = Date.now();
     if (!st.sym) return;
-    if (pref.on && pref.kl && (tf === 'h1' || tf === 'm5')) loadFlow();
+    if (pref.on && (pref.kl || pref.rcl) && (tf === 'h1' || tf === 'm5')) loadFlow();
     if (st.main.tf !== tf) st.flash = null;
     keep(st.main, tf); keep(st.ref, REF[tf] || null);
   }
@@ -200,8 +200,9 @@ const SMC = (() => {
     }
     // SORK rules on the SMC order flow. H1 chart: the key level box and the QML. M5 chart: the key level POI box (from the M5 order block), its 50% POI and the bjeff zone.
     const fs_ = st.flow.state;
-    if (pref.kl && fs_ && Array.isArray(fs_.overlays) && (E.tf === 'h1' || E.tf === 'm5')) {
-      const mine = (o) => o.type === 'box' && (E.tf === 'h1' ? o.grp === 'k' || o.label === 'QML' : o.grp === 'k5' || o.grp === 'r5' || o.label === '50% POI' || o.label === 'bjeff zone');
+    // KLV button: key level, QML, 50% POI, bjeff zone and their entry text. RCL button: the M5 reclamation POI box (with its entry type), the reclaim tick and the step count.
+    if ((pref.kl || pref.rcl) && fs_ && Array.isArray(fs_.overlays) && (E.tf === 'h1' || E.tf === 'm5')) {
+      const mine = (o) => o.type === 'box' && (o.grp === 'r5' ? pref.rcl && E.tf === 'm5' : pref.kl && (E.tf === 'h1' ? o.grp === 'k' || o.label === 'QML' : o.grp === 'k5' || o.label === '50% POI' || o.label === 'bjeff zone'));
       for (const o of fs_.overlays.filter(mine)) {
         if (o.t0 > tEnd) continue;
         const dead = o.tone === 'dead', low = /low probability/.test(o.label || '');
@@ -217,7 +218,7 @@ const SMC = (() => {
       // M5: the latest candle confirmation of the key level (KLV) or QML entry, top right on the trend line: "KLV entry: bullish engulf".
       // Coloured bullish (buy) or bearish (sell). A valid key level / QML with no candle confirmation yet says "KLV: confirmed" / "QML: confirmed".
       // A low probability key level says so, with the reason (too many wicks in the POI).
-      if (E.tf === 'm5') {
+      if (E.tf === 'm5' && pref.kl) {
         const kA = fs_.k && fs_.k.active, q = fs_.qml;
         const kOk = !!(kA && !kA.invalidated), qOk = !!(q && !q.invalidated_t && q.at_liquidity);
         const useQ = qOk && (!kOk || q.t > kA.t_valid);
@@ -232,15 +233,16 @@ const SMC = (() => {
         }
       }
       // reclamation: a tick where it completed, and the step it is on (of 5) while it is in progress
-      for (const r of fs_.r || []) {
-        if (r.last_complete) {
-          const xr = X(r.last_complete) + step, ym = y((r.lo + r.hi) / 2);
+      for (const r of pref.rcl ? (E.tf === 'm5' ? fs_.r5 : fs_.r) || [] : []) {
+        const doneT = E.tf === 'm5' ? r.complete_t : r.last_complete;      // M5 chart: the M5 reclamation, H1 chart: the H1 one
+        if (doneT) {
+          const xr = X(doneT) + step, ym = y((r.lo + r.hi) / 2);
           if (xr > 4 && xr < plotW - 4 && ym > 6 && ym < E.Hh - 14) label(4, 'RECLAIM \u2713', xr, ym - 6, COL.rec, 'center', true, 1, true);
         }
       }
     }
     labels.sort((p, q) => q.prio - p.prio).forEach((l) => text(...l.args));
-    const prog = fs_ && pref.kl && (E.tf === 'h1' || E.tf === 'm5') ? (fs_.r || []).filter((r) => r.state > 0) : [];
+    const prog = fs_ && pref.rcl && (E.tf === 'h1' || E.tf === 'm5') ? ((E.tf === 'm5' ? fs_.r5 : fs_.r) || []).filter((r) => r.state > 0) : [];
     if (prog.length) text(`RECLAIM ${Math.max(...prog.map((r) => r.state))}/5`, plotW - 4, 4 + 3 * (fs + 6) + 6, COL.rec, 'right', true);
     // trend tag and the latest event, top right
     // the trend tag is drawn by the chart itself (app.js), in the spot of the old H1 trend badge: see trend()
