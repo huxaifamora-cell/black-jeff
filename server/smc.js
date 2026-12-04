@@ -47,6 +47,7 @@ export const smcDefaults = {
   eqTolAtr: 0.1,        // equal highs / lows: within this x ATR
   sweepMinAtr: 0,       // a sweep wick must poke at least this x ATR beyond the level (0 = any)
   idmMode: 'zone',      // 'zone': IDM on the demand / supply zone of each BOS. 'swing': IDM = first minor pullback swing (old rule)
+  maxBreaks: 400,       // breaks kept in memory: the search for a DISR that sits on the right side of the IDM (below it in an uptrend) can look this far back
   idmMaxOpen: 3,        // zone mode: zones mapped on the chart: IDM, DISR, LIQ (newest BOS in the trend direction first)
   longBodyMult: 1.5,    // a "long" body is more than this x the average body (50% rule for zones)
   avgBodyLen: 20,       // candles before the zone candle used for that average
@@ -301,7 +302,7 @@ export class SmcEngine {
       bos_t: cs[i].t, bos_level: x.sw.price, broken_t: x.sw.t, line: d === 1 ? cs[k].l : cs[k].h,      // the breaking candle, the level it broke, when that swing formed, the swing start (HL / LH)
       ...(half ? { half: true } : {}), ref: `bos:${x.sw.t}:${d}` };
     this.brks.push({ dir: d, idx: i, zone, ann: null });
-    if (this.brks.length > 80) this.brks.shift();
+    if (this.brks.length > this.p.maxBreaks) this.brks.shift();
   }
 
   #longBody(j) {
@@ -316,7 +317,7 @@ export class SmcEngine {
   #steps(dir) { return this.brks.filter((b) => b.dir === dir); }
 
   // [IDM, DISR, LIQ] of a direction, newest first. IDM = the most recent break. DISR = the nearest earlier break whose zone sits on the right side of the IDM (up: its far edge is lower,
-  // down: higher), so the boxes never draw the wrong way round; when none does, the break right before the IDM is used anyway, so the order flow is complete, but it cannot end the trend
+  // down: higher), searched through ALL the breaks kept (maxBreaks), so the boxes never draw the wrong way round; only when none exists on the whole chart, the break right before the IDM is used anyway, so the order flow is complete, but it cannot end the trend
   // (`flips: false`). LIQ = the same choice again, older than the DISR. A direction with one break gives [IDM] only, with none [].
   #order(dir) {
     const all = this.#steps(dir), out = [];
