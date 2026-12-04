@@ -219,7 +219,7 @@ const TONE = { s: '#8A94A6', o: '#FFFFFF', k: '#8DC3FF', qml: '#A9B1BD', pending
 const SMC_ONLY = true;                                      // true: the chart shows only the SMC overlay (web/smc.js); the old engine's boxes, lines, swing tags and H1 badge are hidden. false: bring them back.
 const SHOW = {
   h4: o => o.type === 'line' && /BOS$/.test(o.label),
-  h1: o => o.grp === 'o' || o.grp === 'k' || o.label === 'QML',
+  h1: o => o.grp === 'o' || o.grp === 'k' || o.grp === 'r1' || o.label === 'QML',
   m5: o => o.grp === 'k5' || o.grp === 'r5' || o.tone === 'adv' || o.tone === 'adv2',
 };
 // ---- zoom and pan. Per timeframe: n = candles on screen, off = candles hidden on the right (0 = the live edge). Kept across the 3 s refreshes.

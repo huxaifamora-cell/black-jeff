@@ -202,7 +202,7 @@ const SMC = (() => {
     const fs_ = st.flow.state;
     // KLV button: key level, QML, 50% POI, bjeff zone and their entry text. RCL button: the M5 reclamation POI box (with its entry type), the reclaim tick and the step count.
     if ((pref.kl || pref.rcl) && fs_ && Array.isArray(fs_.overlays) && (E.tf === 'h1' || E.tf === 'm5')) {
-      const mine = (o) => o.type === 'box' && (o.grp === 'r5' ? pref.rcl && E.tf === 'm5' : pref.kl && (E.tf === 'h1' ? o.grp === 'k' || o.label === 'QML' : o.grp === 'k5' || o.label === '50% POI' || o.label === 'bjeff zone'));
+      const mine = (o) => o.type === 'box' && (o.grp === 'r5' || o.grp === 'r1' ? pref.rcl && E.tf === (o.grp === 'r5' ? 'm5' : 'h1') : pref.kl && (E.tf === 'h1' ? o.grp === 'k' || o.label === 'QML' : o.grp === 'k5' || o.label === '50% POI' || o.label === 'bjeff zone'));
       for (const o of fs_.overlays.filter(mine)) {
         if (o.t0 > tEnd) continue;
         const dead = o.tone === 'dead', low = /low probability/.test(o.label || '');
@@ -230,6 +230,16 @@ const SMC = (() => {
           const h = fs + 3, yy = 4 + ((E.TH || fs + 7) - h) / 2 + fs;
           // right end of the trend row; the title and trend badge are in E.taken, so on a narrow chart the nudge moves it to the next row instead of overlapping them
           text(msg, plotW - 4, yy, src.dir === 1 ? '#26A69A' : '#EF5350', 'right', true, 1, true);
+        }
+      }
+      // M5 (RCL button): the entry of the latest completed M5 reclamation, written where the KLV entry text goes: "RCM entry: morning star", "RCM entry: unmitigated".
+      // The RCM POI box itself only says RCM. The text is nudged to the next row when the KLV text is on the same row.
+      if (E.tf === 'm5' && pref.rcl) {
+        const rc = (fs_.r5 || []).filter((r) => r.complete_t && r.active).sort((a, b) => b.complete_t - a.complete_t)[0];
+        if (rc) {
+          const msg = (rc.entry_type ? `RCM entry: ${rc.entry_type === 'confirmation' ? rc.conf : rc.entry_type}` : 'RCM: complete').toUpperCase();
+          const h = fs + 3, yy = 4 + ((E.TH || fs + 7) - h) / 2 + fs;
+          text(msg, plotW - 4, yy, rc.dir === 1 ? '#26A69A' : '#EF5350', 'right', true, 1, true);
         }
       }
       // reclamation: a tick where it completed, and the step it is on (of 5) while it is in progress
