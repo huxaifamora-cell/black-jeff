@@ -510,7 +510,8 @@ async function renderPrivateAlerts(me, types) {
   document.getElementById('paOff').onclick = async () => { on.clear(); view.querySelectorAll('.pa').forEach(cb => { cb.checked = false; }); count(); await save(); };
   const um = document.getElementById('unmute'); if (um) um.onclick = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ muted: [] }) }); renderAlerts(); };
 }
-const generalTypesHtml = types => types.length ? `<div class="card"><h4>Sent to channel and group</h4><p class="small">These always go out and cannot be switched off.</p>${types.map(t => `<div class="grow">${esc(t.label)}</div>`).join('')}</div>` : '';
+// General alerts: the fixed list as switches that are always ON and cannot be changed (nothing to tap), at the bottom of the page.
+const generalTypesHtml = types => types.length ? `<div class="card"><h4>Sent to channel and group</h4><p class="small">These always go out and cannot be switched off.</p><div class="lockgrid">${types.map(t => `<div class="lockbox" role="switch" aria-checked="true" aria-disabled="true" title="Always on"><span class="lbl">${esc(t.label)}</span><span class="lsw" aria-hidden="true"><i></i></span></div>`).join('')}</div></div>` : '';
 async function renderAlerts() {
   const SHOWN = 40;
   view.innerHTML = '<p class="mut">Loading...</p>';
@@ -527,8 +528,8 @@ async function renderAlerts() {
     };
     const first = await build();
     const last = alerts[0], lastHtml = last ? `<div class="latest"><span>LATEST</span><span style="flex:1">${esc(last.title)}</span><span class="mut">${T(last.ts)}</span></div>` : '';
-    view.innerHTML = `${alTabs()}<h3 style="margin-top:0">General alerts<span id="alN">${first.n ? ` &middot; ${first.n}` : ''}</span></h3><p class="small">These are the public alerts the bot posts to the Telegram channel and group, the same for everyone there. For alerts sent only to you, use the Private tab.</p>${generalTypesHtml(general_types || [])}${lastHtml}${searchBox('alSearch', alQuery, 'Search alerts by symbol (e.g. V75, 100 1s)')}${snavHtml(alerts, concept)}` +
-      `<div id="alList">${first.html}</div>`;
+    view.innerHTML = `${alTabs()}<h3 style="margin-top:0">General alerts<span id="alN">${first.n ? ` &middot; ${first.n}` : ''}</span></h3><p class="small">These are the public alerts the bot posts to the Telegram channel and group, the same for everyone there. For alerts sent only to you, use the Private tab.</p>${lastHtml}${searchBox('alSearch', alQuery, 'Search alerts by symbol (e.g. V75, 100 1s)')}${snavHtml(alerts, concept)}` +
+      `<div id="alList">${first.html}</div>` + generalTypesHtml(general_types || []);   // the fixed General list sits at the bottom of the page
     view.querySelectorAll('.snav button').forEach(b => b.onclick = () => { concept = concept === b.dataset.sc ? '' : b.dataset.sc; renderAlerts(); });
     view.querySelectorAll('.ksub button').forEach(b => b.onclick = () => { kSub = b.dataset.ks; renderAlerts(); });   // tap the active menu again to see every alert
     view.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openSymbol(b.dataset.open));
