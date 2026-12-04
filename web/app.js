@@ -481,7 +481,7 @@ async function renderPrivateAlerts(me, types) {
   const symRows = q => pick.filter(s => symHit(q, s.id, s.short, s.name))
     .map(s => `<label class="prow"><input type="checkbox" class="ps" value="${esc(s.id)}" ${off.has(s.id) ? '' : 'checked'}><span>${esc(s.short)}</span></label>`).join('') || '<p class="mut small">No symbol found.</p>';
   const body = () => `<div class="card"><h4>${esc(PA_NAME[paGroup] || paGroup)}</h4><div class="row"><button class="chip" data-g="${esc(paGroup)}" data-v="1">All on</button><button class="chip" data-g="${esc(paGroup)}" data-v="0">All off</button></div>` +
-    inG(paGroup).map(t => `<label class="prow"><input type="checkbox" class="pa" value="${esc(t.id)}" ${on.has(t.id) ? 'checked' : ''}><span>${esc(t.label)}</span></label>`).join('') + '</div>';
+    `<div class="lockgrid">${inG(paGroup).map(t => `<label class="tbox"><span class="lbl">${esc(t.label)}</span><input type="checkbox" class="pa" value="${esc(t.id)}" ${on.has(t.id) ? 'checked' : ''}><span class="lsw" aria-hidden="true"><i></i></span></label>`).join('')}</div></div>`;   // same switch boxes as ALERTS > General, but these can be turned on and off
   view.innerHTML = alTabs() + `<h3 style="margin-top:0">Private alerts<span id="paN"></span></h3>` +
     `<p class="small">Switch on the alerts you want as private messages from the bot. They are all off until you turn them on. General alerts (channel and group) are not affected.</p>` +
     `<div class="row"><button class="btn" id="paOff">Turn all off</button></div>` +
