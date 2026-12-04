@@ -889,7 +889,7 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
       state.r5.push({ role: poi.role, dir: poi.dir, state: r.state, complete_t: r.complete_t, active: r.active, entry: pl.entry, entry_type: en ? en.type : null,
         entry_label: enLabel, conf: en ? en.conf || null : null, lo: box.lo, hi: box.hi, t0: box.t0, src: box.src });
       if (r.complete_t !== null && r.active) {
-        overlays.push({ type: 'box', grp: 'r5', lo: box.lo, hi: box.hi, t0: box.t0, label: `Reclamation${enLabel ? ' · ' + enLabel : ''}`, tone: 'rcl' });
+        overlays.push({ type: 'box', grp: 'r5', lo: box.lo, hi: box.hi, t0: box.t0, label: en ? `RCM entry: ${en.type === 'confirmation' ? en.conf : en.type}` : 'RCM', tone: 'rcl' });   // chart label: "RCM entry: morning star" / "RCM entry: unmitigated"
       }
       if (en) {
         events.push(ev('R', 'rcl_entry', poi.dir, en.t, M5, `R: ${side(poi.dir)} reclamation entry (${enLabel})`,
