@@ -194,3 +194,75 @@ test('routes: linking off when not configured', async () => {
     assert.equal((await fetch(`${base}/ctrader/callback?code=c`)).status, 503); assert.equal((await fetch(`${base}/ctrader/go?n=x`, { redirect: 'manual' })).status, 400);
   } finally { await app.stop(); }
 });
+
+// ---- the watch test: a pretend cTrader that pushes execution events after the account login, like the real one does when the person trades
+function fakeCtWatch({ hasLive = false } = {}) {
+  const log = { urls: [], requests: [] }; let open = 0;
+  class WS {
+    constructor(url) { log.urls.push(url); this.env = url.includes('live.') ? 'live' : 'demo'; setTimeout(() => this.onopen && this.onopen(), 0); }
+    reply(m, payloadType, payload) { setTimeout(() => this.onmessage && this.onmessage({ data: JSON.stringify({ clientMsgId: m.clientMsgId, payloadType, payload }) }), 0); }
+    push(payloadType, payload) { this.onmessage && this.onmessage({ data: JSON.stringify({ payloadType, payload }) }); }
+    send(raw) {
+      const m = JSON.parse(raw); if (m.payloadType === 51) return; log.requests.push({ env: this.env, payloadType: m.payloadType });
+      const p = m.payload || {};
+      if (m.payloadType === PT.APP_AUTH_REQ) return this.reply(m, PT.APP_AUTH_RES, {});
+      if (m.payloadType === PT.ACCOUNTS_BY_TOKEN_REQ) return this.reply(m, PT.ACCOUNTS_BY_TOKEN_RES, { permissionScope: 'SCOPE_VIEW',
+        ctidTraderAccount: [{ ctidTraderAccountId: 222, isLive: false, traderLogin: 9001, brokerTitleShort: 'Deriv' }, ...(hasLive ? [{ ctidTraderAccountId: 111, isLive: true, traderLogin: 5001, brokerTitleShort: 'Deriv' }] : [])] });
+      if (m.payloadType === PT.ACCOUNT_AUTH_REQ) {
+        this.reply(m, PT.ACCOUNT_AUTH_RES, {});
+        setTimeout(() => { open = 1; this.push(PT.EXECUTION_EVENT, { executionType: 'ORDER_FILLED', position: { positionId: 9, price: 1.1, stopLoss: 1.09, takeProfit: 1.12, positionStatus: 'POSITION_STATUS_OPEN', tradeData: { symbolId: 1, volume: 100000, tradeSide: 'BUY' } }, deal: { dealId: 5, access_token: 'LEAK' }, order: { orderId: 4 } }); }, 60);
+        setTimeout(() => this.push(2132, { errorCode: 'X', description: 'noise' }), 80);
+        return;
+      }
+      if (m.payloadType === PT.SYMBOLS_REQ) return this.reply(m, PT.SYMBOLS_RES, { symbol: [{ symbolId: 1, symbolName: 'EURUSD' }] });
+      if (m.payloadType === PT.RECONCILE_REQ) return this.reply(m, PT.RECONCILE_RES, { position: open ? [{ positionId: 9 }] : [] });
+      this.reply(m, PT.ERROR_RES, { errorCode: 'INVALID_REQUEST', description: 'unknown' });
+    }
+    close() { this.onclose && this.onclose(); }
+  }
+  return { WS, log };
+}
+
+test('watch: records the trade events pushed while listening (symbol names, side, volume, stop loss), counts positions before and after, read-only', async () => {
+  const fake = fakeCtWatch(), l = await linked(fake);
+  const r = await l.watch(5, { env: 'demo', ms: 250 });
+  assert.deepEqual(r.steps.filter((s) => !s.ok), []);
+  assert.deepEqual(fake.log.urls, ['wss://demo.ctraderapi.com:5036']);                           // only the demo connection
+  assert.deepEqual(r.positions, { before: 0, after: 1 });
+  assert.equal(r.readOnly, true);
+  assert.equal(r.executions.length, 1);
+  assert.deepEqual([r.executions[0].executionType, r.executions[0].symbol, r.executions[0].side, r.executions[0].volume, r.executions[0].price, r.executions[0].stopLoss, r.executions[0].takeProfit, r.executions[0].positionId, r.executions[0].hasDeal],
+    ['ORDER_FILLED', 'EURUSD', 'BUY', 100000, 1.1, 1.09, 1.12, 9, true]);
+  assert.deepEqual(r.timeline.map((t) => t.type), ['execution event', 'order error event']);
+  assert.equal(r.events['execution event'].count, 1); assert.ok(r.events['execution event'].samples[0].fields.includes('position'));
+  const types = new Set(fake.log.requests.map((q) => q.payloadType));
+  assert.ok(!types.has(PT.NEW_ORDER_REQ));                                                         // listening only: never an order
+  assert.ok(!JSON.stringify(r).includes('LEAK') && !JSON.stringify(r).includes('ACC1') && !JSON.stringify(r).includes('SECRET123'));
+});
+
+test('watch: a login with no live account, or no login at all, says so plainly and does not connect further', async () => {
+  const fake = fakeCtWatch(), l = await linked(fake);
+  const r = await l.watch(5, { env: 'live', ms: 50 });
+  assert.equal(r.steps.at(-1).ok, false); assert.match(r.steps.at(-1).detail, /no live account/);
+  assert.equal(fake.log.requests.some((q) => q.payloadType === PT.ACCOUNT_AUTH_REQ), false);
+  const none = await mk().watch(9, { ms: 10 }); assert.equal(none.steps[0].ok, false); assert.match(none.steps[0].detail, /Not linked/);
+  const live = fakeCtWatch({ hasLive: true }), l2 = await linked(live);
+  const r2 = await l2.watch(5, { env: 'live', ms: 100 }); assert.deepEqual(live.log.urls, ['wss://live.ctraderapi.com:5036']); assert.deepEqual(r2.steps.filter((s) => !s.ok), []);
+});
+
+test('routes: watch needs a login and a linked account, runs one at a time, and waits between runs', async () => {
+  const fake = fakeCtWatch(), ct = await linked(fake);
+  const cfg = { botToken: TOKEN, webappUrl: '', port: 0, dbPath: ':memory:', requireAuth: true, pollSeconds: 60, derivUrls: [], derivAppId: '1' };
+  const app = createApp({ cfg, store: new Store(':memory:'), deriv: { close() {} }, ctrader: ct, bot: { send() {}, stop() {}, poll() {}, setMenuButton() { return Promise.resolve(); } }, log: quiet, background: false });
+  const port = await app.start(0), base = `http://127.0.0.1:${port}`;
+  const post = (id, body) => fetch(`${base}/api/ctrader/watch`, { method: 'POST', headers: { 'x-telegram-init-data': login(id), 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  try {
+    assert.equal((await fetch(`${base}/api/ctrader/watch`, { method: 'POST' })).status, 401);
+    assert.equal((await post(99)).status, 400);                                                  // not linked
+    const w = post(5, { env: 'demo', seconds: 1 });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal((await post(5)).status, 429);                                                   // one at a time
+    const ok = await w; assert.equal(ok.status, 200); const body = await ok.json(); assert.equal(body.executions.length, 1); assert.equal(body.env, 'demo');
+    const again = await post(5); assert.equal(again.status, 429); assert.match((await again.json()).error, /Wait \d+ seconds/);
+  } finally { await app.stop(); }
+});
