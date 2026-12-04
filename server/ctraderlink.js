@@ -10,6 +10,7 @@ import { CtSession, PT, isError, errorText } from './ctraderws.js';
 export const AUTH_URL = 'https://id.ctrader.com/my/settings/openapi/grantingaccess/';
 export const TOKEN_URL = 'https://openapi.ctrader.com/apps/token';
 const hostFor = (env) => `wss://${env}.ctraderapi.com:5036`;
+const PT_NAMES = { [PT.EXECUTION_EVENT]: 'execution event', 2132: 'order error event', 2131: 'trailing stop change', 2141: 'margin change', 2136: 'trader update' };   // the ones seen while watching an account
 
 export class CTraderLink {
   constructor({ clientId = '', clientSecret = '', redirect = '', key = '', scope = 'accounts', now = () => Date.now(), fetchImpl = (...a) => fetch(...a), wsImpl = globalThis.WebSocket,
@@ -107,6 +108,53 @@ export class CTraderLink {
       this.links.set(id, { enc: v.enc, expiresAt: Number(v.expiresAt) || 0, linkedAt: Number(v.linkedAt) || this.now() }); n++;
     }
     return n;
+  }
+
+  // ---- the watch test: connect to one account, then record every event cTrader pushes while the person trades in cTrader's own platform.
+  // Read-only: after the login calls it only listens (plus one list of open positions at the start and the end). Shows whether a master's trades can be seen live.
+  async watch(tgId, { env = 'demo', ms = 60000 } = {}) {
+    const e = env === 'live' ? 'live' : 'demo';
+    const rep = { readOnly: this.scope === 'accounts', env: e, seconds: Math.round(ms / 1000), steps: [], timeline: [], executions: [], events: {}, positions: {} };
+    const step = (name, ok, detail) => { rep.steps.push({ name, ok, ...(detail ? { detail } : {}) }); return ok; };
+    const token = await this.accessToken(tgId);
+    if (!step('cTrader login', !!token, token ? undefined : 'Not linked, or the login ended. Link cTrader again.')) return rep;
+    const events = [], t0 = Date.now();
+    let names = new Map();
+    const ses = new CtSession(this.wsImpl, this.urlFor(e), { onEvent: (d) => {
+      events.push(d);
+      const at = Math.round((Date.now() - t0) / 1000), p = d.payload || {};
+      if (rep.timeline.length < 40) rep.timeline.push({ atSecond: at, type: PT_NAMES[d.payloadType] || `type ${d.payloadType}`, executionType: p.executionType });
+      if (d.payloadType === PT.EXECUTION_EVENT && rep.executions.length < 20) {
+        const pos = p.position || {}, td = pos.tradeData || {};
+        rep.executions.push({ atSecond: at, executionType: p.executionType, positionId: pos.positionId, symbol: names.get(String(td.symbolId)) || td.symbolId, side: td.tradeSide, volume: td.volume,
+          price: pos.price, stopLoss: pos.stopLoss, takeProfit: pos.takeProfit, positionStatus: pos.positionStatus, hasDeal: !!p.deal, hasOrder: !!p.order });
+      }
+    } });
+    try {
+      await ses.connect(); step(`connected (${e})`, true);
+      const app = await ses.ask(PT.APP_AUTH_REQ, { clientId: this.clientId, clientSecret: this.clientSecret });
+      if (!step('app login', !isError(app), isError(app) ? errorText(app) : undefined)) return rep;
+      const l = await ses.ask(PT.ACCOUNTS_BY_TOKEN_REQ, { accessToken: token });
+      if (!step('list accounts', !isError(l), isError(l) ? errorText(l) : undefined)) return rep;
+      const acct = (l.payload.ctidTraderAccount || []).find((x) => !!x.isLive === (e === 'live'));
+      if (!step(`find a ${e} account`, !!acct, acct ? `account ${acct.ctidTraderAccountId}` : `This login has no ${e} account.`)) return rep;
+      const id = acct.ctidTraderAccountId;
+      const au = await ses.ask(PT.ACCOUNT_AUTH_REQ, { ctidTraderAccountId: id, accessToken: token });
+      if (!step('account login', !isError(au), isError(au) ? errorText(au) : undefined)) return rep;
+      const sy = await ses.ask(PT.SYMBOLS_REQ, { ctidTraderAccountId: id }).catch(() => null);
+      names = new Map(((sy && sy.payload && sy.payload.symbol) || []).map((x) => [String(x.symbolId), x.symbolName]));
+      const count = async () => { const r = await ses.ask(PT.RECONCILE_REQ, { ctidTraderAccountId: id }).catch(() => null); return r && !isError(r) ? (r.payload.position || []).length : null; };
+      rep.positions.before = await count();
+      step(`listening for ${rep.seconds} seconds`, true, `${rep.positions.before === null ? 'positions unknown' : rep.positions.before + ' open position(s)'} at the start`);
+      await new Promise((r) => setTimeout(r, ms));
+      rep.positions.after = await count();
+    } catch (err) { step('watch stopped', false, err.message); }
+    finally { ses.close(); }
+    for (const d of events) {
+      const t = PT_NAMES[d.payloadType] || `type ${d.payloadType}`, o = rep.events[t] || (rep.events[t] = { count: 0, samples: [] });
+      o.count++; if (o.samples.length < 2) o.samples.push({ fields: Object.keys(d.payload || {}).slice(0, 40), body: redact(d.payload || {}) });
+    }
+    return rep;
   }
 
   // ---- the test: what does cTrader give us for this login? Read-only calls only (list accounts, trader, open positions, symbols).
