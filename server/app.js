@@ -10,6 +10,8 @@ import { loadConfig } from './config.js';
 import { Deriv } from './deriv.js';
 import { DerivLink } from './derivlink.js';
 import { CopySocial } from './copysocial.js';
+import { CopyEngine } from './copyengine.js';
+import { CTraderLink } from './ctraderlink.js';
 import { demoTradeTest, demoWatch } from './derivprobe.js';
 import { Bot } from './telegram.js';
 import { TelegramBackup } from './backup.js';
@@ -30,14 +32,20 @@ const sleep = (ms, signal) => new Promise((r) => { const t = setTimeout(r, ms); 
 
 const HELP = '<b>B-JEFF bot</b>\nOpen the B-Jeff terminal';
 
-export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, social, log = console, background = true } = {}) {
+export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ctrader, social, engine, log = console, background = true } = {}) {
   store ||= new Store(cfg.dbPath);
   svc ||= new Service(store, undefined, log);
   svc.smcAlerts = !!cfg.smcAlerts; svc.smcOnly = !!cfg.smcOnly; svc.smcParams = { swingLen: cfg.smcSwingLen || 3, internalLen: cfg.smcInternalLen || 2, earlySwingLen: cfg.smcEarlySwingLen };
   deriv ||= new Deriv(cfg.derivUrls, cfg.derivAppId, log);
   bot ||= cfg.botToken ? new Bot(cfg.botToken) : null;
   link ||= new DerivLink({ clientId: cfg.derivOauthClientId, redirect: cfg.derivOauthRedirect, key: cfg.derivLinkKey, scope: cfg.derivOauthScope || 'trade' });
+  ctrader ||= new CTraderLink({ clientId: cfg.ctraderClientId, clientSecret: cfg.ctraderClientSecret, redirect: cfg.ctraderRedirect, key: cfg.ctraderKey, scope: cfg.ctraderScope || 'accounts' });
   social ||= new CopySocial();
+  engine ||= new CopyEngine({ social, link, mode: cfg.copyEngine || 'off', log,
+    notify: async (id, text) => { if (!bot) return; try { await (cfg.webappUrl ? bot.send(id, text, { text: 'Open Copy', url: cfg.webappUrl }) : bot.send(id, text)); } catch { /* a blocked bot must not stop copying */ } } });
+  // Whenever someone links, unlinks, follows or changes a role, the engine re-checks which masters to watch.
+  const resync = () => { const t = setTimeout(() => engine.sync().catch(() => {}), 0); t.unref?.(); };
+  link.onChange ||= resync; social.onChange ||= resync;
   if (!link.enabled && cfg.derivOauthClientId) log.warn('Deriv link is off: it needs DERIV_OAUTH_REDIRECT (or a public URL) and a DERIV_LINK_KEY of 32+ characters');
   const abort = new AbortController();
   let tasks = [];
@@ -107,6 +115,8 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
       if (!file.startsWith(WEB)) { res.writeHead(403); return res.end(); }
       return serveFile(res, file, /\.(png|pdf)$/.test(file));
     }
+    if (path === '/ctrader/go' && req.method === 'GET') return ctraderGo(url, res);                 // browser: set the cookie, then on to cTrader's login page
+    if (path === '/ctrader/callback' && req.method === 'GET') return ctraderCallback(req, url, res);   // cTrader sends the browser back here
     if (path === '/link/callback' && req.method === 'GET') return linkCallback(url, res);   // Deriv sends the browser here: no Telegram header, the one-time state says who it is
     if (!path.startsWith('/api/')) { res.writeHead(404); return res.end('not found'); }
 
@@ -225,6 +235,12 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
       const b = await readJson(req);
       return json(res, 200, { ok: store.sniperDelete(user.id, String(b.id || '')) });
     }
+    if (path === '/api/ctrader/start' && req.method === 'GET') {
+      if (!ctrader.enabled) return json(res, 503, { error: 'cTrader linking is not set up on this server yet.' });
+      return json(res, 200, { url: `${new URL(ctrader.redirect).origin}/ctrader/go?n=${ctrader.start(user.id).nonce}` });
+    }
+    if (path === '/api/ctrader/accounts' && req.method === 'GET') return json(res, 200, ctrader.enabled ? await ctrader.report(user.id) : { enabled: false });
+    if (path === '/api/ctrader/unlink' && req.method === 'POST') return json(res, 200, { ok: ctrader.unlink(user.id), note: 'Also remove the app in your cTrader ID settings.' });
     if (path.startsWith('/api/copy/')) return copyApi(path, req, res, user);
     // ---- Link Deriv (test): start the login, list what Deriv returns, unlink. Balances only, nothing is saved across restarts.
     if (path === '/api/link/start' && req.method === 'GET') {
@@ -254,6 +270,29 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
     return json(res, 404, { error: 'not found' });
   }
 
+  // ---- cTrader login. The cookie ties the login to the browser that started it (cTrader's page may not hand a state value back).
+  const ctPage = (res, code, title, msg, extra = {}) => {
+    res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...extra });
+    res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>` +
+      `<body style="font:16px system-ui;background:#0b0f14;color:#e6edf3;padding:32px;text-align:center"><h2>${title}</h2><p>${msg}</p>`);
+  };
+  const cookieOf = (req, name) => ((req.headers.cookie || '').split(';').map((x) => x.trim()).find((x) => x.startsWith(name + '=')) || '').slice(name.length + 1);
+  function ctraderGo(url, res) {
+    const n = url.searchParams.get('n'), auth = ctrader.enabled ? ctrader.authUrlFor(n) : null;
+    if (!auth) return ctPage(res, 400, 'Not started', 'This login link is invalid or expired. Start again from the app.');
+    res.writeHead(302, { Location: auth, 'Set-Cookie': `ctl=${n}; HttpOnly; Secure; SameSite=Lax; Path=/ctrader; Max-Age=600`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    res.end();
+  }
+  async function ctraderCallback(req, url, res) {
+    const clear = { 'Set-Cookie': 'ctl=; HttpOnly; Secure; SameSite=Lax; Path=/ctrader; Max-Age=0' };
+    if (!ctrader.enabled) return ctPage(res, 503, 'Linking is off', 'This server is not set up for cTrader linking.', clear);
+    try {
+      const r = await ctrader.finish({ nonce: cookieOf(req, 'ctl'), state: url.searchParams.get('state'), code: url.searchParams.get('code'), error: url.searchParams.get('error') });
+      if (r.ok) { log.info('ctrader link done for', r.tgId); return ctPage(res, 200, 'cTrader linked', 'Go back to Telegram and tap Refresh in the app.', clear); }
+      return ctPage(res, 400, 'Not linked', r.reason, clear);
+    } catch (e) { log.warn('ctrader link callback failed:', e.message); return ctPage(res, 500, 'Not linked', 'Something went wrong. Start again from the app.', clear); }
+  }
+
   // ---- Engine tests (demo account only, see derivprobe.js). One at a time per person and at most one every 30 seconds.
   const probing = new Set(), lastProbe = new Map();
   async function engineRun(res, user, kind, b) {
@@ -269,22 +308,32 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
     } finally { probing.delete(user.id); lastProbe.set(user.id, Date.now()); }
   }
 
-  // ---- Copy trading, social layer: roles, follow / unfollow, copy settings. Places no trades yet (engine: false tells the app so).
+  // ---- Copy trading: roles, follow / unfollow, copy settings, offers and copied trades (engine: copyengine.js, switched by COPY_ENGINE).
   async function copyApi(path, req, res, user) {
     social.touch(user.id, user.first_name);
     const get = req.method === 'GET', post = req.method === 'POST', linked = () => link.enabled && link.status(user.id).linked;
     const bad = (reason) => json(res, 400, { error: reason });
     const id = (v) => { const n = Number(v); return Number.isInteger(n) ? n : null; };
-    if (path === '/api/copy/me' && get) return json(res, 200, { ...social.me(user.id), linked: !!linked(), engine: false });
+    if (path === '/api/copy/me' && get) return json(res, 200, { ...social.me(user.id), linked: !!linked(), engine: engine.mode, pendingOffers: engine.view(user.id).offers.length });
     if (path === '/api/copy/masters' && get) {
       const q = new URL(req.url, 'http://x').searchParams;
       return json(res, 200, social.masters({ q: q.get('q') || '', offset: q.get('offset') || 0, viewer: user.id }));
     }
+    if (path === '/api/copy/activity' && get) return json(res, 200, engine.view(user.id));
     if (!post) return json(res, 404, { error: 'not found' });
     const b = await readJson(req);
+    if (path === '/api/copy/offer') {                              // copy or skip a manual offer
+      if (b.action === 'skip') return json(res, 200, { ok: engine.skipOffer(user.id, String(b.offer || '')), ...engine.view(user.id) });
+      const r = await engine.acceptOffer(user.id, String(b.offer || ''));
+      return r.ok ? json(res, 200, { ok: true, ...engine.view(user.id) }) : bad(r.reason);
+    }
+    if (path === '/api/copy/close') {                              // close one of my copied trades now
+      const r = await engine.closeNow(user.id, String(b.copy || ''));
+      return r.ok ? json(res, 200, { ok: true, ...engine.view(user.id) }) : bad(r.reason);
+    }
     if (path === '/api/copy/role') {
       const role = String(b.role || '');
-      const r = b.active === false ? social.deactivate(user.id, role) : social.activate(user.id, role, { headline: b.headline, name: b.name });
+      const r = b.active === false ? social.deactivate(user.id, role) : social.activate(user.id, role, { headline: b.headline, name: b.name, feed: b.feed });
       return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
     }
     if (!['/api/copy/follow', '/api/copy/unfollow', '/api/copy/settings'].includes(path)) return json(res, 404, { error: 'not found' });
@@ -294,7 +343,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
     if (path === '/api/copy/unfollow') return json(res, 200, { ok: social.unfollow(user.id, m), ...social.me(user.id) });
     if (path === '/api/copy/settings') {
       if (b.mode === 'auto' && !linked()) return bad('Link your Deriv account first (Barracks, Copy, Me) to use automatic copying.');
-      const r = social.setSettings(user.id, m, { mode: b.mode, stake: b.stake, account: b.account });
+      const r = social.setSettings(user.id, m, { mode: b.mode, stake: b.stake, account: b.account, maxOpen: b.maxOpen, dailyLoss: b.dailyLoss });
       return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
     }
     return json(res, 404, { error: 'not found' });
@@ -443,12 +492,15 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
     if (!backup) return;
     store.importXp((backup.extra || {}).xp); store.importRanks((backup.extra || {}).ranks); store.importBalanceFloors((backup.extra || {}).bf); store.importPriceAlerts((backup.extra || {}).pa); store.importSniper((backup.extra || {}).sf);
     log.info(`restored ${link.importLinks((backup.extra || {}).dl)} Deriv links (encrypted) from the Telegram backup`);
-    log.info(`restored ${social.importState((backup.extra || {}).cs)} copy-trading profiles from the Telegram backup`);
+    log.info(`restored ${ctrader.importLinks((backup.extra || {}).ct)} cTrader links (encrypted) from the Telegram backup`);
+    log.info(`restored ${social.importState((backup.extra || {}).cs)} copy-trading profiles and ${engine.importState((backup.extra || {}).ce)} open copied trades from the Telegram backup`);
     // dl = the linked Deriv logins, ENCRYPTED with DERIV_LINK_KEY. Without that key the file is useless to anyone. With linking off, the saved ones are carried over untouched.
-    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), bf: store.exportBalanceFloors(), pa: store.exportPriceAlerts(), sf: store.exportSniper(), dl: link.enabled ? link.exportLinks() : ((backup.extra || {}).dl || {}), cs: social.exportState() });
+    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), bf: store.exportBalanceFloors(), pa: store.exportPriceAlerts(), sf: store.exportSniper(), dl: link.enabled ? link.exportLinks() : ((backup.extra || {}).dl || {}), cs: social.exportState(), ce: engine.exportState(), ct: ctrader.enabled ? ctrader.exportLinks() : ((backup.extra || {}).ct || {}) });
     store.onUsersChanged = () => backup.schedule(() => store.exportUsers(), extra);
-    link.onChange = () => backup.schedule(() => store.exportUsers(), extra);
-    social.onChange = () => backup.schedule(() => store.exportUsers(), extra);
+    link.onChange = () => { backup.schedule(() => store.exportUsers(), extra); resync(); };
+    social.onChange = () => { backup.schedule(() => store.exportUsers(), extra); resync(); };
+    engine.onChange = () => backup.schedule(() => store.exportUsers(), extra);
+    ctrader.onChange = () => backup.schedule(() => store.exportUsers(), extra);
     backup.schedule(() => store.exportUsers(), extra);       // write once so the backup exists from the start
   }
 
@@ -491,6 +543,15 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
     const button = cfg.webappUrl ? { text: 'Open B-JEFF terminal', url: cfg.webappUrl } : null;
     if (cmd === '/start' || cmd === '/help') await bot.send(chat, HELP, button);
     else if (cmd === '/linktest' && link.enabled && cfg.webappUrl) await bot.send(chat, 'Deriv link test', { text: 'Open link test', url: `${cfg.webappUrl}/static/link-test.html` });   // a mini-app button, so the page gets the Telegram login data
+    else if (cmd === '/ctradertest') {
+      if (ctrader.enabled && cfg.webappUrl) await bot.send(chat, 'cTrader link test', { text: 'Open cTrader test', url: `${cfg.webappUrl}/static/ctrader-test.html` });
+      else {                                                  // never silent: the chat gets a plain answer, the server log says exactly what is missing
+        const missing = [!cfg.ctraderClientId && 'CTRADER_CLIENT_ID', !cfg.ctraderClientSecret && 'CTRADER_CLIENT_SECRET', !cfg.ctraderRedirect && 'CTRADER_REDIRECT (or WEBAPP_URL)',
+          String(cfg.ctraderKey || '').length < 32 && 'CTRADER_LINK_KEY or DERIV_LINK_KEY (32+ characters)', !cfg.webappUrl && 'WEBAPP_URL'].filter(Boolean);
+        log.warn('/ctradertest: cTrader linking is off. Missing:', missing.join(', ') || 'nothing found');
+        await bot.send(chat, 'cTrader linking is not set up on this server yet.');
+      }
+    }
     else if (cmd === '/alerts_on') await bot.send(chat, 'Private alerts are off until you pick them: open the app, go to Alerts, then Private, and switch on the alerts you want.', button);
     else if (cmd === '/alerts_off') { store.updateSettings(uid, { private_alerts: [] }); await bot.send(chat, 'All your private alerts are off. Switch them back on in the app: Alerts, then Private.'); }
   }
@@ -508,6 +569,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
     await new Promise((r) => server.listen(port, '0.0.0.0', r));
     if (!background) return server.address().port;
     await restoreUsers();
+    engine.start();                                            // after the backup is read, so open copies are known
     keepAlive();
     tasks.push(feedLoop());
     if (smc && smc.pinned.size) tasks.push(pinSmc());
@@ -522,6 +584,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, so
   async function stop() {
     abort.abort();
     smc?.stop();
+    engine.stop();
     for (const r of sseClients) { try { r.end(); } catch { /* ignore */ } }
     bot?.stop();
     await backup?.flush();
