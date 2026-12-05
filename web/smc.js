@@ -206,8 +206,8 @@ const SMC = (() => {
       for (const o of fs_.overlays.filter(mine)) {
         if (o.t0 > tEnd) continue;
         const dead = o.tone === 'dead', low = /low probability/.test(o.label || '');
-        const nm = o.grp === 'r5' ? String(o.label).toUpperCase() : o.label === 'QML' ? 'QML' : o.label === '50% POI' ? '50% POI' : o.label === 'bjeff zone' ? 'BJEFF ZONE' : 'KLV' + (low ? ' (LOW PROB)' : '');
-        const col = dead ? COL.dead : o.grp === 'r5' ? COL.rec : o.label === 'QML' ? COL.qml : o.label === '50% POI' ? COL.adv : o.label === 'bjeff zone' ? COL.rec : COL.kl;
+        const nm = o.grp === 'r5' || o.grp === 'r1' ? String(o.label).toUpperCase() : o.label === 'QML' ? 'QML' : o.label === '50% POI' ? '50% POI' : o.label === 'bjeff zone' ? 'BJEFF ZONE' : 'KLV' + (low ? ' (LOW PROB)' : '');
+        const col = dead ? COL.dead : o.grp === 'r5' || o.grp === 'r1' ? COL.rec : o.label === 'QML' ? COL.qml : o.label === '50% POI' ? COL.adv : o.label === 'bjeff zone' ? COL.rec : COL.kl;
         const x0 = Math.max(0, X(o.t0)), yt = Math.round(y(o.hi)), yb = Math.round(y(o.lo)), h = Math.max(2, yb - yt);
         if (yb < 0 || yt > E.Hh) continue;
         const al = dead ? .45 : 1;
