@@ -34,6 +34,10 @@
   <button id="wlive" class="g">Watch live account (60s)</button>
 </div>
 <div id="watch"></div>
+<h2>Order test (demo account only)</h2>
+<p class="s">Needs a login with the trading permission (the server must be set to the trading scope, then Unlink and Link again). Opens and closes the smallest EURUSD trade on your DEMO account, with stop loss and take profit, and shows every step. Live accounts are never touched.</p>
+<div><button id="otest">Run demo order test</button></div>
+<div id="order"></div>
 <script>
   const tg = window.Telegram && Telegram.WebApp;
   if (tg) { tg.ready(); tg.expand(); }
@@ -90,6 +94,20 @@
     wbox.replaceChildren(card('Watching your ' + env + ' account for 60 seconds. Now open and close a trade in cTrader…'));
     try { renderWatch(await api('/api/ctrader/watch', 'POST', { env, seconds: 60 })); } catch (e) { wbox.replaceChildren(card(e.message, 'bad')); }
   }
+  const obox = document.getElementById('order');
+  function renderOrder(r) {
+    obox.replaceChildren();
+    for (const s of r.steps || []) obox.append(card((s.ok ? 'OK  ' : 'FAILED  ') + s.name + (s.detail ? ': ' + s.detail : ''), s.ok ? 'ok' : 'bad'));
+    if (r.symbol) obox.append(card('Symbol ' + r.symbol.name + '   min volume ' + r.symbol.minVolume + '   step ' + r.symbol.stepVolume + '   max ' + r.symbol.maxVolume + '   digits ' + r.symbol.digits + '   lot size ' + r.symbol.lotSize));
+    if (r.balance && r.balance.before != null) obox.append(card('Demo balance: ' + r.balance.before + ' before, ' + (r.balance.after != null ? r.balance.after + ' after (change ' + r.balance.change + ')' : 'after: unknown')));
+    obox.append(head('Events cTrader sent'));
+    for (const x of r.executions || []) obox.append(card([x.executionName || x.executionType, x.symbol, x.sideName, 'volume ' + x.volume, 'price ' + x.price, 'SL ' + x.stopLoss, 'TP ' + x.takeProfit, x.statusName, x.closingOrder ? 'closing order' : '', x.netProfit !== undefined ? 'profit ' + x.netProfit : '', 'position ' + x.positionId].filter(Boolean).join('   ')));
+    obox.append(head('Raw answer (secrets hidden)')); obox.append(raw(r));
+  }
+  document.getElementById('otest').onclick = () => {
+    const go = async () => { obox.replaceChildren(card('Running: one tiny trade on your DEMO account (about 15 seconds)…')); try { renderOrder(await api('/api/ctrader/order-test', 'POST', {})); } catch (e) { obox.replaceChildren(card(e.message, 'bad')); } };
+    tg && tg.showConfirm ? tg.showConfirm('Open and close one tiny EURUSD trade on your DEMO account?', (ok) => ok && go()) : go();
+  };
   document.getElementById('wdemo').onclick = () => runWatch('demo');
   document.getElementById('wlive').onclick = () => runWatch('live');
   load();
