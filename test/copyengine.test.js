@@ -80,7 +80,7 @@ async function world({ mode = 'demo', net = fakeNet(), feed = 'demo', f2 = {}, f
   for (const id of linkedIds) await link.finish({ state: link.start(id).state, code: 'c' + id });
   const social = new CopySocial({ now: () => clock.t });
   for (const [id, n] of [[1, 'Alice'], [2, 'Bob'], [3, 'Cara']]) social.touch(id, n);
-  social.activate(1, 'master', { headline: 'V100', feed }); social.activate(2, 'follower'); social.activate(3, 'follower');
+  social.activate(1, 'master', { headline: 'V100', feed, platform: 'deriv' }); social.activate(2, 'follower'); social.activate(3, 'follower');
   social.follow(2, 1); social.setSettings(2, 1, { mode: 'auto', stake: 5, ...f2 });
   social.follow(3, 1); social.setSettings(3, 1, { mode: 'manual', stake: 2, ...f3 });
   const engine = new CopyEngine({ social, link, mode, WS: net.WS, now: () => clock.t, sleep: async () => {}, log: quiet, notify: async (id, text) => notes.push([id, text]), ...engineOver });

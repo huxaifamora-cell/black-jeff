@@ -457,3 +457,42 @@ test('routes: symbol search needs a login and a linked account, is throttled, an
     assert.equal(t.status, 200); assert.equal(fake.of(PT.NEW_ORDER_REQ)[0].payload.symbolId, 303);
   } finally { await app.stop(); }
 });
+
+test('link scope: a link remembers whether it was read-only or trading; the default is the server setting; it survives refresh, saving and restoring', async () => {
+  let t = 0; const l = mk({ now: () => t, fetchImpl: tokenFetch() });
+  const a = l.start(1, 'trading'); assert.equal(new URL(a.authUrl).searchParams.get('scope'), 'trading'); assert.equal(a.scope, 'trading');
+  assert.equal(new URL(l.authUrlFor(a.nonce)).searchParams.get('scope'), 'trading');                  // the cookie route sends the same scope
+  assert.equal(l.start(2, 'bogus').scope, 'accounts'); assert.equal(l.start(3).scope, 'accounts');   // anything unknown falls back to the server setting
+  assert.equal(mk({ scope: 'trading' }).start(4).scope, 'trading');
+  await l.finish({ nonce: l.start(1, 'trading').nonce, code: 'c' }); await l.finish({ nonce: l.start(2, 'accounts').nonce, code: 'c' });
+  assert.deepEqual([l.status(1).scope, l.canTrade(1), l.status(2).scope, l.canTrade(2), l.canTrade(9)], ['trading', true, 'accounts', false, false]);
+  t += 3600_000 - 30_000; await l.accessToken(1); assert.equal(l.status(1).scope, 'trading');           // renewing the token keeps the scope
+  const saved = JSON.parse(JSON.stringify(l.exportLinks())); assert.deepEqual([saved[1].scope, saved[2].scope], ['trading', 'accounts']);
+  const r = mk({ now: () => t }); r.importLinks(saved); assert.deepEqual([r.canTrade(1), r.canTrade(2)], [true, false]);
+  const old = mk(); old.importLinks({ 5: { enc: saved[1].enc, expiresAt: 1, linkedAt: 1 } }); assert.equal(old.status(5).scope, 'accounts');   // saved before scopes existed: read-only
+  await l.finish({ nonce: l.start(2, 'trading').nonce, code: 'c' }); assert.equal(l.canTrade(2), true);                                       // linking again upgrades
+});
+
+test('accounts: a light list of live and demo accounts with balances; cached for 10 seconds and cleared when linking again', async () => {
+  let t = 0, calls = 0;
+  class WS {
+    constructor() { setTimeout(() => this.onopen && this.onopen(), 0); }
+    reply(m, payloadType, payload) { setTimeout(() => this.onmessage && this.onmessage({ data: JSON.stringify({ clientMsgId: m.clientMsgId, payloadType, payload }) }), 0); }
+    send(raw) { const m = JSON.parse(raw); if (m.payloadType === 51) return; const p = m.payload || {}; calls++;
+      if (m.payloadType === PT.APP_AUTH_REQ) return this.reply(m, PT.APP_AUTH_RES, {});
+      if (m.payloadType === PT.ACCOUNTS_BY_TOKEN_REQ) return this.reply(m, PT.ACCOUNTS_BY_TOKEN_RES, { permissionScope: 'SCOPE_VIEW', ctidTraderAccount: [{ ctidTraderAccountId: 1, isLive: true, traderLogin: 11 }, { ctidTraderAccountId: 2, isLive: false, traderLogin: 22 }] });
+      if (m.payloadType === PT.ACCOUNT_AUTH_REQ) return this.reply(m, PT.ACCOUNT_AUTH_RES, {});
+      if (m.payloadType === PT.TRADER_REQ) return this.reply(m, PT.TRADER_RES, { trader: { balance: p.ctidTraderAccountId === 1 ? 5025 : 1000000, moneyDigits: 2, accountType: p.ctidTraderAccountId === 1 ? 1 : 0, accessToken: 'LEAK' } });
+      this.reply(m, PT.ERROR_RES, { errorCode: 'X', description: 'x' }); }
+    close() { this.onclose && this.onclose(); }
+  }
+  const l = mk({ now: () => t, fetchImpl: tokenFetch(), wsImpl: WS });
+  assert.deepEqual(await l.accounts(9), { linked: false, expired: undefined });
+  await l.finish({ nonce: l.start(5, 'accounts').nonce, code: 'c' });
+  const r = await l.accounts(5);
+  assert.deepEqual([r.linked, r.scope, r.accounts.map((a) => [a.id, a.live, a.login, a.balance, a.hedged])], [true, 'accounts', [[1, true, 11, 50.25, false], [2, false, 22, 10000, true]]]);
+  assert.ok(!JSON.stringify(r).includes('LEAK') && !JSON.stringify(r).includes('ACC1'));
+  const n = calls; await l.accounts(5); assert.equal(calls, n);                                          // cached
+  await l.finish({ nonce: l.start(5, 'trading').nonce, code: 'c' }); await l.accounts(5); assert.ok(calls > n);   // linking again clears the cache
+  t += 11_000; const n2 = calls; await l.accounts(5); assert.ok(calls > n2);
+});

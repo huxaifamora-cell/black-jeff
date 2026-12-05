@@ -95,7 +95,7 @@ test('copyTargets: what the trade engine will use', () => {
   const s = setup(); s.touch(3, 'Cy'); s.activate(3, 'follower'); s.follow(2, 1); s.follow(3, 1);
   s.setSettings(3, 1, { mode: 'auto', stake: 5, account: 'live' });
   assert.deepEqual(s.copyTargets(1).sort((a, b) => a.follower - b.follower), [
-    { follower: 2, mode: 'manual', stake: 1, account: 'demo', maxOpen: 3, dailyLoss: 20 }, { follower: 3, mode: 'auto', stake: 5, account: 'live', maxOpen: 3, dailyLoss: 20 }]);
+    { follower: 2, mode: 'manual', stake: 1, account: 'demo', maxOpen: 3, dailyLoss: 20, sizing: 'proportional', scale: 1 }, { follower: 3, mode: 'auto', stake: 5, account: 'live', maxOpen: 3, dailyLoss: 20, sizing: 'proportional', scale: 1 }]);
   assert.deepEqual(s.copyTargets(2), []);
 });
 
@@ -176,7 +176,7 @@ test('routes: automatic copying is allowed once the Deriv account is linked', as
   const port = await app.start(0), base = `http://127.0.0.1:${port}`;
   const call = async (id, name, path, body) => (await fetch(base + path, { method: body ? 'POST' : 'GET', headers: { 'x-telegram-init-data': login(id, name), 'content-type': 'application/json' }, body: body && JSON.stringify(body) })).json();
   try {
-    await call(1, 'Alice', '/api/copy/role', { role: 'master' }); await call(2, 'Bob', '/api/copy/role', { role: 'follower' }); await call(2, 'Bob', '/api/copy/follow', { master: 1 });
+    await call(1, 'Alice', '/api/copy/role', { role: 'master', platform: 'deriv' }); await call(2, 'Bob', '/api/copy/role', { role: 'follower' }); await call(2, 'Bob', '/api/copy/follow', { master: 1 });
     await link.finish({ state: link.start(2).state, code: 'c' });
     const r = await call(2, 'Bob', '/api/copy/settings', { master: 1, mode: 'auto' });
     assert.equal(r.following[0].mode, 'auto');
@@ -205,4 +205,31 @@ test('risk settings and feed: saved and restored, junk falls back to the safe de
   assert.deepEqual([r.following(2)[0].maxOpen, r.following(2)[0].dailyLoss, r.feedOf(1)], [7, 33, 'live']);
   const j = mk(); j.importState({ profiles: { 1: { name: 'A', master: { feed: 'paper' } }, 2: { name: 'B', follower: {} } }, follows: [{ follower: 2, master: 1, maxOpen: 500, dailyLoss: -4 }] });
   assert.deepEqual([j.following(2)[0].maxOpen, j.following(2)[0].dailyLoss, j.feedOf(1)], [3, 20, 'demo']);
+});
+
+test('platform: new masters trade cTrader unless they pick Deriv; it is validated, kept when other things change, and filters the engine\'s masters', () => {
+  const s = mk(); for (const [id, n] of [[1, 'A'], [2, 'B'], [3, 'C'], [10, 'F']]) s.touch(id, n);
+  s.activate(1, 'master'); s.activate(2, 'master', { platform: 'deriv' }); s.activate(3, 'master', { platform: 'ctrader' }); s.activate(10, 'follower');
+  assert.deepEqual([s.platformOf(1), s.platformOf(2), s.platformOf(3), s.platformOf(99)], ['ctrader', 'deriv', 'ctrader', 'deriv']);
+  assert.equal(s.activate(1, 'master', { platform: 'mt5' }).ok, false); assert.equal(s.platformOf(1), 'ctrader');
+  s.activate(2, 'master', { headline: 'new headline' }); assert.equal(s.platformOf(2), 'deriv');                       // editing the headline keeps the platform
+  assert.ok(s.activate(2, 'master', { platform: 'ctrader' }).ok); assert.equal(s.platformOf(2), 'ctrader');
+  s.activate(2, 'master', { platform: 'deriv' });
+  for (const m of [1, 2, 3]) s.follow(10, m);
+  assert.deepEqual(s.activeMasters().sort(), [1, 2, 3]); assert.deepEqual(s.activeMasters('ctrader').sort(), [1, 3]); assert.deepEqual(s.activeMasters('deriv'), [2]);
+  assert.deepEqual([s.me(1).master.platform, s.masters({}).masters.find((m) => m.id === 2).platform, s.following(10).find((f) => f.master === 2).platform], ['ctrader', 'deriv', 'deriv']);
+});
+
+test('sizing and scale: proportional with scale 1 by default; validated; a bad value changes nothing; saved and restored with safe fallbacks', () => {
+  const s = setup(); s.follow(2, 1);
+  assert.deepEqual([s.following(2)[0].sizing, s.following(2)[0].scale], ['proportional', 1]);
+  assert.ok(s.setSettings(2, 1, { sizing: 'multiple', scale: '0.5' }).ok);
+  assert.deepEqual([s.following(2)[0].sizing, s.following(2)[0].scale], ['multiple', 0.5]);
+  for (const bad of [{ sizing: 'lots' }, { scale: 0 }, { scale: 0.001 }, { scale: 11 }, { scale: 'x' }, { scale: NaN }]) assert.equal(s.setSettings(2, 1, { stake: 9, ...bad }).ok, false);
+  assert.deepEqual([s.following(2)[0].sizing, s.following(2)[0].scale, s.following(2)[0].stake], ['multiple', 0.5, 1]);       // nothing half applied
+  const r = mk(); r.importState(JSON.parse(JSON.stringify(s.exportState())));
+  assert.deepEqual([r.following(2)[0].sizing, r.following(2)[0].scale, r.platformOf(1)], ['multiple', 0.5, 'ctrader']);
+  const j = mk(); j.importState({ profiles: { 1: { name: 'A', master: { headline: 'h' } }, 2: { name: 'B', follower: {} } }, follows: [{ follower: 2, master: 1, sizing: 'x', scale: 99 }] });
+  assert.deepEqual([j.following(2)[0].sizing, j.following(2)[0].scale, j.platformOf(1)], ['proportional', 1, 'deriv']);       // older saved data: Deriv Options masters, safe sizing
+  assert.deepEqual(j.copyTargets(1).map((t) => [t.sizing, t.scale]), [['proportional', 1]]);
 });
