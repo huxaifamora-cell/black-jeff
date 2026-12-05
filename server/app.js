@@ -11,6 +11,7 @@ import { Deriv } from './deriv.js';
 import { DerivLink } from './derivlink.js';
 import { CopySocial } from './copysocial.js';
 import { CopyEngine } from './copyengine.js';
+import { CTraderCopyEngine } from './ctradercopy.js';
 import { CTraderLink } from './ctraderlink.js';
 import { demoTradeTest, demoWatch } from './derivprobe.js';
 import { Bot } from './telegram.js';
@@ -32,7 +33,7 @@ const sleep = (ms, signal) => new Promise((r) => { const t = setTimeout(r, ms); 
 
 const HELP = '<b>B-JEFF bot</b>\nOpen the B-Jeff terminal';
 
-export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ctrader, social, engine, log = console, background = true } = {}) {
+export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ctrader, social, engine, ctEngine, log = console, background = true } = {}) {
   store ||= new Store(cfg.dbPath);
   svc ||= new Service(store, undefined, log);
   svc.smcAlerts = !!cfg.smcAlerts; svc.smcOnly = !!cfg.smcOnly; svc.smcParams = { swingLen: cfg.smcSwingLen || 3, internalLen: cfg.smcInternalLen || 2, earlySwingLen: cfg.smcEarlySwingLen };
@@ -44,8 +45,9 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
   engine ||= new CopyEngine({ social, link, mode: cfg.copyEngine || 'off', log,
     notify: async (id, text) => { if (!bot) return; try { await (cfg.webappUrl ? bot.send(id, text, { text: 'Open Copy', url: cfg.webappUrl }) : bot.send(id, text)); } catch { /* a blocked bot must not stop copying */ } } });
   // Whenever someone links, unlinks, follows or changes a role, the engine re-checks which masters to watch.
-  const resync = () => { const t = setTimeout(() => engine.sync().catch(() => {}), 0); t.unref?.(); };
-  link.onChange ||= resync; social.onChange ||= resync;
+  const resync = () => { const t = setTimeout(() => { engine.sync().catch(() => {}); ctEngine.sync().catch(() => {}); }, 0); t.unref?.(); };
+  ctEngine ||= new CTraderCopyEngine({ social, ctrader, mode: cfg.copyEngine || 'off', log, notify: (...a) => engine.notify(...a), settleMs: Number(cfg.probeSettleMs) > 0 ? Number(cfg.probeSettleMs) : 6000 });
+  link.onChange ||= resync; social.onChange ||= resync; ctrader.onChange ||= resync;
   if (!link.enabled && cfg.derivOauthClientId) log.warn('Deriv link is off: it needs DERIV_OAUTH_REDIRECT (or a public URL) and a DERIV_LINK_KEY of 32+ characters');
   const abort = new AbortController();
   let tasks = [];
@@ -237,8 +239,9 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
     }
     if (path === '/api/ctrader/start' && req.method === 'GET') {
       if (!ctrader.enabled) return json(res, 503, { error: 'cTrader linking is not set up on this server yet.' });
-      return json(res, 200, { url: `${new URL(ctrader.redirect).origin}/ctrader/go?n=${ctrader.start(user.id).nonce}` });
+      return json(res, 200, { url: `${new URL(ctrader.redirect).origin}/ctrader/go?n=${ctrader.start(user.id, url.searchParams.get('scope')).nonce}` });   // ?scope=accounts (read-only, for a master) or trading (for a follower)
     }
+    if (path === '/api/ctrader/balances' && req.method === 'GET') return json(res, 200, ctrader.enabled ? await ctrader.accounts(user.id) : { enabled: false });   // the card in Copy, Me
     if (path === '/api/ctrader/accounts' && req.method === 'GET') return json(res, 200, ctrader.enabled ? await ctrader.report(user.id) : { enabled: false });
     if (path === '/api/ctrader/symbols' && req.method === 'GET') {
       if (!ctrader.enabled) return json(res, 503, { error: 'cTrader linking is not set up on this server yet.' });
@@ -343,31 +346,38 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
   }
 
   // ---- Copy trading: roles, follow / unfollow, copy settings, offers and copied trades (engine: copyengine.js, switched by COPY_ENGINE).
+  // One list for the Activity page: Options copies and cTrader copies together, newest results first.
+  const activity = (id) => {
+    const a = engine.view(id), c = ctEngine.view(id);
+    return { mode: engine.mode, offers: [...a.offers.map((o) => ({ ...o, platform: 'deriv' })), ...c.offers], open: [...a.open.map((o) => ({ ...o, platform: 'deriv' })), ...c.open],
+      recent: [...a.recent.map((r) => ({ ...r, platform: r.platform || 'deriv' })), ...c.recent].sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 10), lostToday: Math.round((a.lostToday + c.lostToday) * 100) / 100 };
+  };
   async function copyApi(path, req, res, user) {
     social.touch(user.id, user.first_name);
     const get = req.method === 'GET', post = req.method === 'POST', linked = () => link.enabled && link.status(user.id).linked;
     const bad = (reason) => json(res, 400, { error: reason });
     const id = (v) => { const n = Number(v); return Number.isInteger(n) ? n : null; };
-    if (path === '/api/copy/me' && get) return json(res, 200, { ...social.me(user.id), linked: !!linked(), engine: engine.mode, pendingOffers: engine.view(user.id).offers.length });
+    if (path === '/api/copy/me' && get) return json(res, 200, { ...social.me(user.id), linked: !!linked(), ctLinked: ctrader.enabled && ctrader.status(user.id).linked, ctScope: ctrader.enabled ? ctrader.status(user.id).scope : null, engine: engine.mode, pendingOffers: activity(user.id).offers.length });
     if (path === '/api/copy/masters' && get) {
       const q = new URL(req.url, 'http://x').searchParams;
       return json(res, 200, social.masters({ q: q.get('q') || '', offset: q.get('offset') || 0, viewer: user.id }));
     }
-    if (path === '/api/copy/activity' && get) return json(res, 200, engine.view(user.id));
+    if (path === '/api/copy/activity' && get) return json(res, 200, activity(user.id));
     if (!post) return json(res, 404, { error: 'not found' });
     const b = await readJson(req);
     if (path === '/api/copy/offer') {                              // copy or skip a manual offer
-      if (b.action === 'skip') return json(res, 200, { ok: engine.skipOffer(user.id, String(b.offer || '')), ...engine.view(user.id) });
-      const r = await engine.acceptOffer(user.id, String(b.offer || ''));
-      return r.ok ? json(res, 200, { ok: true, ...engine.view(user.id) }) : bad(r.reason);
+      const eng = String(b.offer || '').startsWith('ct-') ? ctEngine : engine;     // cTrader offers carry a ct- prefix
+      if (b.action === 'skip') return json(res, 200, { ok: eng.skipOffer(user.id, String(b.offer || '')), ...activity(user.id) });
+      const r = await eng.acceptOffer(user.id, String(b.offer || ''));
+      return r.ok ? json(res, 200, { ok: true, ...activity(user.id) }) : bad(r.reason);
     }
     if (path === '/api/copy/close') {                              // close one of my copied trades now
-      const r = await engine.closeNow(user.id, String(b.copy || ''));
-      return r.ok ? json(res, 200, { ok: true, ...engine.view(user.id) }) : bad(r.reason);
+      const r = await (ctEngine.copies.has(String(b.copy || '')) ? ctEngine : engine).closeNow(user.id, String(b.copy || ''));
+      return r.ok ? json(res, 200, { ok: true, ...activity(user.id) }) : bad(r.reason);
     }
     if (path === '/api/copy/role') {
       const role = String(b.role || '');
-      const r = b.active === false ? social.deactivate(user.id, role) : social.activate(user.id, role, { headline: b.headline, name: b.name, feed: b.feed });
+      const r = b.active === false ? social.deactivate(user.id, role) : social.activate(user.id, role, { headline: b.headline, name: b.name, feed: b.feed, platform: b.platform });
       return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
     }
     if (!['/api/copy/follow', '/api/copy/unfollow', '/api/copy/settings'].includes(path)) return json(res, 404, { error: 'not found' });
@@ -376,8 +386,9 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
     if (path === '/api/copy/follow') { const r = social.follow(user.id, m); return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason); }
     if (path === '/api/copy/unfollow') return json(res, 200, { ok: social.unfollow(user.id, m), ...social.me(user.id) });
     if (path === '/api/copy/settings') {
-      if (b.mode === 'auto' && !linked()) return bad('Link your Deriv account first (Barracks, Copy, Me) to use automatic copying.');
-      const r = social.setSettings(user.id, m, { mode: b.mode, stake: b.stake, account: b.account, maxOpen: b.maxOpen, dailyLoss: b.dailyLoss });
+      if (b.mode === 'auto' && social.platformOf(m) === 'ctrader' && !ctrader.canTrade(user.id)) return bad('Link cTrader with the trading permission first (Barracks, Copy, Me) to use automatic copying.');
+      if (b.mode === 'auto' && social.platformOf(m) !== 'ctrader' && !linked()) return bad('Link your Deriv account first (Barracks, Copy, Me) to use automatic copying.');
+      const r = social.setSettings(user.id, m, { mode: b.mode, stake: b.stake, account: b.account, maxOpen: b.maxOpen, dailyLoss: b.dailyLoss, sizing: b.sizing, scale: b.scale });
       return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
     }
     return json(res, 404, { error: 'not found' });
@@ -527,14 +538,15 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
     store.importXp((backup.extra || {}).xp); store.importRanks((backup.extra || {}).ranks); store.importBalanceFloors((backup.extra || {}).bf); store.importPriceAlerts((backup.extra || {}).pa); store.importSniper((backup.extra || {}).sf);
     log.info(`restored ${link.importLinks((backup.extra || {}).dl)} Deriv links (encrypted) from the Telegram backup`);
     log.info(`restored ${ctrader.importLinks((backup.extra || {}).ct)} cTrader links (encrypted) from the Telegram backup`);
-    log.info(`restored ${social.importState((backup.extra || {}).cs)} copy-trading profiles and ${engine.importState((backup.extra || {}).ce)} open copied trades from the Telegram backup`);
+    log.info(`restored ${social.importState((backup.extra || {}).cs)} copy-trading profiles and ${engine.importState((backup.extra || {}).ce)} open copied trades and ${ctEngine.importState((backup.extra || {}).cc)} open cTrader copies from the Telegram backup`);
     // dl = the linked Deriv logins, ENCRYPTED with DERIV_LINK_KEY. Without that key the file is useless to anyone. With linking off, the saved ones are carried over untouched.
-    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), bf: store.exportBalanceFloors(), pa: store.exportPriceAlerts(), sf: store.exportSniper(), dl: link.enabled ? link.exportLinks() : ((backup.extra || {}).dl || {}), cs: social.exportState(), ce: engine.exportState(), ct: ctrader.enabled ? ctrader.exportLinks() : ((backup.extra || {}).ct || {}) });
+    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), bf: store.exportBalanceFloors(), pa: store.exportPriceAlerts(), sf: store.exportSniper(), dl: link.enabled ? link.exportLinks() : ((backup.extra || {}).dl || {}), cs: social.exportState(), ce: engine.exportState(), cc: ctEngine.exportState(), ct: ctrader.enabled ? ctrader.exportLinks() : ((backup.extra || {}).ct || {}) });
     store.onUsersChanged = () => backup.schedule(() => store.exportUsers(), extra);
     link.onChange = () => { backup.schedule(() => store.exportUsers(), extra); resync(); };
     social.onChange = () => { backup.schedule(() => store.exportUsers(), extra); resync(); };
     engine.onChange = () => backup.schedule(() => store.exportUsers(), extra);
-    ctrader.onChange = () => backup.schedule(() => store.exportUsers(), extra);
+    ctEngine.onChange = () => backup.schedule(() => store.exportUsers(), extra);
+    ctrader.onChange = () => { backup.schedule(() => store.exportUsers(), extra); resync(); };
     backup.schedule(() => store.exportUsers(), extra);       // write once so the backup exists from the start
   }
 
@@ -603,7 +615,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
     await new Promise((r) => server.listen(port, '0.0.0.0', r));
     if (!background) return server.address().port;
     await restoreUsers();
-    engine.start();                                            // after the backup is read, so open copies are known
+    engine.start(); ctEngine.start();                                            // after the backup is read, so open copies are known
     keepAlive();
     tasks.push(feedLoop());
     if (smc && smc.pinned.size) tasks.push(pinSmc());
@@ -618,7 +630,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
   async function stop() {
     abort.abort();
     smc?.stop();
-    engine.stop();
+    engine.stop(); ctEngine.stop();
     for (const r of sseClients) { try { r.end(); } catch { /* ignore */ } }
     bot?.stop();
     await backup?.flush();

@@ -35,7 +35,7 @@ export class CopyEngine {
     if (this.syncing) return; this.syncing = true;
     try {
       if (this.mode === 'off') { for (const m of [...this.watchers.keys()]) this.#unwatch(m); return; }
-      const want = new Set(this.social.activeMasters().filter((m) => this.link.status(m).linked));
+      const want = new Set(this.social.activeMasters('deriv').filter((m) => this.link.status(m).linked));   // Options masters only: cTrader masters have their own engine
       for (const c of this.copies.values()) {                                  // a master with open copies is watched until they are closed
         if (c.state !== 'open' && c.state !== 'close_failed') continue;
         if (this.link.status(c.master).linked) want.add(c.master);

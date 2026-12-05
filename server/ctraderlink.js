@@ -13,11 +13,11 @@ const hostFor = (env) => `wss://${env}.ctraderapi.com:5036`;
 // Names of the events seen while watching an account (numbers from cTrader's own message list), and the readable names of the enums used in them.
 const PT_NAMES = { [PT.EXECUTION_EVENT]: 'execution event', 2132: 'order error event', 2107: 'trailing stop change', 2141: 'margin change', 2147: 'login ended (token invalidated)',
   2148: 'client disconnected', 2164: 'account disconnected', 2131: 'price tick' };
-const EXEC = { 2: 'ORDER_ACCEPTED', 3: 'ORDER_FILLED', 4: 'ORDER_REPLACED', 5: 'ORDER_CANCELLED', 6: 'ORDER_EXPIRED', 7: 'ORDER_REJECTED', 8: 'ORDER_CANCEL_REJECTED', 9: 'SWAP', 10: 'DEPOSIT_WITHDRAW', 11: 'ORDER_PARTIAL_FILL', 12: 'BONUS_DEPOSIT_WITHDRAW' };
-const SIDE = { 1: 'BUY', 2: 'SELL' }, POSITION = { 1: 'OPEN', 2: 'CLOSED', 3: 'CREATED', 4: 'ERROR' };
-const nameOf = (map, v) => (typeof v === 'string' ? v : (map[v] || v));
+export const EXEC = { 2: 'ORDER_ACCEPTED', 3: 'ORDER_FILLED', 4: 'ORDER_REPLACED', 5: 'ORDER_CANCELLED', 6: 'ORDER_EXPIRED', 7: 'ORDER_REJECTED', 8: 'ORDER_CANCEL_REJECTED', 9: 'SWAP', 10: 'DEPOSIT_WITHDRAW', 11: 'ORDER_PARTIAL_FILL', 12: 'BONUS_DEPOSIT_WITHDRAW' };
+export const SIDE = { 1: 'BUY', 2: 'SELL' }, POSITION = { 1: 'OPEN', 2: 'CLOSED', 3: 'CREATED', 4: 'ERROR' };
+export const nameOf = (map, v) => (typeof v === 'string' ? v : (map[v] || v));
 // One execution event, boiled down: what happened, to which position, and (on a closing fill) the money result (grossProfit + swap + commission, scaled by moneyDigits).
-function execInfo(p, names, atSecond) {
+export function execInfo(p, names, atSecond) {
   const pos = p.position || {}, td = pos.tradeData || {}, ord = p.order || {}, cpd = (p.deal && p.deal.closePositionDetail) || {};
   const digits = Number(cpd.moneyDigits) || 2;
   return { atSecond, executionType: p.executionType, executionName: nameOf(EXEC, p.executionType), positionId: pos.positionId, symbol: names.get(String(td.symbolId)) || td.symbolId,
@@ -55,19 +55,20 @@ export class CTraderLink {
   #sweep() { const t = this.now(); for (const [n, p] of this.pending) if (p.exp <= t) this.pending.delete(n); }
 
   // Step 1: a one-time nonce and the address of cTrader's login page. The server sets the nonce as a cookie, then sends the browser there.
-  start(tgId) {
+  // scope: "accounts" (read-only: enough for a master, who is only watched) or "trading" (a follower, whose copies are placed on their account). Default: CTRADER_SCOPE.
+  start(tgId, scope) {
     this.#sweep();
     for (const [n, p] of this.pending) if (p.tgId === tgId) this.pending.delete(n);
     if (this.pending.size >= 5000) throw new Error('too many pending logins');
-    const nonce = randomBytes(16).toString('hex');
-    this.pending.set(nonce, { tgId, exp: this.now() + this.ttlMs });
-    const q = new URLSearchParams({ client_id: this.clientId, redirect_uri: this.redirect, scope: this.scope, product: 'web', state: nonce });
-    return { nonce, authUrl: `${AUTH_URL}?${q}` };
+    const nonce = randomBytes(16).toString('hex'), sc = ['accounts', 'trading'].includes(scope) ? scope : this.scope;
+    this.pending.set(nonce, { tgId, exp: this.now() + this.ttlMs, scope: sc });
+    return { nonce, scope: sc, authUrl: this.#authUrl(nonce, sc) };
   }
+  #authUrl(nonce, sc) { return `${AUTH_URL}?${new URLSearchParams({ client_id: this.clientId, redirect_uri: this.redirect, scope: sc, product: 'web', state: nonce })}`; }
   authUrlFor(nonce) {
     const p = typeof nonce === 'string' && /^[0-9a-f]{32}$/.test(nonce) ? this.pending.get(nonce) : null;
     if (!p || p.exp <= this.now()) return null;
-    return `${AUTH_URL}?${new URLSearchParams({ client_id: this.clientId, redirect_uri: this.redirect, scope: this.scope, product: 'web', state: nonce })}`;
+    return this.#authUrl(nonce, p.scope);
   }
   #take(nonce) {
     if (typeof nonce !== 'string' || !/^[0-9a-f]{32}$/.test(nonce)) return null;
@@ -82,12 +83,12 @@ export class CTraderLink {
     const data = await r.json();
     return { ok: r.ok && data && typeof data.accessToken === 'string' && !!data.accessToken && !data.errorCode, status: r.status, data: data || {} };
   }
-  #store(tgId, d) {
+  #store(tgId, d, scope) {
     const secs = Number(d.expiresIn) > 0 ? Number(d.expiresIn) : 3600;
     const prev = this.links.get(tgId);
     this.links.set(tgId, { enc: encryptToken(JSON.stringify({ a: d.accessToken, r: typeof d.refreshToken === 'string' ? d.refreshToken : '' }), this.key),
-      expiresAt: this.now() + secs * 1000, linkedAt: prev ? prev.linkedAt : this.now() });
-    this.cache.delete(tgId); this.#changed();
+      expiresAt: this.now() + secs * 1000, linkedAt: prev ? prev.linkedAt : this.now(), scope: scope || (prev && prev.scope) || this.scope });
+    this.cache.delete(tgId); this.acache && this.acache.delete(tgId); this.#changed();
   }
 
   // Step 2: the callback. { nonce } comes from the browser's cookie. Returns { ok, tgId } or { ok: false, reason }. Never returns or logs the code or tokens.
@@ -101,15 +102,16 @@ export class CTraderLink {
     try { t = await this.#tokenCall({ grant_type: 'authorization_code', code, redirect_uri: this.redirect }); }
     catch { return { ok: false, reason: 'Could not reach cTrader to finish the login. Try again.' }; }
     if (!t.ok) return { ok: false, reason: `cTrader refused the login (${t.status}${typeof t.data.errorCode === 'string' ? ' ' + t.data.errorCode.slice(0, 40) : ''}).` };
-    this.#store(p.tgId, t.data);
+    this.#store(p.tgId, t.data, p.scope);
     return { ok: true, tgId: p.tgId };
   }
 
   status(tgId) {
     const l = this.links.get(tgId);
-    return l ? { linked: true, linkedAt: l.linkedAt, expiresAt: l.expiresAt } : { linked: false };
+    return l ? { linked: true, linkedAt: l.linkedAt, expiresAt: l.expiresAt, scope: l.scope || 'accounts' } : { linked: false };
   }
-  unlink(tgId) { this.cache.delete(tgId); const had = this.links.delete(tgId); if (had) this.#changed(); return had; }
+  canTrade(tgId) { return this.status(tgId).scope === 'trading'; }
+  unlink(tgId) { this.cache.delete(tgId); this.acache && this.acache.delete(tgId); const had = this.links.delete(tgId); if (had) this.#changed(); return had; }
 
   // The access token, renewed with the refresh token when it is about to end. Null when the person has to link again.
   async accessToken(tgId) {
@@ -121,12 +123,12 @@ export class CTraderLink {
     try {
       const t = await this.#tokenCall({ grant_type: 'refresh_token', refresh_token: tok.r });
       if (!t.ok) { this.unlink(tgId); return null; }
-      this.#store(tgId, { ...t.data, refreshToken: t.data.refreshToken || tok.r });
+      this.#store(tgId, { ...t.data, refreshToken: t.data.refreshToken || tok.r }, l.scope);
       return t.data.accessToken;
     } catch { return null; }                                   // a network problem: keep the link, try again later
   }
 
-  exportLinks() { return Object.fromEntries([...this.links].map(([id, v]) => [String(id), { enc: v.enc, expiresAt: v.expiresAt, linkedAt: v.linkedAt }])); }
+  exportLinks() { return Object.fromEntries([...this.links].map(([id, v]) => [String(id), { enc: v.enc, expiresAt: v.expiresAt, linkedAt: v.linkedAt, scope: v.scope || 'accounts' }])); }
   importLinks(obj) {
     if (!this.enabled || !obj || typeof obj !== 'object') return 0;
     let n = 0;
@@ -134,7 +136,7 @@ export class CTraderLink {
       const id = Number(k);
       if (!Number.isInteger(id) || !v || typeof v.enc !== 'string') continue;
       try { const t = JSON.parse(decryptToken(v.enc, this.key)); if (typeof t.a !== 'string') continue; } catch { continue; }   // wrong key or damaged: skipped
-      this.links.set(id, { enc: v.enc, expiresAt: Number(v.expiresAt) || 0, linkedAt: Number(v.linkedAt) || this.now() }); n++;
+      this.links.set(id, { enc: v.enc, expiresAt: Number(v.expiresAt) || 0, linkedAt: Number(v.linkedAt) || this.now(), scope: v.scope === 'trading' ? 'trading' : 'accounts' }); n++;
     }
     return n;
   }
@@ -207,6 +209,37 @@ export class CTraderLink {
       o.count++; if (o.samples.length < 2) o.samples.push({ fields: Object.keys(d.payload || {}).slice(0, 40), body: redact(d.payload || {}) });
     }
     return rep;
+  }
+
+  // The person's cTrader accounts with balances (cached 10 seconds). Read-only calls: the card in the app uses it.
+  async accounts(tgId) {
+    const hit = this.acache && this.acache.get(tgId);
+    if (hit && this.now() - hit.at < 10000) return hit.out;
+    const token = await this.accessToken(tgId);
+    if (!token) return { linked: false, expired: this.links.has(tgId) ? false : undefined };
+    const st = this.status(tgId), out = { linked: true, scope: st.scope, expiresAt: st.expiresAt, accounts: [] };
+    let list = null;
+    for (const env of ['live', 'demo']) {
+      const ses = new CtSession(this.wsImpl, this.urlFor(env));
+      try {
+        await ses.connect();
+        const app = await ses.ask(PT.APP_AUTH_REQ, { clientId: this.clientId, clientSecret: this.clientSecret });
+        if (isError(app)) { out.error = 'cTrader refused the app login.'; continue; }
+        if (!list) { const l = await ses.ask(PT.ACCOUNTS_BY_TOKEN_REQ, { accessToken: token }); if (isError(l)) { out.error = 'Could not list your accounts.'; continue; } list = l.payload; out.permission = list.permissionScope; }
+        for (const a of (list.ctidTraderAccount || []).filter((x) => !!x.isLive === (env === 'live'))) {
+          const row = { id: a.ctidTraderAccountId, live: !!a.isLive, login: a.traderLogin, broker: a.brokerTitleShort };
+          out.accounts.push(row);
+          const au = await ses.ask(PT.ACCOUNT_AUTH_REQ, { ctidTraderAccountId: a.ctidTraderAccountId, accessToken: token });
+          if (isError(au)) { row.error = 'Could not open this account.'; continue; }
+          const tr = await ses.ask(PT.TRADER_REQ, { ctidTraderAccountId: a.ctidTraderAccountId });
+          if (!isError(tr) && tr.payload.trader) { const t = tr.payload.trader; row.balance = Number(t.balance) / 10 ** (Number(t.moneyDigits) || 2); row.hedged = t.accountType === 0 || t.accountType === 'HEDGED'; }
+        }
+      } catch { out.error = 'Could not reach cTrader right now.'; }
+      finally { ses.close(); }
+    }
+    if (!this.acache) this.acache = new Map();
+    if (!out.error) this.acache.set(tgId, { at: this.now(), out });
+    return out;
   }
 
   // ---- the follower-side test (DEMO ONLY): the smallest market order on a major pair, then stop loss and take profit on the new position, then close it.
