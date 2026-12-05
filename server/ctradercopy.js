@@ -19,6 +19,7 @@ const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
 const sideNum = (v) => (v === 'SELL' || v === 2 || v === '2' ? 2 : 1);
 const isSlTp = (o) => o && (o.orderType === 4 || o.orderType === 'STOP_LOSS_TAKE_PROFIT');
 const OPENISH = ['open', 'opening', 'close_failed'];
+export const COPY_LABEL = 'bjeff-copy';   // every order this engine places carries it, and cTrader echoes it back in the position's tradeData: that is how a copy is told apart from the person's own trade
 
 export class CTraderCopyEngine {
   constructor({ social, ctrader, mode = 'off', notify = async () => {}, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console, settleMs = 6000 } = {}) {
@@ -114,6 +115,7 @@ export class CTraderCopyEngine {
       if (w.open.has(id)) return;                                                // already known (also protects against a repeated event)
       const info = { symbolId: td.symbolId, symbol: w.symbols.get(String(td.symbolId)) || String(td.symbolId), side: sideNum(td.tradeSide), volume: num(td.volume), price: num(pos.price), stopLoss: num(pos.stopLoss), takeProfit: num(pos.takeProfit) };
       w.open.set(id, info);
+      if (td.label === COPY_LABEL) return;                                       // a copy this engine placed on a person who is also a master: never copied on to their followers
       return void this.#fanOut(m, id, info).catch((e) => this.log.warn?.('ctrader copy: fan-out failed:', e.message));
     }
     if ((et === 'ORDER_ACCEPTED' || et === 'ORDER_REPLACED') && isSlTp(ord) && nameOf(POSITION, pos.positionStatus) === 'OPEN') return this.#masterSlTp(m, id, num(pos.stopLoss), num(pos.takeProfit));
@@ -234,7 +236,7 @@ export class CTraderCopyEngine {
       if (!sym) throw new Error('Could not read the symbol rules.');
       const size = this.#size(info, t, mBal, f.balance, { ...sym, symbol: info.symbol });
       if (size.reason) throw new Error(size.reason);
-      const ord = await f.ses.ask(PT.NEW_ORDER_REQ, { ctidTraderAccountId: f.id, symbolId: Number(hit.symbolId), orderType: 1, tradeSide: info.side, volume: size.volume, label: 'bjeff-copy', comment: `copy ${m}:${masterPos}`.slice(0, 40) });
+      const ord = await f.ses.ask(PT.NEW_ORDER_REQ, { ctidTraderAccountId: f.id, symbolId: Number(hit.symbolId), orderType: 1, tradeSide: info.side, volume: size.volume, label: COPY_LABEL, comment: `copy ${m}:${masterPos}`.slice(0, 40) });
       if (isError(ord) || (ord.payload && ord.payload.errorCode)) throw new Error(errorText(ord));
       f.events.push(ord);
       const fill = await this.#waitFor(f.events, (e) => e.payloadType === PT.EXECUTION_EVENT && nameOf(EXEC, e.payload.executionType) === 'ORDER_FILLED' && e.payload.position && !(e.payload.order && e.payload.order.closingOrder), this.settleMs);

@@ -22,6 +22,7 @@ export class CopyEngine {
     this.offers = new Map();     // offer id -> offer (in memory only: they last 60 seconds)
     this.loss = new Map();       // follower id -> { day, spent }
     this.recent = new Map();     // follower id -> last 20 results
+    this.placing = new Map();    // follower id -> promises of copies being placed right now (see #fanOut)
     this.onChange = null; this.timer = null; this.syncing = false;
   }
   #changed() { try { this.onChange && this.onChange(); } catch { /* saving must never break trading */ } }
@@ -103,7 +104,13 @@ export class CopyEngine {
   }
 
   // ---- a master opened a trade
+  // A person can be a master and a follower at once. The copies this engine places on their account show up in their own contract stream, and must never be copied
+  // on to their followers (or two people following each other would bounce one trade back and forth). A copy's contract can be seen before its purchase is recorded,
+  // so first wait for any copy still being placed on this person's account, then skip the contract if it is one of ours.
+  #isCopyContract(person, contractId) { for (const c of this.copies.values()) if (c.follower === person && c.contractId === contractId) return true; return false; }
   async #fanOut(m, c) {
+    await Promise.all(this.placing.get(m) || []);
+    if (this.#isCopyContract(m, c.contract_id)) return;
     const feed = this.social.feedOf(m);
     for (const t of this.social.copyTargets(m)) {
       const why = this.#blocked(t, feed);
@@ -164,14 +171,19 @@ export class CopyEngine {
     const copy = { key, follower: t.follower, master: m, masterContract: c.contract_id, account: t.account, symbol: c.underlying_symbol, type: c.contract_type, multiplier: c.multiplier,
       stake: t.stake, state: 'opening', openedAt: this.now(), via, failures: 0 };
     this.copies.set(key, copy);                                                // reserved at once so a repeat cannot double copy
-    const r = await this.#buy(t, c);
+    let release; const gate = new Promise((r) => { release = r; });             // anything this person does as a master waits for this copy to be recorded
+    this.placing.set(t.follower, [...(this.placing.get(t.follower) || []), gate]);
+    const open = () => { release(); const left = (this.placing.get(t.follower) || []).filter((x) => x !== gate); left.length ? this.placing.set(t.follower, left) : this.placing.delete(t.follower); };   // only AFTER the contract id is recorded
+    let r;
+    try { r = await this.#buy(t, c); } catch (e) { r = { ok: false, reason: e.message }; }
     if (!r.ok) {
-      this.copies.delete(key);
+      this.copies.delete(key); open();
       this.#record(t.follower, { state: 'failed', reason: r.reason, symbol: c.underlying_symbol, type: c.contract_type, master: m });
       this.#say(t.follower, `Could not copy ${this.social.nameOf(m)}'s trade on ${c.underlying_symbol}: ${r.reason}`);
       return { ok: false, reason: r.reason };
     }
     Object.assign(copy, { state: 'open', contractId: r.contractId, buyPrice: r.buyPrice, noLimits: r.noLimits });
+    open();
     this.#changed();
     this.#say(t.follower, `Copied ${this.social.nameOf(m)}: ${c.contract_type === 'MULTUP' ? 'UP' : 'DOWN'} ${c.underlying_symbol} x${c.multiplier}, stake ${t.stake} (${t.account}).${r.noLimits ? ' Deriv did not accept take profit and stop loss for this stake, so it only has the automatic stop-out.' : ''}`);
     const w = this.watchers.get(m);
