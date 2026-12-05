@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CTraderLink, AUTH_URL, TOKEN_URL } from '../server/ctraderlink.js';
+import { CTraderLink, AUTH_URL, TOKEN_URL, matchSymbols } from '../server/ctraderlink.js';
 import { CtSession, PT } from '../server/ctraderws.js';
 import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
@@ -282,10 +282,12 @@ function fakeCtOrder(o = {}) {
           ctidTraderAccount: [{ ctidTraderAccountId: 111, isLive: true, traderLogin: 5001, brokerTitleShort: 'Deriv' }, ...(o.noDemo ? [] : [{ ctidTraderAccountId: 222, isLive: false, traderLogin: 9001, brokerTitleShort: 'Deriv' }])] });
         case PT.ACCOUNT_AUTH_REQ: return this.reply(m, PT.ACCOUNT_AUTH_RES, { ctidTraderAccountId: p.ctidTraderAccountId });
         case PT.TRADER_REQ: return this.reply(m, PT.TRADER_RES, { trader: { balance: bal, moneyDigits: 2 } });
-        case PT.SYMBOLS_REQ: return this.reply(m, PT.SYMBOLS_RES, { symbol: [{ symbolId: 7, symbolName: 'XAUUSD' }, { symbolId: 1, symbolName: 'EURUSD' }] });
+        case PT.SYMBOLS_REQ: return this.reply(m, PT.SYMBOLS_RES, { symbol: [{ symbolId: 7, symbolName: 'XAUUSD', description: 'Gold vs US Dollar' }, { symbolId: 1, symbolName: 'EURUSD', description: 'Euro vs US Dollar' },
+          { symbolId: 301, symbolName: 'Volatility 75 Index', description: 'Volatility 75 Index' }, { symbolId: 302, symbolName: 'Volatility 75 (1s) Index', description: 'Synthetic 1 second' }, { symbolId: 303, symbolName: 'VOL10', description: 'Volatility 10 Index' }] });
         case PT.SYMBOL_BY_ID_REQ: return this.reply(m, PT.SYMBOL_BY_ID_RES, { symbol: [{ symbolId: p.symbolId[0], digits: 5, minVolume: o.minVolume ?? 100000, stepVolume: 100000, maxVolume: 10000000, lotSize: 10000000 }] });
         case PT.NEW_ORDER_REQ:
           if (o.rejectOrder) return this.reply(m, PT.ERROR_RES, { errorCode: 'TRADING_BAD_VOLUME', description: 'no' });
+          if (o.marketClosed) return this.reply(m, PT.ERROR_RES, { errorCode: 'MARKET_CLOSED', description: 'The market is closed' });
           pos = { positionId: 900, volume: p.volume };
           this.reply(m, PT.EXECUTION_EVENT, { executionType: 2, position: { positionId: 900, positionStatus: 3, tradeData: { symbolId: p.symbolId, volume: 0, tradeSide: p.tradeSide } }, order: { orderId: 5, closingOrder: false } });
           if (!o.noFill) this.push({ executionType: 3, position: { positionId: 900, price: 1.1, positionStatus: 1, tradeData: { symbolId: p.symbolId, volume: p.volume, tradeSide: p.tradeSide } }, order: { orderId: 5, closingOrder: false }, deal: { dealId: 8 } }, 5);
@@ -388,5 +390,70 @@ test('routes: order test needs a login and a linked account, runs one at a time,
     assert.equal((await post(5)).status, 429);
     const ok = await w; assert.equal(ok.status, 200); assert.equal((await ok.json()).demoOnly, true);
     const again = await post(5); assert.equal(again.status, 429); assert.match((await again.json()).error, /Wait \d+ seconds/);
+  } finally { await app.stop(); }
+});
+
+test('symbols: typed text picks an exact name first, then names starting with it, containing it, then descriptions; blank means the default forex pairs', () => {
+  const list = [{ id: 1, name: 'EURUSD', description: 'Euro vs US Dollar' }, { id: 301, name: 'Volatility 75 Index', description: '' }, { id: 302, name: 'Volatility 75 (1s) Index', description: '' },
+    { id: 303, name: 'VOL10', description: 'Volatility 10 Index' }, { id: 304, name: 'Crash 500', description: 'Synthetic crash index' }];
+  assert.equal(matchSymbols(list, '').pick.name, 'EURUSD');
+  assert.equal(matchSymbols(list, 'volatility 75 index').pick.id, 301);                         // exact, any case
+  const m = matchSymbols(list, 'Volatility 75'); assert.equal(m.pick.id, 301); assert.deepEqual(m.others.map((x) => x.id), [302]);   // starts-with, the other is listed
+  assert.equal(matchSymbols(list, 'vol10').pick.id, 303);
+  assert.equal(matchSymbols(list, 'volatility 10').pick.id, 303);                               // found through its description
+  assert.equal(matchSymbols(list, 'crash').pick.id, 304);
+  assert.equal(matchSymbols(list, 'nothing like this').pick, null);
+  assert.equal(matchSymbols([{ id: 9, name: 'XAUUSD', description: '' }], '').pick, null);      // no default pair on this account
+  assert.equal(matchSymbols(list, '   ').pick.name, 'EURUSD');
+});
+
+test('order test: a typed symbol (a volatility index) is traded instead of EURUSD, and what else matched is shown', async () => {
+  const fake = fakeCtOrder(), l = await linked(fake);
+  const r = await l.orderTest(5, { settleMs: 400, symbol: 'Volatility 75' });
+  assert.deepEqual(r.steps.filter((x) => !x.ok), []);
+  assert.equal(fake.of(PT.NEW_ORDER_REQ)[0].payload.symbolId, 301);
+  assert.equal(r.symbol.name, 'Volatility 75 Index'); assert.equal(r.symbol.symbolId, 301);
+  const find = r.steps.find((x) => /find the symbol/.test(x.name)); assert.match(find.detail, /Volatility 75 Index/); assert.match(find.detail, /also matched: Volatility 75 \(1s\) Index/);
+  assert.deepEqual(fake.log.urls, ['wss://demo.ctraderapi.com:5036']);                          // still the demo connection only
+});
+
+test('order test: a symbol that matches nothing sends nothing and says how to look it up', async () => {
+  const fake = fakeCtOrder(), l = await linked(fake);
+  const r = await l.orderTest(5, { settleMs: 100, symbol: 'Zzz Nothing' });
+  assert.equal(r.steps.at(-1).ok, false); assert.match(r.steps.at(-1).detail, /Search symbols/); assert.equal(fake.of(PT.NEW_ORDER_REQ).length, 0);
+});
+
+test('order test: a closed market (the weekend) is reported plainly and nothing is left open', async () => {
+  const fake = fakeCtOrder({ marketClosed: true }), l = await linked(fake);
+  const r = await l.orderTest(5, { settleMs: 100 });
+  assert.match(r.steps.at(-1).detail, /MARKET_CLOSED/); assert.equal(fake.of(PT.CLOSE_POSITION_REQ).length, 0);
+});
+
+test('symbol search: read-only, demo account only, filters by name or description, and shows the total', async () => {
+  const fake = fakeCtOrder({ scope: 'SCOPE_VIEW' }), l = await linked(fake);                    // works with the read-only login
+  const r = await l.symbols(5, 'volatility');
+  assert.deepEqual(r.steps.filter((x) => !x.ok), []);
+  assert.deepEqual(r.matches.map((m) => m.name).sort(), ['VOL10', 'Volatility 75 (1s) Index', 'Volatility 75 Index']); assert.equal(r.total, 5);
+  assert.equal((await l.symbols(5, '')).matches.length, 5);
+  assert.deepEqual(fake.log.urls, ['wss://demo.ctraderapi.com:5036', 'wss://demo.ctraderapi.com:5036']);
+  assert.deepEqual([...new Set(fake.of(PT.ACCOUNT_AUTH_REQ).map((q) => q.payload.ctidTraderAccountId))], [222]);
+  const types = new Set(fake.log.requests.map((q) => q.payloadType)); assert.ok(!types.has(PT.NEW_ORDER_REQ) && !types.has(PT.CLOSE_POSITION_REQ) && !types.has(PT.AMEND_POSITION_SLTP_REQ));
+  assert.equal((await mk().symbols(9, 'x')).steps[0].ok, false);
+  const none = fakeCtOrder({ noDemo: true }); assert.match((await (await linked(none)).symbols(5, 'x')).steps.at(-1).detail, /no demo account/);
+});
+
+test('routes: symbol search needs a login and a linked account, is throttled, and the order test takes a symbol', async () => {
+  const fake = fakeCtOrder(), ct = await linked(fake);
+  const cfg = { botToken: TOKEN, webappUrl: '', port: 0, dbPath: ':memory:', requireAuth: true, pollSeconds: 60, derivUrls: [], derivAppId: '1', probeSettleMs: 400 };
+  const app = createApp({ cfg, store: new Store(':memory:'), deriv: { close() {} }, ctrader: ct, bot: { send() {}, stop() {}, poll() {}, setMenuButton() { return Promise.resolve(); } }, log: quiet, background: false });
+  const port = await app.start(0), base = `http://127.0.0.1:${port}`;
+  const hdr = (id) => ({ 'x-telegram-init-data': login(id), 'content-type': 'application/json' });
+  try {
+    assert.equal((await fetch(`${base}/api/ctrader/symbols?q=vol`)).status, 401);
+    assert.equal((await fetch(`${base}/api/ctrader/symbols?q=vol`, { headers: hdr(99) })).status, 400);
+    const ok = await fetch(`${base}/api/ctrader/symbols?q=volatility%2075`, { headers: hdr(5) }); assert.equal(ok.status, 200); assert.equal((await ok.json()).matches.length, 2);
+    assert.equal((await fetch(`${base}/api/ctrader/symbols?q=vol`, { headers: hdr(5) })).status, 429);
+    const t = await fetch(`${base}/api/ctrader/order-test`, { method: 'POST', headers: hdr(5), body: JSON.stringify({ symbol: 'VOL10' }) });
+    assert.equal(t.status, 200); assert.equal(fake.of(PT.NEW_ORDER_REQ)[0].payload.symbolId, 303);
   } finally { await app.stop(); }
 });
