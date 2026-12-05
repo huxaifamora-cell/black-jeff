@@ -9,7 +9,6 @@ import { CtSession, PT, isError, errorText } from './ctraderws.js';
 
 export const AUTH_URL = 'https://id.ctrader.com/my/settings/openapi/grantingaccess/';
 export const TOKEN_URL = 'https://openapi.ctrader.com/apps/token';
-const ORDER_TEST_MAX_VOLUME = 500000;   // 5000 units (0.05 lot of a major pair): the test never goes above this, whatever the symbol's minimum is
 const hostFor = (env) => `wss://${env}.ctraderapi.com:5036`;
 // Names of the events seen while watching an account (numbers from cTrader's own message list), and the readable names of the enums used in them.
 const PT_NAMES = { [PT.EXECUTION_EVENT]: 'execution event', 2132: 'order error event', 2107: 'trailing stop change', 2141: 'margin change', 2147: 'login ended (token invalidated)',
@@ -170,7 +169,7 @@ export class CTraderLink {
 
   // ---- the follower-side test (DEMO ONLY): the smallest market order on a major pair, then stop loss and take profit on the new position, then close it.
   // Needs a login with the "trading" scope. Safety: only the demo connection and an account with isLive false are ever used; a read-only login is refused before
-  // anything is sent; the order volume is the symbol's minimum and is refused if even that is above ORDER_TEST_MAX_VOLUME.
+  // anything is sent; the order volume is always the symbol's own smallest allowed size (no extra cap).
   async orderTest(tgId, { settleMs = 6000 } = {}) {
     const rep = { demoOnly: true, steps: [], executions: [], events: {}, balance: {} };
     const step = (name, ok, detail) => { rep.steps.push({ name, ok, ...(detail ? { detail } : {}) }); return ok; };
@@ -208,7 +207,7 @@ export class CTraderLink {
       const sym = det.payload && det.payload.symbol && det.payload.symbol[0];
       volume = Number(sym && sym.minVolume);
       rep.symbol = { name: wanted[1], symbolId, minVolume: sym && sym.minVolume, stepVolume: sym && sym.stepVolume, maxVolume: sym && sym.maxVolume, digits: sym && sym.digits, lotSize: sym && sym.lotSize };
-      if (!step('smallest allowed size', volume > 0 && volume <= ORDER_TEST_MAX_VOLUME, volume > 0 && volume <= ORDER_TEST_MAX_VOLUME ? `volume ${volume} (in hundredths of a unit)` : `The minimum size (${volume}) is not usable or is above the test limit (${ORDER_TEST_MAX_VOLUME}). Nothing was sent.`)) return rep;
+      if (!step('smallest allowed size', Number.isFinite(volume) && volume > 0, Number.isFinite(volume) && volume > 0 ? `volume ${volume} (in hundredths of a unit, so ${volume / 100} units)` : `cTrader gave no usable minimum size (${sym && sym.minVolume}). Nothing was sent.`)) return rep;
 
       const ord = await ses.ask(PT.NEW_ORDER_REQ, { ctidTraderAccountId: id, symbolId, orderType: 1, tradeSide: 1, volume, comment: 'bjeff demo test', label: 'bjeff-test' });
       events.push(ord);
