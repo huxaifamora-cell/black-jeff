@@ -9,8 +9,23 @@ import { CtSession, PT, isError, errorText } from './ctraderws.js';
 
 export const AUTH_URL = 'https://id.ctrader.com/my/settings/openapi/grantingaccess/';
 export const TOKEN_URL = 'https://openapi.ctrader.com/apps/token';
+const ORDER_TEST_MAX_VOLUME = 500000;   // 5000 units (0.05 lot of a major pair): the test never goes above this, whatever the symbol's minimum is
 const hostFor = (env) => `wss://${env}.ctraderapi.com:5036`;
-const PT_NAMES = { [PT.EXECUTION_EVENT]: 'execution event', 2132: 'order error event', 2131: 'trailing stop change', 2141: 'margin change', 2136: 'trader update' };   // the ones seen while watching an account
+// Names of the events seen while watching an account (numbers from cTrader's own message list), and the readable names of the enums used in them.
+const PT_NAMES = { [PT.EXECUTION_EVENT]: 'execution event', 2132: 'order error event', 2107: 'trailing stop change', 2141: 'margin change', 2147: 'login ended (token invalidated)',
+  2148: 'client disconnected', 2164: 'account disconnected', 2131: 'price tick' };
+const EXEC = { 2: 'ORDER_ACCEPTED', 3: 'ORDER_FILLED', 4: 'ORDER_REPLACED', 5: 'ORDER_CANCELLED', 6: 'ORDER_EXPIRED', 7: 'ORDER_REJECTED', 8: 'ORDER_CANCEL_REJECTED', 9: 'SWAP', 10: 'DEPOSIT_WITHDRAW', 11: 'ORDER_PARTIAL_FILL', 12: 'BONUS_DEPOSIT_WITHDRAW' };
+const SIDE = { 1: 'BUY', 2: 'SELL' }, POSITION = { 1: 'OPEN', 2: 'CLOSED', 3: 'CREATED', 4: 'ERROR' };
+const nameOf = (map, v) => (typeof v === 'string' ? v : (map[v] || v));
+// One execution event, boiled down: what happened, to which position, and (on a closing fill) the money result (grossProfit + swap + commission, scaled by moneyDigits).
+function execInfo(p, names, atSecond) {
+  const pos = p.position || {}, td = pos.tradeData || {}, ord = p.order || {}, cpd = (p.deal && p.deal.closePositionDetail) || {};
+  const digits = Number(cpd.moneyDigits) || 2;
+  return { atSecond, executionType: p.executionType, executionName: nameOf(EXEC, p.executionType), positionId: pos.positionId, symbol: names.get(String(td.symbolId)) || td.symbolId,
+    side: td.tradeSide, sideName: nameOf(SIDE, td.tradeSide), volume: td.volume, price: pos.price, stopLoss: pos.stopLoss, takeProfit: pos.takeProfit, positionStatus: pos.positionStatus,
+    statusName: nameOf(POSITION, pos.positionStatus), closingOrder: ord.closingOrder, orderType: ord.orderType, isServerEvent: p.isServerEvent, hasDeal: !!p.deal, hasOrder: !!p.order, errorCode: p.errorCode,
+    netProfit: cpd.grossProfit !== undefined ? (Number(cpd.grossProfit) + Number(cpd.swap || 0) + Number(cpd.commission || 0)) / 10 ** digits : undefined };
+}
 
 export class CTraderLink {
   constructor({ clientId = '', clientSecret = '', redirect = '', key = '', scope = 'accounts', now = () => Date.now(), fetchImpl = (...a) => fetch(...a), wsImpl = globalThis.WebSocket,
@@ -124,11 +139,7 @@ export class CTraderLink {
       events.push(d);
       const at = Math.round((Date.now() - t0) / 1000), p = d.payload || {};
       if (rep.timeline.length < 40) rep.timeline.push({ atSecond: at, type: PT_NAMES[d.payloadType] || `type ${d.payloadType}`, executionType: p.executionType });
-      if (d.payloadType === PT.EXECUTION_EVENT && rep.executions.length < 20) {
-        const pos = p.position || {}, td = pos.tradeData || {};
-        rep.executions.push({ atSecond: at, executionType: p.executionType, positionId: pos.positionId, symbol: names.get(String(td.symbolId)) || td.symbolId, side: td.tradeSide, volume: td.volume,
-          price: pos.price, stopLoss: pos.stopLoss, takeProfit: pos.takeProfit, positionStatus: pos.positionStatus, hasDeal: !!p.deal, hasOrder: !!p.order });
-      }
+      if (d.payloadType === PT.EXECUTION_EVENT && rep.executions.length < 20) rep.executions.push(execInfo(p, names, at));
     } });
     try {
       await ses.connect(); step(`connected (${e})`, true);
@@ -150,6 +161,90 @@ export class CTraderLink {
       rep.positions.after = await count();
     } catch (err) { step('watch stopped', false, err.message); }
     finally { ses.close(); }
+    for (const d of events) {
+      const t = PT_NAMES[d.payloadType] || `type ${d.payloadType}`, o = rep.events[t] || (rep.events[t] = { count: 0, samples: [] });
+      o.count++; if (o.samples.length < 2) o.samples.push({ fields: Object.keys(d.payload || {}).slice(0, 40), body: redact(d.payload || {}) });
+    }
+    return rep;
+  }
+
+  // ---- the follower-side test (DEMO ONLY): the smallest market order on a major pair, then stop loss and take profit on the new position, then close it.
+  // Needs a login with the "trading" scope. Safety: only the demo connection and an account with isLive false are ever used; a read-only login is refused before
+  // anything is sent; the order volume is the symbol's minimum and is refused if even that is above ORDER_TEST_MAX_VOLUME.
+  async orderTest(tgId, { settleMs = 6000 } = {}) {
+    const rep = { demoOnly: true, steps: [], executions: [], events: {}, balance: {} };
+    const step = (name, ok, detail) => { rep.steps.push({ name, ok, ...(detail ? { detail } : {}) }); return ok; };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const token = await this.accessToken(tgId);
+    if (!step('cTrader login', !!token, token ? undefined : 'Not linked, or the login ended. Link cTrader again.')) return rep;
+    const events = [], t0 = Date.now(); let names = new Map();
+    const ses = new CtSession(this.wsImpl, this.urlFor('demo'), { onEvent: (d) => events.push(d) });
+    const waitFor = async (pred, ms) => { const end = Date.now() + ms; while (Date.now() < end) { const hit = events.find(pred); if (hit) return hit; await sleep(20); } return null; };
+    const isExec = (e, types) => e.payloadType === PT.EXECUTION_EVENT && e.payload && types.includes(nameOf(EXEC, e.payload.executionType));
+    let id = null, positionId = null, volume = 0, closed = false;
+    try {
+      await ses.connect(); step('connected (demo)', true);
+      const app = await ses.ask(PT.APP_AUTH_REQ, { clientId: this.clientId, clientSecret: this.clientSecret });
+      if (!step('app login', !isError(app), isError(app) ? errorText(app) : undefined)) return rep;
+      const l = await ses.ask(PT.ACCOUNTS_BY_TOKEN_REQ, { accessToken: token });
+      if (!step('list accounts', !isError(l), isError(l) ? errorText(l) : undefined)) return rep;
+      const scope = String(l.payload.permissionScope);
+      if (!step('this login can trade', scope === '1' || scope === 'SCOPE_TRADE', scope === '1' || scope === 'SCOPE_TRADE' ? undefined : `It is read-only (permission ${scope}). Set CTRADER_SCOPE=trading, redeploy, then Unlink and Link cTrader again. Nothing was sent.`)) return rep;
+      const acct = (l.payload.ctidTraderAccount || []).find((x) => !x.isLive);
+      if (!step('find a DEMO account', !!acct, acct ? `account ${acct.ctidTraderAccountId}` : 'This login has no demo account. Nothing was sent.')) return rep;
+      id = acct.ctidTraderAccountId;
+      const au = await ses.ask(PT.ACCOUNT_AUTH_REQ, { ctidTraderAccountId: id, accessToken: token });
+      if (!step('account login', !isError(au), isError(au) ? errorText(au) : undefined)) return rep;
+      const tr0 = await ses.ask(PT.TRADER_REQ, { ctidTraderAccountId: id });
+      const digits = Number(tr0.payload && tr0.payload.trader && tr0.payload.trader.moneyDigits) || 2;
+      const bal = (r) => (r && r.payload && r.payload.trader ? Number(r.payload.trader.balance) / 10 ** digits : null);
+      rep.balance.before = bal(tr0);
+      const sy = await ses.ask(PT.SYMBOLS_REQ, { ctidTraderAccountId: id });
+      names = new Map(((sy.payload && sy.payload.symbol) || []).map((x) => [String(x.symbolId), x.symbolName]));
+      const wanted = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD'].map((n) => [...names].find(([, v]) => v === n)).find(Boolean);
+      if (!step('find a major pair', !!wanted, wanted ? wanted[1] : 'None of EURUSD, GBPUSD, USDJPY, AUDUSD is available. Nothing was sent.')) return rep;
+      const symbolId = Number(wanted[0]);
+      const det = await ses.ask(PT.SYMBOL_BY_ID_REQ, { ctidTraderAccountId: id, symbolId: [symbolId] });
+      const sym = det.payload && det.payload.symbol && det.payload.symbol[0];
+      volume = Number(sym && sym.minVolume);
+      rep.symbol = { name: wanted[1], symbolId, minVolume: sym && sym.minVolume, stepVolume: sym && sym.stepVolume, maxVolume: sym && sym.maxVolume, digits: sym && sym.digits, lotSize: sym && sym.lotSize };
+      if (!step('smallest allowed size', volume > 0 && volume <= ORDER_TEST_MAX_VOLUME, volume > 0 && volume <= ORDER_TEST_MAX_VOLUME ? `volume ${volume} (in hundredths of a unit)` : `The minimum size (${volume}) is not usable or is above the test limit (${ORDER_TEST_MAX_VOLUME}). Nothing was sent.`)) return rep;
+
+      const ord = await ses.ask(PT.NEW_ORDER_REQ, { ctidTraderAccountId: id, symbolId, orderType: 1, tradeSide: 1, volume, comment: 'bjeff demo test', label: 'bjeff-test' });
+      events.push(ord);
+      if (!step('send the market order (DEMO)', !isError(ord) && !(ord.payload && ord.payload.errorCode), isError(ord) || (ord.payload && ord.payload.errorCode) ? errorText(ord) : undefined)) return rep;
+      positionId = ord.payload.position && ord.payload.position.positionId;
+      const fill = await waitFor((e) => isExec(e, ['ORDER_FILLED']) && e.payload.position && !(e.payload.order && e.payload.order.closingOrder), settleMs);
+      const err = events.find((e) => e.payloadType === 2132);
+      if (!step('order filled', !!fill, fill ? undefined : (err ? errorText(err) : `No fill within ${settleMs / 1000} seconds.`))) return rep;
+      positionId = fill.payload.position.positionId; volume = Number(fill.payload.position.tradeData.volume) || volume;
+      const price = Number(fill.payload.position.price);
+      step('position opened', true, `position ${positionId}, price ${price}`);
+
+      // A market order cannot carry stop loss / take profit: they are set on the new position with a separate request.
+      const dec = Number(sym.digits) || 5, dist = price * 0.005, round = (n) => Math.round(n * 10 ** dec) / 10 ** dec;
+      const am = await ses.ask(PT.AMEND_POSITION_SLTP_REQ, { ctidTraderAccountId: id, positionId, stopLoss: round(price - dist), takeProfit: round(price + dist) });
+      events.push(am);
+      step('set stop loss and take profit on the position', !isError(am) && !(am.payload && am.payload.errorCode), isError(am) || (am.payload && am.payload.errorCode) ? errorText(am) : `SL ${round(price - dist)}, TP ${round(price + dist)}`);
+      await sleep(Math.min(800, settleMs));
+
+      const cl = await ses.ask(PT.CLOSE_POSITION_REQ, { ctidTraderAccountId: id, positionId, volume });
+      events.push(cl);
+      const shut = await waitFor((e) => isExec(e, ['ORDER_FILLED']) && e.payload.position && String(e.payload.position.positionId) === String(positionId) && (nameOf(POSITION, e.payload.position.positionStatus) === 'CLOSED' || (e.payload.order && e.payload.order.closingOrder)), settleMs);
+      closed = !!shut;
+      step('close the position', closed, closed ? undefined : (isError(cl) ? errorText(cl) : 'No closing fill seen. A last try follows.'));
+      await sleep(300);
+      rep.balance.after = bal(await ses.ask(PT.TRADER_REQ, { ctidTraderAccountId: id }));
+      if (rep.balance.before !== null && rep.balance.after !== null) rep.balance.change = Math.round((rep.balance.after - rep.balance.before) * 100) / 100;
+    } catch (e) { step('test stopped', false, e.message); }
+    finally {
+      if (positionId && !closed && id) {                                  // never leave the demo position open if we can help it
+        try { const r = await ses.ask(PT.CLOSE_POSITION_REQ, { ctidTraderAccountId: id, positionId, volume }, 5000); step('close (last try)', !isError(r) && !(r.payload && r.payload.errorCode), isError(r) ? errorText(r) : undefined); }
+        catch (e) { step('close (last try)', false, e.message); }
+      }
+      ses.close();
+    }
+    rep.executions = events.filter((e) => e.payloadType === PT.EXECUTION_EVENT).slice(0, 20).map((e) => execInfo(e.payload, names, null));
     for (const d of events) {
       const t = PT_NAMES[d.payloadType] || `type ${d.payloadType}`, o = rep.events[t] || (rep.events[t] = { count: 0, samples: [] });
       o.count++; if (o.samples.length < 2) o.samples.push({ fields: Object.keys(d.payload || {}).slice(0, 40), body: redact(d.payload || {}) });
