@@ -12,7 +12,7 @@ const CTraderAcct = (() => {
     if (!rep.linked) {
       el.innerHTML = `<div class="card"><h4>cTrader account</h4>
         <p class="small">Link your cTrader account (Deriv cTrader or another cTrader broker). You sign in on cTrader's own page, so this app never sees your password.</p>
-        <p class="small"><b>To be copied (a master):</b> link read-only. The app can only look, never trade.<br><b>To copy others (a follower):</b> link with the trading permission. Copies are placed on your account.</p>
+        <p class="small"><b>To be copied (a master):</b> link read-only. The app can only look, never trade.<br><b>To copy others (a follower):</b> link with the trading permission. Copies are placed on your account.<br><b>Both?</b> Link with the trading permission: it covers both.</p>
         <div class="row"><button class="btn" id="ctro">Link read-only (be copied)</button><button class="btn" id="cttr">Link with trading (copy others)</button></div>
         ${pending ? '<p class="small">Log in on the cTrader page, then come back here. Your accounts load by themselves.</p>' : ''}</div>`;
       el.querySelector('#ctro').onclick = () => start('accounts');

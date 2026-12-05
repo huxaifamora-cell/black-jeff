@@ -100,7 +100,8 @@ const CopyTab = (() => {
     body.innerHTML = `<div id="ctacct"></div><div id="dacct"></div>
       <div class="card"><h4>Follower</h4>
         <p class="small">${me.follower ? 'Active. You can follow masters and copy their trades.' : 'Switch this on to follow masters and copy their trades.'}</p>
-        <div class="row"><button class="btn" id="rf">${me.follower ? 'Switch off' : 'Activate follower role'}</button></div></div>
+        <div class="row"><button class="btn" id="rf">${me.follower ? 'Switch off' : 'Activate follower role'}</button></div>
+        <p class="small">You can be a follower and a master at the same time. Trades this app copies onto your account for you are never copied on to your own followers, so only the trades you place yourself are passed on.</p></div>
       <div class="card"><h4>Master</h4>
         <p class="small">${mm ? `Active. ${mm.followers} follower${mm.followers === 1 ? '' : 's'}. Others can find and follow you.` : 'Switch this on so others can follow you and copy your trades.'}</p>
         <p class="small">Headline shown to others</p><div class="row"><input id="mh" maxlength="80" placeholder="e.g. V75 multipliers, tight stops" value="${esc(mm ? mm.headline : '')}" style="flex:1;min-width:0"></div>
