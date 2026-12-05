@@ -266,3 +266,120 @@ test('routes: watch needs a login and a linked account, runs one at a time, and 
     const again = await post(5); assert.equal(again.status, 429); assert.match((await again.json()).error, /Wait \d+ seconds/);
   } finally { await app.stop(); }
 });
+
+// ---- the demo order test, against a pretend cTrader. `o` switches behaviours: scope, noDemo, minVolume, rejectOrder, noFill, closeFailures, sltpError.
+function fakeCtOrder(o = {}) {
+  const log = { urls: [], requests: [] }; let bal = 1000000, pos = null, closeFailures = o.closeFailures || 0;
+  class WS {
+    constructor(url) { log.urls.push(url); setTimeout(() => this.onopen && this.onopen(), 0); }
+    reply(m, payloadType, payload) { setTimeout(() => this.onmessage && this.onmessage({ data: JSON.stringify({ clientMsgId: m.clientMsgId, payloadType, payload }) }), 0); }
+    push(payload, ms) { setTimeout(() => this.onmessage && this.onmessage({ data: JSON.stringify({ payloadType: PT.EXECUTION_EVENT, payload }) }), ms); }
+    send(raw) {
+      const m = JSON.parse(raw); if (m.payloadType === 51) return; const p = m.payload || {}; log.requests.push({ payloadType: m.payloadType, payload: p });
+      switch (m.payloadType) {
+        case PT.APP_AUTH_REQ: return this.reply(m, PT.APP_AUTH_RES, {});
+        case PT.ACCOUNTS_BY_TOKEN_REQ: return this.reply(m, PT.ACCOUNTS_BY_TOKEN_RES, { permissionScope: o.scope === undefined ? 'SCOPE_TRADE' : o.scope,
+          ctidTraderAccount: [{ ctidTraderAccountId: 111, isLive: true, traderLogin: 5001, brokerTitleShort: 'Deriv' }, ...(o.noDemo ? [] : [{ ctidTraderAccountId: 222, isLive: false, traderLogin: 9001, brokerTitleShort: 'Deriv' }])] });
+        case PT.ACCOUNT_AUTH_REQ: return this.reply(m, PT.ACCOUNT_AUTH_RES, { ctidTraderAccountId: p.ctidTraderAccountId });
+        case PT.TRADER_REQ: return this.reply(m, PT.TRADER_RES, { trader: { balance: bal, moneyDigits: 2 } });
+        case PT.SYMBOLS_REQ: return this.reply(m, PT.SYMBOLS_RES, { symbol: [{ symbolId: 7, symbolName: 'XAUUSD' }, { symbolId: 1, symbolName: 'EURUSD' }] });
+        case PT.SYMBOL_BY_ID_REQ: return this.reply(m, PT.SYMBOL_BY_ID_RES, { symbol: [{ symbolId: p.symbolId[0], digits: 5, minVolume: o.minVolume ?? 100000, stepVolume: 100000, maxVolume: 10000000, lotSize: 10000000 }] });
+        case PT.NEW_ORDER_REQ:
+          if (o.rejectOrder) return this.reply(m, PT.ERROR_RES, { errorCode: 'TRADING_BAD_VOLUME', description: 'no' });
+          pos = { positionId: 900, volume: p.volume };
+          this.reply(m, PT.EXECUTION_EVENT, { executionType: 2, position: { positionId: 900, positionStatus: 3, tradeData: { symbolId: p.symbolId, volume: 0, tradeSide: p.tradeSide } }, order: { orderId: 5, closingOrder: false } });
+          if (!o.noFill) this.push({ executionType: 3, position: { positionId: 900, price: 1.1, positionStatus: 1, tradeData: { symbolId: p.symbolId, volume: p.volume, tradeSide: p.tradeSide } }, order: { orderId: 5, closingOrder: false }, deal: { dealId: 8 } }, 5);
+          return;
+        case PT.AMEND_POSITION_SLTP_REQ:
+          return o.sltpError ? this.reply(m, PT.ERROR_RES, { errorCode: 'POSITION_NOT_FOUND', description: 'x' }) : this.reply(m, PT.EXECUTION_EVENT, { executionType: 4, position: { positionId: p.positionId, stopLoss: p.stopLoss, takeProfit: p.takeProfit, positionStatus: 1, tradeData: { symbolId: 1, volume: pos.volume, tradeSide: 1 } } });
+        case PT.CLOSE_POSITION_REQ:
+          if (closeFailures > 0) { closeFailures--; return this.reply(m, PT.ERROR_RES, { errorCode: 'TRADING_BAD_STOPS', description: 'later' }); }
+          bal -= 170; pos = null;
+          this.reply(m, PT.EXECUTION_EVENT, { executionType: 2, position: { positionId: p.positionId, positionStatus: 1, tradeData: { symbolId: 1, volume: p.volume, tradeSide: 1 } }, order: { orderId: 6, closingOrder: true } });
+          return this.push({ executionType: 3, position: { positionId: p.positionId, price: 1.1001, positionStatus: 2, tradeData: { symbolId: 1, volume: p.volume, tradeSide: 1 } }, order: { orderId: 6, closingOrder: true },
+            deal: { dealId: 9, closePositionDetail: { grossProfit: -150, swap: 0, commission: -20, moneyDigits: 2 } } }, 5);
+        default: return this.reply(m, PT.ERROR_RES, { errorCode: 'INVALID_REQUEST', description: 'unknown' });
+      }
+    }
+    close() { this.onclose && this.onclose(); }
+  }
+  return { WS, log, types: () => log.requests.map((r) => r.payloadType), of: (t) => log.requests.filter((r) => r.payloadType === t) };
+}
+
+test('order test: opens the smallest size on the DEMO account, sets stop loss and take profit afterwards, closes, reports the money result', async () => {
+  const fake = fakeCtOrder(), l = await linked(fake);
+  const r = await l.orderTest(5, { settleMs: 400 });
+  assert.deepEqual(r.steps.filter((s) => !s.ok), []);
+  assert.deepEqual(fake.log.urls, ['wss://demo.ctraderapi.com:5036']);                              // the demo connection only, never live
+  assert.deepEqual(fake.of(PT.ACCOUNT_AUTH_REQ).map((q) => q.payload.ctidTraderAccountId), [222]);  // the demo account, never the live one (111)
+  const order = fake.of(PT.NEW_ORDER_REQ); assert.equal(order.length, 1);
+  assert.deepEqual([order[0].payload.symbolId, order[0].payload.orderType, order[0].payload.tradeSide, order[0].payload.volume], [1, 1, 1, 100000]);   // EURUSD, MARKET, BUY, the minimum
+  assert.equal('stopLoss' in order[0].payload || 'takeProfit' in order[0].payload, false);           // a market order carries no absolute SL/TP
+  const am = fake.of(PT.AMEND_POSITION_SLTP_REQ)[0].payload; assert.equal(am.positionId, 900); assert.ok(am.stopLoss < 1.1 && am.takeProfit > 1.1);
+  assert.deepEqual(fake.of(PT.CLOSE_POSITION_REQ).map((q) => [q.payload.positionId, q.payload.volume]), [[900, 100000]]);
+  assert.ok(fake.types().indexOf(PT.NEW_ORDER_REQ) < fake.types().indexOf(PT.AMEND_POSITION_SLTP_REQ) && fake.types().indexOf(PT.AMEND_POSITION_SLTP_REQ) < fake.types().indexOf(PT.CLOSE_POSITION_REQ));
+  assert.deepEqual([r.balance.before, r.balance.after, r.balance.change], [10000, 9998.3, -1.7]);
+  const closing = r.executions.find((x) => x.closingOrder && x.executionName === 'ORDER_FILLED'); assert.equal(closing.statusName, 'CLOSED'); assert.equal(closing.netProfit, -1.7);
+  assert.equal(r.symbol.name, 'EURUSD'); assert.equal(r.symbol.minVolume, 100000);
+  assert.ok(r.events['execution event'].count >= 4);
+  assert.ok(!JSON.stringify(r).includes('ACC1') && !JSON.stringify(r).includes('SECRET123'));
+});
+
+test('order test: a read-only login is refused before anything is sent', async () => {
+  for (const scope of ['SCOPE_VIEW', 0, '0']) {
+    const fake = fakeCtOrder({ scope }), l = await linked(fake);
+    const r = await l.orderTest(5, { settleMs: 100 });
+    const last = r.steps.at(-1); assert.equal(last.ok, false); assert.match(last.detail, /CTRADER_SCOPE=trading/);
+    assert.equal(fake.of(PT.NEW_ORDER_REQ).length + fake.of(PT.ACCOUNT_AUTH_REQ).length, 0);
+  }
+});
+
+test('order test: a login with no demo account never trades the live one', async () => {
+  const fake = fakeCtOrder({ noDemo: true }), l = await linked(fake);
+  const r = await l.orderTest(5, { settleMs: 100 });
+  assert.match(r.steps.at(-1).detail, /no demo account/); assert.equal(fake.of(PT.ACCOUNT_AUTH_REQ).length, 0); assert.equal(fake.of(PT.NEW_ORDER_REQ).length, 0);
+  assert.equal((await mk().orderTest(9, { settleMs: 10 })).steps[0].ok, false);
+});
+
+test('order test: a minimum size above the safety limit is refused before the order', async () => {
+  const fake = fakeCtOrder({ minVolume: 600000 }), l = await linked(fake);
+  const r = await l.orderTest(5, { settleMs: 100 });
+  assert.equal(r.steps.at(-1).ok, false); assert.match(r.steps.at(-1).detail, /test limit/); assert.equal(fake.of(PT.NEW_ORDER_REQ).length, 0);
+});
+
+test('order test: a rejected order is reported and nothing is closed because nothing opened', async () => {
+  const fake = fakeCtOrder({ rejectOrder: true }), l = await linked(fake);
+  const r = await l.orderTest(5, { settleMs: 100 });
+  assert.match(r.steps.at(-1).detail, /TRADING_BAD_VOLUME/); assert.equal(fake.of(PT.CLOSE_POSITION_REQ).length, 0);
+});
+
+test('order test: if no fill is seen, the position opened by the order is still closed in a last try', async () => {
+  const fake = fakeCtOrder({ noFill: true }), l = await linked(fake);
+  const r = await l.orderTest(5, { settleMs: 150 });
+  assert.ok(r.steps.some((s) => s.name === 'order filled' && !s.ok));
+  assert.equal(fake.of(PT.CLOSE_POSITION_REQ).length, 1); assert.equal(fake.of(PT.CLOSE_POSITION_REQ)[0].payload.positionId, 900);
+});
+
+test('order test: a failed close is tried again at the end; a refused stop loss does not stop the test', async () => {
+  const fake = fakeCtOrder({ closeFailures: 1, sltpError: true }), l = await linked(fake);
+  const r = await l.orderTest(5, { settleMs: 150 });
+  assert.equal(fake.of(PT.CLOSE_POSITION_REQ).length, 2);
+  assert.ok(r.steps.some((s) => s.name === 'set stop loss and take profit on the position' && !s.ok && /POSITION_NOT_FOUND/.test(s.detail)));
+  assert.ok(r.steps.some((s) => s.name === 'close (last try)' && s.ok));
+});
+
+test('routes: order test needs a login and a linked account, runs one at a time, and waits between runs', async () => {
+  const fake = fakeCtOrder(), ct = await linked(fake);
+  const cfg = { botToken: TOKEN, webappUrl: '', port: 0, dbPath: ':memory:', requireAuth: true, pollSeconds: 60, derivUrls: [], derivAppId: '1', probeSettleMs: 400 };
+  const app = createApp({ cfg, store: new Store(':memory:'), deriv: { close() {} }, ctrader: ct, bot: { send() {}, stop() {}, poll() {}, setMenuButton() { return Promise.resolve(); } }, log: quiet, background: false });
+  const port = await app.start(0), base = `http://127.0.0.1:${port}`;
+  const post = (id) => fetch(`${base}/api/ctrader/order-test`, { method: 'POST', headers: { 'x-telegram-init-data': login(id), 'content-type': 'application/json' }, body: '{}' });
+  try {
+    assert.equal((await fetch(`${base}/api/ctrader/order-test`, { method: 'POST' })).status, 401);
+    assert.equal((await post(99)).status, 400);
+    const w = post(5); await new Promise((r) => setTimeout(r, 30));
+    assert.equal((await post(5)).status, 429);
+    const ok = await w; assert.equal(ok.status, 200); assert.equal((await ok.json()).demoOnly, true);
+    const again = await post(5); assert.equal(again.status, 429); assert.match((await again.json()).error, /Wait \d+ seconds/);
+  } finally { await app.stop(); }
+});
