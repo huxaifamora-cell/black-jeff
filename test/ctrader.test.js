@@ -341,10 +341,17 @@ test('order test: a login with no demo account never trades the live one', async
   assert.equal((await mk().orderTest(9, { settleMs: 10 })).steps[0].ok, false);
 });
 
-test('order test: a minimum size above the safety limit is refused before the order', async () => {
-  const fake = fakeCtOrder({ minVolume: 600000 }), l = await linked(fake);
-  const r = await l.orderTest(5, { settleMs: 100 });
-  assert.equal(r.steps.at(-1).ok, false); assert.match(r.steps.at(-1).detail, /test limit/); assert.equal(fake.of(PT.NEW_ORDER_REQ).length, 0);
+test('order test: the symbol\'s own smallest size is always used, however large it is (no extra cap); an unusable minimum is refused', async () => {
+  const big = fakeCtOrder({ minVolume: 600000 }), l = await linked(big);
+  const r = await l.orderTest(5, { settleMs: 400 });
+  assert.deepEqual(r.steps.filter((x) => !x.ok), []);
+  assert.equal(big.of(PT.NEW_ORDER_REQ)[0].payload.volume, 600000); assert.equal(big.of(PT.CLOSE_POSITION_REQ)[0].payload.volume, 600000);
+  assert.deepEqual(big.log.urls, ['wss://demo.ctraderapi.com:5036']); assert.deepEqual(big.of(PT.ACCOUNT_AUTH_REQ).map((q) => q.payload.ctidTraderAccountId), [222]);   // still demo only
+  for (const minVolume of [0, -5, 'abc']) {
+    const f = fakeCtOrder({ minVolume }), l2 = await linked(f);
+    const x = await l2.orderTest(5, { settleMs: 100 });
+    assert.equal(x.steps.at(-1).ok, false); assert.match(x.steps.at(-1).detail, /no usable minimum/); assert.equal(f.of(PT.NEW_ORDER_REQ).length, 0);
+  }
 });
 
 test('order test: a rejected order is reported and nothing is closed because nothing opened', async () => {
