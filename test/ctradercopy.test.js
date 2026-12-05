@@ -22,15 +22,15 @@ function fakeNet() {
   const rules = { 1: { minVolume: 100000, stepVolume: 100000, maxVolume: 10000000 }, 2: { minVolume: 20, stepVolume: 1, maxVolume: 12000 } };
   net.addAccount = (person, { live = false, balance = 1000, hedged = true } = {}) => { const id = (live ? 2000 : 1000) + person; accounts.set(id, { id, person, live, balance, hedged, positions: new Map() }); return id; };
   const acctOf = (person, live) => accounts.get((live ? 2000 : 1000) + person);
-  const pos = (p) => ({ positionId: p.id, price: p.price, stopLoss: p.sl, takeProfit: p.tp, positionStatus: 1, tradeData: { symbolId: p.symbolId, volume: p.volume, tradeSide: p.side } });
+  const pos = (p) => ({ positionId: p.id, price: p.price, stopLoss: p.sl, takeProfit: p.tp, positionStatus: 1, tradeData: { symbolId: p.symbolId, volume: p.volume, tradeSide: p.side, label: p.label } });
   const emit = (acct, payload, except) => { for (const s of sessions) if (s.account === acct.id && !s.closed) setTimeout(() => s.onmessage && s.onmessage({ data: JSON.stringify({ payloadType: PT.EXECUTION_EVENT, payload }) }), 2); };
   const openEvents = (acct, p, replyTo) => {
-    const accepted = { executionType: 2, position: { positionId: p.id, positionStatus: 3, tradeData: { symbolId: p.symbolId, volume: 0, tradeSide: p.side } }, order: { orderId: p.id, closingOrder: false, orderType: 1 } };
-    const filled = { executionType: 3, position: { ...pos(p), tradeData: { symbolId: p.symbolId, volume: p.volume, tradeSide: p.side } }, order: { orderId: p.id, closingOrder: false, orderType: 1 }, deal: { dealId: p.id } };
+    const accepted = { executionType: 2, position: { positionId: p.id, positionStatus: 3, tradeData: { symbolId: p.symbolId, volume: 0, tradeSide: p.side, label: p.label } }, order: { orderId: p.id, closingOrder: false, orderType: 1 } };
+    const filled = { executionType: 3, position: { ...pos(p), tradeData: { symbolId: p.symbolId, volume: p.volume, tradeSide: p.side, label: p.label } }, order: { orderId: p.id, closingOrder: false, orderType: 1 }, deal: { dealId: p.id } };
     return [accepted, filled];
   };
-  net.open = (person, { live = false, symbolId = 2, side = 1, volume = 200, price = 7000, sl, tp, silent = false } = {}) => {
-    const acct = acctOf(person, live), p = { id: ++net.nextId, symbolId, side, volume, price, sl, tp }; acct.positions.set(p.id, p);
+  net.open = (person, { live = false, symbolId = 2, side = 1, volume = 200, price = 7000, sl, tp, label, silent = false } = {}) => {
+    const acct = acctOf(person, live), p = { id: ++net.nextId, symbolId, side, volume, price, sl, tp, label }; acct.positions.set(p.id, p);
     if (!silent) for (const e of openEvents(acct, p)) emit(acct, e);
     return p.id;
   };
@@ -64,7 +64,7 @@ function fakeNet() {
         case PT.NEW_ORDER_REQ: {
           if (scopes.get(this.person) !== 'SCOPE_TRADE') return err('OA_AUTH_FAIL');
           if (net.rejectOrders) return err('TRADING_BAD_VOLUME');
-          const a = accounts.get(this.account), id = net.open(this.person, { live: a.live, symbolId: p.symbolId, side: p.tradeSide, volume: p.volume, price: 7001, silent: true }), np = a.positions.get(id);
+          const a = accounts.get(this.account), id = net.open(this.person, { live: a.live, symbolId: p.symbolId, side: p.tradeSide, volume: p.volume, price: 7001, label: p.label, silent: true }), np = a.positions.get(id);
           const [acc, fill] = openEvents(a, np); this.reply(m, PT.EXECUTION_EVENT, acc); setTimeout(() => emit(a, fill), 4); return;
         }
         case PT.AMEND_POSITION_SLTP_REQ: { const a = accounts.get(this.account), q = a.positions.get(p.positionId); if (!q) return err('POSITION_NOT_FOUND'); if (p.stopLoss !== undefined) q.sl = p.stopLoss; if (p.takeProfit !== undefined) q.tp = p.takeProfit;
@@ -329,4 +329,46 @@ test('routes: a cTrader master and followers end to end: platform, sizing, scope
     assert.equal((await call(3, '/api/copy/offer', { offer: 'ct-nope', action: 'skip' })).body.ok, false);
     assert.ok(posId);
   } finally { await app.stop(); }
+});
+
+// ---- being a master AND a follower at the same time
+// Person 2 follows master 1 (automatic) and is also a master with follower 4. Copies placed on person 2 carry the engine's label and must never be copied on to 4.
+async function both(extra = {}) {
+  const w = await world(extra), { net, link, social } = w;
+  net.addAccount(4, { balance: 500 }); net.scopes.set(4, 'SCOPE_TRADE'); net.scopes.set(2, 'SCOPE_TRADE');
+  await link.finish({ nonce: link.start(4, 'trading').nonce, code: 'c4' });
+  social.touch(4, 'Dan'); social.activate(4, 'follower'); social.activate(2, 'master', { headline: 'both', feed: 'demo', platform: 'ctrader' });
+  social.follow(4, 2); social.setSettings(4, 2, { mode: 'auto' });
+  await w.engine.sync(); await settle(60);                                                                           // person 2's own account is now watched as well
+  return w;
+}
+test('both roles: a copy placed on a person who is also a master is NOT copied on to their followers; their own trades are', async () => {
+  const { net, engine } = await both();
+  net.open(1, { volume: 500 }); await settle(250);                                                                    // master 1 trades, follower 2 copies it
+  assert.equal(ordersBy(net, 2).length, 1); assert.equal(ordersBy(net, 2)[0].payload.label, 'bjeff-copy');
+  assert.equal(ordersBy(net, 4).length, 0);                                                                           // ...and 2's copy is not passed on to 4
+  net.open(2, { volume: 300 }); await settle(250);                                                                    // person 2 now makes a real trade of their own
+  assert.equal(ordersBy(net, 4).length, 1); assert.equal(ordersBy(net, 4)[0].payload.volume, 150);                    // 300 x (500 / 1000)
+  assert.equal(engine.view(4).open.length, 1); assert.equal(engine.view(2).open.length, 1);                           // each sees only what they own
+});
+
+test('both roles: two people following each other never bounce a trade back and forth', async () => {
+  const { net, link, social, engine } = await both();
+  net.scopes.set(1, 'SCOPE_TRADE'); await link.finish({ nonce: link.start(1, 'trading').nonce, code: 'c1' });
+  social.activate(1, 'follower'); social.follow(1, 2); social.setSettings(1, 2, { mode: 'auto' });                  // 1 follows 2, and 2 follows 1
+  await engine.sync(); await settle(60);
+  net.open(1, { volume: 500 }); await settle(350);
+  assert.equal(net.requests(PT.NEW_ORDER_REQ).length, 1);                                                            // one copy (onto 2) and nothing more: no loop
+  assert.equal(ordersBy(net, 1).length, 0); assert.equal(ordersBy(net, 4).length, 0);
+  net.open(2, { volume: 300 }); await settle(350);
+  assert.equal(ordersBy(net, 1).length, 1); assert.equal(ordersBy(net, 4).length, 1); assert.equal(net.requests(PT.NEW_ORDER_REQ).length, 3);   // 2's own trade goes to both 1 and 4, once
+});
+
+test('both roles: a copy that closes is not mistaken for a master trade closing, and the roles work independently', async () => {
+  const { net, social, engine } = await both();
+  const id1 = net.open(1, { volume: 500 }); await settle(250);
+  net.close(1, id1); await settle(300);
+  assert.equal(engine.view(2).open.length, 0); assert.equal(net.requests(PT.CLOSE_POSITION_REQ).filter((r) => r.person === 4).length, 0);   // 4 had nothing to close
+  social.deactivate(2, 'follower'); assert.deepEqual([social.me(2).follower, !!social.me(2).master], [false, true]);   // switching one role off leaves the other on
+  assert.equal(social.copyTargets(2).length, 1);
 });

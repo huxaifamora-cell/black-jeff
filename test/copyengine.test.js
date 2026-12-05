@@ -15,7 +15,7 @@ const settle = (ms = 80) => new Promise((r) => setTimeout(r, ms));
 function fakeNet(opts = {}) {
   const b = { sellFailures: 0, profit: -0.03, rejectLimits: false, askMultiplier: 1, ...opts };
   const sockets = [], log = { opened: [], requests: [] }, contracts = new Map();
-  let nextContract = 5000;
+  let nextContract = 5000; const proposals = new Map();
   class WS {
     constructor(url) {
       const m = /ws\/(demo|real)\?otp=P(\d+)/.exec(url);
@@ -30,12 +30,16 @@ function fakeNet(opts = {}) {
       if (p.transaction) { this.subs.tx = p.req_id; return this.#reply(p, { msg_type: 'transaction', transaction: {} }); }
       if (p.proposal_open_contract && p.subscribe) { this.subs.poc = p.req_id; return this.#reply(p, { msg_type: 'proposal_open_contract', proposal_open_contract: {} }); }
       if (p.proposal) {
+        proposals.set(`pr-${p.req_id}`, p);
         if (b.rejectLimits && p.limit_order) return this.#reply(p, { error: { code: 'ContractCreationFailure', message: 'limit order not allowed' } });
         return this.#reply(p, { msg_type: 'proposal', proposal: { id: `pr-${p.req_id}`, ask_price: p.amount * b.askMultiplier } });
       }
       if (p.buy) {
         const id = ++nextContract; contracts.set(id, { id, person: this.person, kind: this.kind, buy_price: Number(p.price), sold: false });
-        return this.#reply(p, { msg_type: 'buy', buy: { contract_id: id, buy_price: Number(p.price) } });
+        const st = stream(this.person), pr = proposals.get(p.buy) || {};
+        if (st) st.emit({ msg_type: 'proposal_open_contract', proposal_open_contract: { contract_id: id, contract_type: pr.contract_type, multiplier: pr.multiplier, underlying_symbol: pr.underlying_symbol, buy_price: String(p.price), currency: 'USD', status: 'open', is_sold: 0, limit_order: {} } }, st.subs.poc);   // the person's own stream sees their purchase BEFORE the buy answer comes back
+        setTimeout(() => this.#reply(p, { msg_type: 'buy', buy: { contract_id: id, buy_price: Number(p.price) } }), 15);
+        return;
       }
       if (p.sell) {
         const c = contracts.get(p.sell);
@@ -334,4 +338,27 @@ test('routes: activity, accepting an offer, closing a copy, new settings and the
     assert.equal((await call(1, '/api/copy/role', { role: 'master', feed: 'paper' })).status, 400);
     const sk = await call(3, '/api/copy/offer', { offer: 'nope', action: 'skip' }); assert.equal(sk.body.ok, false);
   } finally { await app.stop(); }
+});
+
+test('both roles (Options): a copy bought on a person who is also a master is not copied on to their followers, even when their stream shows it before the purchase is recorded', async () => {
+  const { net, link, social, engine, clock } = await world({ f2: { stake: 5 } });
+  social.touch(4, 'Dan'); social.activate(4, 'follower'); social.activate(2, 'master', { headline: 'both', feed: 'demo', platform: 'deriv' });
+  social.follow(4, 2); social.setSettings(4, 2, { mode: 'auto', stake: 3 });
+  await link.finish({ state: link.start(4).state, code: 'c4' });
+  await engine.sync(); clock.t += 3000;                                                                               // person 2's account is now watched as a master as well
+  net.masterOpens(1, mc(900)); await settle(250);                                                                     // master 1 opens; follower 2 copies it
+  assert.equal(net.buysBy(2).length, 1); assert.equal(net.buysBy(4).length, 0);                                       // 2's copy is not passed on to 4
+  net.masterOpens(2, mc(901)); await settle(250);                                                                     // person 2's own trade
+  assert.equal(net.buysBy(4).length, 1); assert.equal(net.proposalsBy(4)[0].amount, 3);
+});
+
+test('both roles (Options): people following each other never bounce a trade back and forth', async () => {
+  const { net, link, social, engine, clock } = await world({ f2: { stake: 5 } });
+  social.activate(2, 'master', { headline: 'both', feed: 'demo', platform: 'deriv' });
+  social.activate(1, 'follower'); social.follow(1, 2); social.setSettings(1, 2, { mode: 'auto', stake: 4 });          // 1 follows 2, and 2 follows 1
+  await engine.sync(); clock.t += 3000;
+  net.masterOpens(1, mc(910)); await settle(300);
+  assert.equal(net.buysBy(2).length, 1); assert.equal(net.buysBy(1).length, 0);                                       // one copy and nothing more
+  net.masterOpens(2, mc(911)); await settle(300);
+  assert.equal(net.buysBy(1).length, 1);                                                                              // 2's own trade does reach 1, once
 });

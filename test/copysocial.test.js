@@ -233,3 +233,17 @@ test('sizing and scale: proportional with scale 1 by default; validated; a bad v
   assert.deepEqual([j.following(2)[0].sizing, j.following(2)[0].scale, j.platformOf(1)], ['proportional', 1, 'deriv']);       // older saved data: Deriv Options masters, safe sizing
   assert.deepEqual(j.copyTargets(1).map((t) => [t.sizing, t.scale]), [['proportional', 1]]);
 });
+
+test('both roles: one person can be a master and a follower at once; they follow, are followed and are listed independently, and switching one off leaves the other', () => {
+  const s = mk(); for (const [id, n] of [[1, 'A'], [2, 'B'], [3, 'C']]) s.touch(id, n);
+  s.activate(2, 'master', { headline: 'b', platform: 'ctrader' }); s.activate(1, 'master', { headline: 'a' }); s.activate(2, 'follower'); s.activate(3, 'follower');
+  assert.ok(s.follow(2, 1).ok); assert.ok(s.follow(3, 2).ok);                                                     // 2 follows 1, and 3 follows 2
+  const me2 = s.me(2); assert.deepEqual([me2.follower, !!me2.master, me2.followingCount, me2.master.followers], [true, true, 1, 1]);
+  assert.deepEqual(s.copyTargets(1).map((t) => t.follower), [2]); assert.deepEqual(s.copyTargets(2).map((t) => t.follower), [3]);   // each role has its own targets
+  assert.equal(s.masters({ viewer: 2 }).masters.find((m) => m.id === 2).you, true);                              // listed to others, marked as you to themselves
+  assert.equal(s.follow(2, 2).ok, false);                                                                        // but never their own master
+  assert.deepEqual(s.activeMasters().sort(), [1, 2]);
+  s.deactivate(2, 'follower'); assert.deepEqual([s.me(2).follower, !!s.me(2).master], [false, true]); assert.deepEqual(s.copyTargets(1), []); assert.deepEqual(s.copyTargets(2).map((t) => t.follower), [3]);
+  s.activate(2, 'follower'); assert.deepEqual(s.copyTargets(1).map((t) => t.follower), [2]);                      // their follow comes back with the role
+  s.deactivate(2, 'master'); assert.deepEqual([s.me(2).follower, s.me(2).master], [true, null]); assert.deepEqual(s.copyTargets(2), []); assert.equal(s.copyTargets(1).length, 1);
+});
