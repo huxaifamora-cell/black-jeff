@@ -240,7 +240,14 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
       return json(res, 200, { url: `${new URL(ctrader.redirect).origin}/ctrader/go?n=${ctrader.start(user.id).nonce}` });
     }
     if (path === '/api/ctrader/accounts' && req.method === 'GET') return json(res, 200, ctrader.enabled ? await ctrader.report(user.id) : { enabled: false });
-    if (path === '/api/ctrader/order-test' && req.method === 'POST') return ctraderOrderTest(res, user);
+    if (path === '/api/ctrader/symbols' && req.method === 'GET') {
+      if (!ctrader.enabled) return json(res, 503, { error: 'cTrader linking is not set up on this server yet.' });
+      if (!ctrader.status(user.id).linked) return json(res, 400, { error: 'Link your cTrader account first.' });
+      const wait = 5000 - (Date.now() - (ctSymLast.get(user.id) || 0)); if (wait > 0) return json(res, 429, { error: `Wait ${Math.ceil(wait / 1000)} seconds before searching again.` });
+      ctSymLast.set(user.id, Date.now());
+      return json(res, 200, await ctrader.symbols(user.id, String(url.searchParams.get('q') || '').slice(0, 40)));
+    }
+    if (path === '/api/ctrader/order-test' && req.method === 'POST') return ctraderOrderTest(res, user, await readJson(req));
     if (path === '/api/ctrader/watch' && req.method === 'POST') return ctraderWatch(res, user, await readJson(req));
     if (path === '/api/ctrader/unlink' && req.method === 'POST') return json(res, 200, { ok: ctrader.unlink(user.id), note: 'Also remove the app in your cTrader ID settings.' });
     if (path.startsWith('/api/copy/')) return copyApi(path, req, res, user);
@@ -281,14 +288,15 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
   const cookieOf = (req, name) => ((req.headers.cookie || '').split(';').map((x) => x.trim()).find((x) => x.startsWith(name + '=')) || '').slice(name.length + 1);
   // The order test places ONE tiny order on the DEMO account (see ctraderlink.js orderTest): one at a time per person, 30 seconds between runs.
   const ctOrdering = new Set(), ctOrderLast = new Map();
-  async function ctraderOrderTest(res, user) {
+  const ctSymLast = new Map();
+  async function ctraderOrderTest(res, user, b) {
     if (!ctrader.enabled) return json(res, 503, { error: 'cTrader linking is not set up on this server yet.' });
     if (!ctrader.status(user.id).linked) return json(res, 400, { error: 'Link your cTrader account first.' });
     if (ctOrdering.has(user.id)) return json(res, 429, { error: 'A test is already running. Wait for it to finish.' });
     const wait = 30000 - (Date.now() - (ctOrderLast.get(user.id) || 0));
     if (wait > 0) return json(res, 429, { error: `Wait ${Math.ceil(wait / 1000)} seconds before another test.` });
     ctOrdering.add(user.id);
-    try { return json(res, 200, await ctrader.orderTest(user.id, { settleMs: Number(cfg.probeSettleMs) > 0 ? Number(cfg.probeSettleMs) : 6000 })); }
+    try { return json(res, 200, await ctrader.orderTest(user.id, { settleMs: Number(cfg.probeSettleMs) > 0 ? Number(cfg.probeSettleMs) : 6000, symbol: String((b && b.symbol) || '').slice(0, 40) })); }
     finally { ctOrdering.delete(user.id); ctOrderLast.set(user.id, Date.now()); }
   }
   // The watch test holds a connection for up to 90 seconds: one at a time per person, and a pause of 30 seconds between runs.

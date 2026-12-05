@@ -26,6 +26,21 @@ function execInfo(p, names, atSecond) {
     netProfit: cpd.grossProfit !== undefined ? (Number(cpd.grossProfit) + Number(cpd.swap || 0) + Number(cpd.commission || 0)) / 10 ** digits : undefined };
 }
 
+// Pick a symbol from the account's list by what the person typed: exact name, then names that start with it, then names that contain it, then descriptions.
+// Blank means the default forex pairs. Returns the best match and up to 8 alternatives so the report can show what else matched.
+export function matchSymbols(list, text) {
+  const q = String(text || '').trim().toLowerCase();
+  if (!q) {
+    for (const n of ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD']) { const hit = list.find((x) => x.name === n); if (hit) return { pick: hit, others: [] }; }
+    return { pick: null, others: [] };
+  }
+  const tiers = [(x) => x.name.toLowerCase() === q, (x) => x.name.toLowerCase().startsWith(q), (x) => x.name.toLowerCase().includes(q), (x) => (x.description || '').toLowerCase().includes(q)];
+  const seen = new Set(), found = [];
+  for (const t of tiers) for (const x of list) if (!seen.has(x.id) && t(x)) { seen.add(x.id); found.push(x); }
+  return { pick: found[0] || null, others: found.slice(1, 9) };
+}
+const symbolList = (res) => ((res && res.payload && res.payload.symbol) || []).map((x) => ({ id: Number(x.symbolId), name: String(x.symbolName || ''), description: String(x.description || '') }));
+
 export class CTraderLink {
   constructor({ clientId = '', clientSecret = '', redirect = '', key = '', scope = 'accounts', now = () => Date.now(), fetchImpl = (...a) => fetch(...a), wsImpl = globalThis.WebSocket,
     urlFor = hostFor, ttlMs = 10 * 60 * 1000 } = {}) {
@@ -124,6 +139,33 @@ export class CTraderLink {
     return n;
   }
 
+  // Read-only: the symbols of the demo account whose name or description contains the text. Works with the read-only login. Nothing is traded.
+  async symbols(tgId, query = '') {
+    const rep = { steps: [], matches: [], total: 0 };
+    const step = (name, ok, detail) => { rep.steps.push({ name, ok, ...(detail ? { detail } : {}) }); return ok; };
+    const token = await this.accessToken(tgId);
+    if (!step('cTrader login', !!token, token ? undefined : 'Not linked, or the login ended. Link cTrader again.')) return rep;
+    const ses = new CtSession(this.wsImpl, this.urlFor('demo'));
+    try {
+      await ses.connect();
+      const app = await ses.ask(PT.APP_AUTH_REQ, { clientId: this.clientId, clientSecret: this.clientSecret });
+      if (!step('app login', !isError(app), isError(app) ? errorText(app) : undefined)) return rep;
+      const l = await ses.ask(PT.ACCOUNTS_BY_TOKEN_REQ, { accessToken: token });
+      if (!step('list accounts', !isError(l), isError(l) ? errorText(l) : undefined)) return rep;
+      const acct = (l.payload.ctidTraderAccount || []).find((x) => !x.isLive);
+      if (!step('find a demo account', !!acct, acct ? undefined : 'This login has no demo account.')) return rep;
+      const au = await ses.ask(PT.ACCOUNT_AUTH_REQ, { ctidTraderAccountId: acct.ctidTraderAccountId, accessToken: token });
+      if (!step('account login', !isError(au), isError(au) ? errorText(au) : undefined)) return rep;
+      const list = symbolList(await ses.ask(PT.SYMBOLS_REQ, { ctidTraderAccountId: acct.ctidTraderAccountId }));
+      const q = String(query || '').trim().toLowerCase();
+      const hits = q ? list.filter((x) => x.name.toLowerCase().includes(q) || x.description.toLowerCase().includes(q)) : list;
+      rep.total = list.length; rep.matches = hits.slice(0, 60).map((x) => ({ name: x.name, description: x.description }));
+      step(`search "${q}"`, true, `${hits.length} of ${list.length} symbols match${hits.length > 60 ? ' (first 60 shown)' : ''}`);
+    } catch (e) { step('search stopped', false, e.message); }
+    finally { ses.close(); }
+    return rep;
+  }
+
   // ---- the watch test: connect to one account, then record every event cTrader pushes while the person trades in cTrader's own platform.
   // Read-only: after the login calls it only listens (plus one list of open positions at the start and the end). Shows whether a master's trades can be seen live.
   async watch(tgId, { env = 'demo', ms = 60000 } = {}) {
@@ -170,7 +212,7 @@ export class CTraderLink {
   // ---- the follower-side test (DEMO ONLY): the smallest market order on a major pair, then stop loss and take profit on the new position, then close it.
   // Needs a login with the "trading" scope. Safety: only the demo connection and an account with isLive false are ever used; a read-only login is refused before
   // anything is sent; the order volume is always the symbol's own smallest allowed size (no extra cap).
-  async orderTest(tgId, { settleMs = 6000 } = {}) {
+  async orderTest(tgId, { settleMs = 6000, symbol = '' } = {}) {
     const rep = { demoOnly: true, steps: [], executions: [], events: {}, balance: {} };
     const step = (name, ok, detail) => { rep.steps.push({ name, ok, ...(detail ? { detail } : {}) }); return ok; };
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -199,9 +241,13 @@ export class CTraderLink {
       const bal = (r) => (r && r.payload && r.payload.trader ? Number(r.payload.trader.balance) / 10 ** digits : null);
       rep.balance.before = bal(tr0);
       const sy = await ses.ask(PT.SYMBOLS_REQ, { ctidTraderAccountId: id });
-      names = new Map(((sy.payload && sy.payload.symbol) || []).map((x) => [String(x.symbolId), x.symbolName]));
-      const wanted = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD'].map((n) => [...names].find(([, v]) => v === n)).find(Boolean);
-      if (!step('find a major pair', !!wanted, wanted ? wanted[1] : 'None of EURUSD, GBPUSD, USDJPY, AUDUSD is available. Nothing was sent.')) return rep;
+      const list = symbolList(sy);
+      names = new Map(list.map((x) => [String(x.id), x.name]));
+      const m = matchSymbols(list, symbol);
+      const alt = m.others.length ? ` (also matched: ${m.others.map((x) => x.name).join(', ')})` : '';
+      if (!step(symbol ? `find the symbol "${String(symbol).slice(0, 40)}"` : 'find a major pair', !!m.pick,
+        m.pick ? `${m.pick.name}${m.pick.description && m.pick.description !== m.pick.name ? ' - ' + m.pick.description : ''}${alt}` : (symbol ? 'No symbol matched. Use Search symbols to see the exact names. Nothing was sent.' : 'None of EURUSD, GBPUSD, USDJPY, AUDUSD is available. Nothing was sent.'))) return rep;
+      const wanted = [String(m.pick.id), m.pick.name];
       const symbolId = Number(wanted[0]);
       const det = await ses.ask(PT.SYMBOL_BY_ID_REQ, { ctidTraderAccountId: id, symbolId: [symbolId] });
       const sym = det.payload && det.payload.symbol && det.payload.symbol[0];
