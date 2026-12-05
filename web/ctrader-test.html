@@ -36,6 +36,10 @@
 <div id="watch"></div>
 <h2>Order test (demo account only)</h2>
 <p class="s">Needs a login with the trading permission (the server must be set to the trading scope, then Unlink and Link again). Opens and closes the smallest allowed EURUSD trade on your DEMO account, with stop loss and take profit, and shows every step. Live accounts are never touched.</p>
+<p class="s">Symbol to trade (leave blank for EURUSD, which is closed at weekends). Volatility indices trade 24/7: search for the exact name first.</p>
+<div><input id="sym" placeholder="e.g. Volatility 75" autocomplete="off" autocapitalize="off" spellcheck="false" style="font:inherit;padding:10px;border-radius:8px;border:1px solid #30363d;background:#151b23;color:#e6edf3;width:60%;margin:0 8px 8px 0">
+<button id="ssearch" class="g">Search symbols</button></div>
+<div id="symres"></div>
 <div><button id="otest">Run demo order test</button></div>
 <div id="order"></div>
 <script>
@@ -105,8 +109,20 @@
     obox.append(head('Raw answer (secrets hidden)')); obox.append(raw(r));
   }
   document.getElementById('otest').onclick = () => {
-    const go = async () => { obox.replaceChildren(card('Running: one tiny trade on your DEMO account (about 15 seconds)…')); try { renderOrder(await api('/api/ctrader/order-test', 'POST', {})); } catch (e) { obox.replaceChildren(card(e.message, 'bad')); } };
-    tg && tg.showConfirm ? tg.showConfirm('Open and close one tiny EURUSD trade on your DEMO account?', (ok) => ok && go()) : go();
+    const go = async () => { obox.replaceChildren(card('Running: one tiny trade on your DEMO account (about 15 seconds)…')); try { renderOrder(await api('/api/ctrader/order-test', 'POST', { symbol: document.getElementById('sym').value.trim() })); } catch (e) { obox.replaceChildren(card(e.message, 'bad')); } };
+    tg && tg.showConfirm ? tg.showConfirm('Open and close one smallest-size trade on your DEMO account?', (ok) => ok && go()) : go();
+  };
+  const symres = document.getElementById('symres');
+  document.getElementById('ssearch').onclick = async () => {
+    const q = document.getElementById('sym').value.trim();
+    symres.replaceChildren(card('Searching…'));
+    try {
+      const r = await api('/api/ctrader/symbols?q=' + encodeURIComponent(q));
+      symres.replaceChildren();
+      for (const s of r.steps || []) if (!s.ok || s.name.startsWith('search')) symres.append(card((s.ok ? 'OK  ' : 'FAILED  ') + s.name + (s.detail ? ': ' + s.detail : ''), s.ok ? 'ok' : 'bad'));
+      for (const m of r.matches || []) { const c = card(m.name + (m.description && m.description !== m.name ? '  -  ' + m.description : '')); c.style.cursor = 'pointer'; c.onclick = () => { document.getElementById('sym').value = m.name; }; symres.append(c); }
+      if ((r.matches || []).length) symres.append(card('Tap a symbol to put its name in the box above.'));
+    } catch (e) { symres.replaceChildren(card(e.message, 'bad')); }
   };
   document.getElementById('wdemo').onclick = () => runWatch('demo');
   document.getElementById('wlive').onclick = () => runWatch('live');
