@@ -70,8 +70,7 @@ const CopyTab = (() => {
            <div class="row"><input data-scale type="number" inputmode="decimal" min="0.01" max="10" step="0.01" value="${f.scale}" style="width:110px"></div>
            <p class="small">Needs cTrader linked with the trading permission (Me). A share below the symbol's smallest size is skipped.</p>`
         : `<p class="small">Stake per trade (USD)</p><div class="row"><input data-stake type="number" inputmode="decimal" min="1" max="1000" step="0.01" value="${f.stake}" style="width:110px"></div>`}
-      <p class="small">Most copied trades open at once</p><div class="row"><input data-open type="number" inputmode="numeric" min="1" max="20" step="1" value="${f.maxOpen}" style="width:110px"></div>
-      <p class="small">Stop copying for the day after losing (USD)</p><div class="row"><input data-loss type="number" inputmode="decimal" min="1" max="10000" step="0.01" value="${f.dailyLoss}" style="width:110px"><button class="btn" data-save>Save</button></div>
+      <p class="small">Most copied trades open at once</p><div class="row"><input data-open type="number" inputmode="numeric" min="1" max="20" step="1" value="${f.maxOpen}" style="width:110px"><button class="btn" data-save>Save</button></div>
       <div class="row"><button class="btn" data-unf>Unfollow</button></div></div>`).join('')
       : '<p class="mut">You are not following anyone yet. Find masters under Discover.</p>';
     body.querySelectorAll('.card').forEach((card) => {
@@ -81,7 +80,7 @@ const CopyTab = (() => {
       card.querySelectorAll('[data-acct]').forEach((b) => b.onclick = () => b.dataset.acct === 'live'
         ? ask('Live uses real money. Switch this follow to your live account?', () => save({ account: 'live' })) : save({ account: 'demo' }));
       card.querySelectorAll('[data-sizing]').forEach((b) => b.onclick = () => save({ sizing: b.dataset.sizing }));
-      card.querySelector('[data-save]').onclick = () => save({ ...(card.querySelector('[data-stake]') ? { stake: Number(card.querySelector('[data-stake]').value) } : { scale: Number(card.querySelector('[data-scale]').value) }), maxOpen: Number(card.querySelector('[data-open]').value), dailyLoss: Number(card.querySelector('[data-loss]').value) }, 'Saved.');
+      card.querySelector('[data-save]').onclick = () => save({ ...(card.querySelector('[data-stake]') ? { stake: Number(card.querySelector('[data-stake]').value) } : { scale: Number(card.querySelector('[data-scale]').value) }), maxOpen: Number(card.querySelector('[data-open]').value) }, 'Saved.');
       card.querySelector('[data-unf]').onclick = () => ask('Unfollow this master?', async () => { if (await call('/api/copy/unfollow', { master: m })) load(); });
     });
   }
