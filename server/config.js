@@ -52,7 +52,7 @@ export function loadConfig() {
     derivOauthClientId: (e.DERIV_OAUTH_CLIENT_ID || '').trim(),
     derivOauthRedirect: (e.DERIV_OAUTH_REDIRECT || ((e.WEBAPP_URL || e.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '') && (e.WEBAPP_URL || e.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '') + '/link/callback') || '').trim(),
     derivLinkKey: (e.DERIV_LINK_KEY || '').trim(),                  // long random secret (32+ characters) that encrypts the login tokens
-    derivOauthScope: (e.DERIV_OAUTH_SCOPE || 'trade').trim(),
+    derivOauthScope: (e.DERIV_OAUTH_SCOPE || 'trade payment').trim(),
     // "Link cTrader" (cTrader Open API). Register an app at openapi.ctrader.com/apps; its redirect must match CTRADER_REDIRECT exactly.
     ctraderClientId: (e.CTRADER_CLIENT_ID || '').trim(),
     ctraderClientSecret: (e.CTRADER_CLIENT_SECRET || '').trim(),

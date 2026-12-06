@@ -111,9 +111,9 @@ export class CopySocial {
     return { id, name: p.name, headline: p.master.headline, feed: p.master.feed, platform: p.master.platform, followers: this.#followerCount(id), since: p.master.since, you: id === viewer, following: this.follows.has(key(viewer, id)) };
   }
   // Masters to discover: most followed first. q matches the name or headline. Pages of 25.
-  masters({ q = '', offset = 0, viewer } = {}) {
+  masters({ q = '', offset = 0, viewer, platform } = {}) {
     const needle = clean(q, 40).toLowerCase();
-    const all = [...this.profiles].filter(([, p]) => p.master && (!needle || p.name.toLowerCase().includes(needle) || p.master.headline.toLowerCase().includes(needle)))
+    const all = [...this.profiles].filter(([, p]) => p.master && (!platform || p.master.platform === platform) && (!needle || p.name.toLowerCase().includes(needle) || p.master.headline.toLowerCase().includes(needle)))
       .map(([id]) => this.#card(id, viewer)).sort((a, b) => b.followers - a.followers || a.since - b.since || a.id - b.id);
     const o = Math.max(0, Math.floor(Number(offset)) || 0);
     return { masters: all.slice(o, o + LIMITS.page), total: all.length, next: o + LIMITS.page < all.length ? o + LIMITS.page : null };

@@ -360,7 +360,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
     if (path === '/api/copy/me' && get) return json(res, 200, { ...social.me(user.id), linked: !!linked(), ctLinked: ctrader.enabled && ctrader.status(user.id).linked, ctScope: ctrader.enabled ? ctrader.status(user.id).scope : null, engine: engine.mode, pendingOffers: activity(user.id).offers.length });
     if (path === '/api/copy/masters' && get) {
       const q = new URL(req.url, 'http://x').searchParams;
-      return json(res, 200, social.masters({ q: q.get('q') || '', offset: q.get('offset') || 0, viewer: user.id }));
+      return json(res, 200, social.masters({ q: q.get('q') || '', offset: q.get('offset') || 0, viewer: user.id, platform: 'ctrader' }));
     }
     if (path === '/api/copy/activity' && get) return json(res, 200, activity(user.id));
     if (!post) return json(res, 404, { error: 'not found' });

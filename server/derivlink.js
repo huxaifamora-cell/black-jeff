@@ -24,6 +24,35 @@ export function decryptToken(blob, key) {
   return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
 }
 
+// ---- wallet balances (what the Deriv home page shows). Deriv's answer shape has not been confirmed from here, so this reads it defensively and gives up
+// (returns no accounts) when it finds nothing usable; balances() then falls back to the Options accounts list.
+const num = (v) => {
+  if (v && typeof v === 'object') v = v.amount ?? v.value ?? v.balance;
+  if (v === '' || v == null) return null;
+  const n = Number(v); return Number.isFinite(n) ? n : null;
+};
+export function walletAccounts(body) {
+  const arr = Array.isArray(body) ? body : (body && (body.data && body.data.wallets) || body && body.wallets || body && body.data || body && body.accounts) || [];
+  const out = [];
+  for (const a of Array.isArray(arr) ? arr : []) {
+    if (!a || typeof a !== 'object') continue;
+    const id = String(a.account_id || a.wallet_id || a.accountId || a.loginid || a.id || '').slice(0, 30);
+    const kind = String(a.account_type || a.type || '').toLowerCase();
+    const demo = kind === 'demo' || kind === 'virtual' || a.is_virtual === true || a.is_virtual === 1 || a.is_demo === true || /^(VRW|VRT|DEMO)/i.test(id);
+    const balance = num(a.balance);
+    if (!id || balance === null) continue;
+    out.push({ id, type: demo ? 'demo' : 'live', currency: String(a.currency || '').slice(0, 10), balance });
+  }
+  return out;
+}
+// The total Deriv shows (converted to USD) when the answer carries one; null otherwise.
+export function walletTotal(body) {
+  const b = body && typeof body === 'object' ? (body.data && !Array.isArray(body.data) ? { ...body, ...body.data } : body) : null;
+  if (!b) return null;
+  const t = num(b.total) ?? num(b.total_balance) ?? num(b.total_assets) ?? num(b.total_in_conversion_currency);
+  return t;
+}
+
 const SECRET_KEY = /token|otp|secret|password|authorization/i;
 // Copy of a Deriv answer that is safe to show the person: secret-looking fields and wss:// addresses (they carry the one-time password) are hidden.
 export function redact(v, depth = 0) {
@@ -151,7 +180,21 @@ export class DerivLink {
     if (hit && this.now() - hit.at < 10000) return hit.out;
     const tok = this.token(tgId);
     if (!tok) return { linked: false };
-    let out;
+    let out, walletNote = null;
+    // The Deriv home page balance: the wallets (needs the payment permission, which the link asks for). Falls back to the Options accounts below.
+    if (/\bpayment\b/.test(this.scope)) {
+      try {
+        const w = await this.#call('/wallet/v1/wallets?conversion_currency=USD', tok);
+        if (w.status === 200) {
+          const accounts = walletAccounts(w.body);
+          if (accounts.length) {
+            out = { linked: true, expiresAt: st.expiresAt, accounts, source: 'wallet', total: walletTotal(w.body), totalCurrency: 'USD' };
+            this.bcache.set(tgId, { at: this.now(), out });
+            return out;
+          }
+        } else if (w.status === 401 || w.status === 403) walletNote = 'To show the same balance as the Deriv home page, tap Link Deriv again and allow the payment permission (read only: this app never moves money).';
+      } catch { /* fall back to the Options accounts */ }
+    }
     try {
       const r = await this.#call('/trading/v1/options/accounts', tok);
       if (r.status === 401) { this.unlink(tgId); return { linked: false, expired: true }; }
@@ -163,7 +206,7 @@ export class DerivLink {
         currency: String((a && a.currency) || '').slice(0, 10),
         balance: a && a.balance !== '' && a.balance != null && Number.isFinite(Number(a.balance)) ? Number(a.balance) : null,
       })).filter((a) => a.id);
-      out = { linked: true, expiresAt: st.expiresAt, accounts };
+      out = { linked: true, expiresAt: st.expiresAt, accounts, source: 'options', ...(walletNote ? { walletNote } : {}) };
     } catch { return { linked: true, expiresAt: st.expiresAt, accounts: [], error: 'Could not read your balances right now. Tap Refresh in a moment.' }; }
     this.bcache.set(tgId, { at: this.now(), out });
     return out;
