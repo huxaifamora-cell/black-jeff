@@ -6,7 +6,7 @@ const CopyTab = (() => {
   const money = (n) => (n >= 0 ? '+' : '') + Number(n).toFixed(2);
   const engineNote = (m) => m === 'live' ? '' : `<p class="small">${m === 'demo' ? 'Copying is in demo-only mode: copies are placed on demo accounts only.' : 'Trade copying is not switched on yet. You can follow masters and choose your settings now, and nothing is traded for you.'}</p>`;
 
-  const flash = (m) => { msg = m || ''; const el = document.getElementById('cmsg'); if (el) el.textContent = msg; };
+  const flash = (m) => { msg = m || ''; const el = document.getElementById('cmsg'); if (el) { el.textContent = msg; if (msg && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } };
   const ask = (text, yes) => tg && tg.showConfirm ? tg.showConfirm(text, (ok) => ok && yes()) : (confirm(text) && yes());
   const call = async (path, body) => { try { const r = await api(path, { method: 'POST', body: JSON.stringify(body || {}) }); flash(''); return r; } catch (e) { flash(e.message); return null; } };
 
@@ -31,15 +31,25 @@ const CopyTab = (() => {
   function drawDiscover() {
     const body = document.getElementById('cbody');
     body.innerHTML = `<div class="wlsearch"><input id="cq" type="search" placeholder="Search masters" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(q)}"></div>` +
-      (list.masters.length ? list.masters.map((m) => `<div class="card"><h4>${esc(m.name)}${m.you ? ' <span class="small">(you)</span>' : ''}</h4>
+      (list.masters.length ? list.masters.map((m) => `<div class="card"${m.you || m.following ? '' : ` data-card="${m.id}" style="cursor:pointer"`}><h4>${esc(m.name)}${m.you ? ' <span class="small">(you)</span>' : ''}</h4>
         ${m.headline ? `<p class="small">${esc(m.headline)}</p>` : ''}<p class="small">${m.followers} follower${m.followers === 1 ? '' : 's'} &middot; ${m.platform === 'ctrader' ? 'cTrader' : 'Deriv Options'} &middot; ${m.feed === 'live' ? 'live' : 'demo'} trades</p>
         <div class="row">${m.you ? '' : m.following ? `<button class="btn" data-unfollow="${m.id}">Following &#10003;</button>`
-          : me.follower ? `<button class="btn" data-follow="${m.id}">Follow</button>` : '<button class="btn" data-goto="me">Activate follower role to follow</button>'}</div></div>`).join('')
+          : `<button class="btn" data-follow="${m.id}">Follow</button>`}</div></div>`).join('')
         : '<p class="mut">No masters yet. Be the first: activate the master role under Me.</p>');
     const inp = document.getElementById('cq');
     inp.onkeydown = (e) => { if (e.key === 'Enter') { q = inp.value; load(); } };
     inp.onsearch = () => { q = inp.value; load(); };
-    body.querySelectorAll('[data-follow]').forEach((b) => b.onclick = async () => { if (await call('/api/copy/follow', { master: Number(b.dataset.follow) })) load(); });
+    // Follow in one tap: a person who has not switched the follower role on yet gets it switched on first. Tapping the card does the same as its Follow button.
+    let busy = false;
+    const follow = async (m) => {
+      if (busy) return; busy = true;
+      try {
+        if (!me.follower && !(await call('/api/copy/role', { role: 'follower', active: true }))) return;
+        if (await call('/api/copy/follow', { master: m })) load();
+      } finally { busy = false; }
+    };
+    body.querySelectorAll('[data-follow]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); follow(Number(b.dataset.follow)); });
+    body.querySelectorAll('[data-card]').forEach((c) => c.onclick = () => follow(Number(c.dataset.card)));
     body.querySelectorAll('[data-unfollow]').forEach((b) => b.onclick = () => ask('Unfollow this master?', async () => { if (await call('/api/copy/unfollow', { master: Number(b.dataset.unfollow) })) load(); }));
     body.querySelectorAll('[data-goto]').forEach((b) => b.onclick = () => { sub = b.dataset.goto; load(); });
   }
