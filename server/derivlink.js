@@ -45,6 +45,15 @@ export function walletAccounts(body) {
   }
   return out;
 }
+// Field names only (never values) of a wallet answer, so a note on screen can say what shape Deriv sent.
+export function shapeHint(body) {
+  if (Array.isArray(body)) return `a list of ${body.length}${body[0] && typeof body[0] === 'object' ? '; item fields: ' + Object.keys(body[0]).slice(0, 12).join(', ') : ''}`;
+  if (!body || typeof body !== 'object') return `a ${typeof body}`;
+  const inner = body.data && typeof body.data === 'object' ? body.data : body;
+  const arr = Array.isArray(inner) ? inner : (Array.isArray(inner.wallets) ? inner.wallets : null);
+  const top = 'fields: ' + Object.keys(body).slice(0, 12).join(', ');
+  return arr && arr[0] && typeof arr[0] === 'object' ? `${top}; wallet fields: ${Object.keys(arr[0]).slice(0, 12).join(', ')}` : top;
+}
 // The total Deriv shows (converted to USD) when the answer carries one; null otherwise.
 export function walletTotal(body) {
   const b = body && typeof body === 'object' ? (body.data && !Array.isArray(body.data) ? { ...body, ...body.data } : body) : null;
@@ -192,8 +201,10 @@ export class DerivLink {
             this.bcache.set(tgId, { at: this.now(), out });
             return out;
           }
+          walletNote = `Deriv answered the wallet request but the answer could not be read (${shapeHint(w.body)}), so the Options balance is shown.`;
         } else if (w.status === 401 || w.status === 403) walletNote = 'To show the same balance as the Deriv home page, tap Link Deriv again and allow the payment permission (read only: this app never moves money).';
-      } catch { /* fall back to the Options accounts */ }
+        else walletNote = `Deriv's wallet request failed (status ${w.status}), so the Options balance is shown.`;
+      } catch { walletNote = 'Could not reach Deriv\'s wallet service just now, so the Options balance is shown.'; }
     }
     try {
       const r = await this.#call('/trading/v1/options/accounts', tok);
