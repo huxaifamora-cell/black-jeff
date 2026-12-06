@@ -890,9 +890,9 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
       state.r5.push({ role: poi.role, dir: poi.dir, state: r.state, complete_t: r.complete_t, active: r.active, entry: pl.entry, entry_type: en ? en.type : null,
         entry_label: enLabel, conf: en ? en.conf || null : null, lo: box.lo, hi: box.hi, t0: box.t0, src: box.src });
       if (r.complete_t !== null && r.active) {
-        // The box says only RCM. The entry type ("RCM entry: morning star") is written by the chart where the KLV entry text goes, from state.r5.
-        overlays.push({ type: 'box', grp: 'r5', lo: box.lo, hi: box.hi, t0: box.t0, label: 'RCM', tone: 'rcl' });                    // M5: the reclamation POI box
-        overlays.push({ type: 'box', grp: 'r1', lo: poi.lo, hi: poi.hi, t0: poi.ob_t, label: 'RCM', tone: 'rcl' });                 // H1: on top of the inducement / disruption that formed it
+        // The box says only RCL. The entry type ("RCL entry: morning star") is written by the chart where the KLV entry text goes, from state.r5.
+        overlays.push({ type: 'box', grp: 'r5', lo: box.lo, hi: box.hi, t0: box.t0, label: 'RCL', tone: 'rcl' });                    // M5: the reclamation POI box
+        overlays.push({ type: 'box', grp: 'r1', lo: poi.lo, hi: poi.hi, t0: poi.ob_t, label: 'RCL', tone: 'rcl' });                 // H1: on top of the inducement / disruption that formed it
       }
       if (en) {
         events.push(ev('R', 'rcl_entry', poi.dir, en.t, M5, `R: ${side(poi.dir)} M5 reclamation entry (${enLabel})`,
