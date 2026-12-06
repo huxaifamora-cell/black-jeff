@@ -358,8 +358,8 @@ export function reclamation(h1, poi, p, o = {}) {
   let lo = poi.lo, hi = poi.hi;
   let cs = h1.filter((c) => c.t > (o.from ?? poi.bos_t)).slice(-(o.max ?? p.maxScanH1));
   if (d === -1) { cs = cs.map(mirror); [lo, hi] = [-hi, -lo]; }
-  let st = 0, prevClose = null;
-  const completes = [];
+  let st = 0, prevClose = null, s4 = null;                                 // s4 = open time of the candle that reached step 4 (the one the completion came from)
+  const completes = [], step4s = [];
   for (const c of cs) {
     if (st === 0) {
       const fromAbove = (prevClose !== null ? prevClose : c.o) > hi;
@@ -372,20 +372,21 @@ export function reclamation(h1, poi, p, o = {}) {
       if (c.c > hi) st = 3;                                                // 3: body closes back above the POI
     } else if (st === 3) {
       if (c.c < lo) st = 2;                                                // broke below again
-      else if (c.l <= hi && c.c >= lo) st = 4;                             // 4: back into the POI without a body break
+      else if (c.l <= hi && c.c >= lo) { st = 4; s4 = c.t; }               // 4: back into the POI without a body break
     } else if (st === 4) {
       if (c.c < lo) st = 2;
-      else if (c.c > hi) { completes.push(c.t); st = 0; }                  // 5: out of the POI in the trend direction
+      else if (c.c > hi) { completes.push(c.t); step4s.push(s4); st = 0; } // 5: out of the POI in the trend direction
     }
     prevClose = c.c;
   }
-  return { state: st, completes, last_complete: completes.length ? completes[completes.length - 1] : null };
+  return { state: st, completes, last_complete: completes.length ? completes[completes.length - 1] : null, last_step4: step4s.length ? step4s[step4s.length - 1] : null };
 }
 
-// ---------------------------------------------------------------- reclamation entry (M5)
+// ---------------------------------------------------------------- M5 reclamation entry
 // Once the H1 inducement or disruption exists, its POI box is drawn on M5: the UNMITIGATED M5 order block near the POI when there is one, otherwise the
 // box stays where it was (the H1 POI). The same five reclamation steps are then looked for on M5 candles (closed ones only), from the H1 candle that
-// made the POI. When all five are met the entry is the FIRST of: unmitigated entry, mitigated entry, candle confirmation (engulf, harami, morning / evening star).
+// made the POI. There is no pullback rule: the entry alert fires when M5 step 5 completes. Its type is judged on the candles from step 4 up to step 5:
+// the FIRST of unmitigated entry, mitigated entry, candle confirmation (engulf, harami, morning / evening star); on a tie unmitigated > mitigated > candle.
 export function m5ReclPoi(poi, m5, atr5, p) {
   const r = m5Poi({ dir: poi.dir, t0: poi.ob_t, lo: poi.lo, hi: poi.hi }, m5, atr5, p);
   if (r && !r.mitigated) return { lo: r.lo, hi: r.hi, t0: r.t, src: 'm5_ob' };
@@ -400,18 +401,17 @@ export function m5Reclamation(m5c, poi, box, p) {
   // The reclamation is spoilt when an M5 body closes beyond the far side of the box (buy: below it) after it completed.
   const bad = m5c.find((c) => c.t > done && (d === 1 ? c.c < box.lo : c.c > box.hi));
   out.invalidated_t = bad ? bad.t + M5 : null;
-  // Entry after the pullback into the box (same judging as a key level, see klLeave): unmitigated / mitigated, or a candle confirmation, whichever comes first.
-  const pb = boxTouch(m5c, box.lo, box.hi, d, done + M5);
+  // The entry fires when step 5 completes (the close of the step 5 candle). Its type is judged between step 4 and step 5 (same judging as a key level, see klLeave):
+  // unmitigated / mitigated, or a candle confirmation, whichever comes first. Only the candles from the step 4 candle up to the step 5 candle count.
+  const s4 = r.last_step4 ?? done, win = m5c.filter((c) => c.t >= s4 && c.t <= done);
   const cands = [];
-  if (pb !== null) {
-    const lv = klLeave(m5c, box.lo, box.hi, d, done);
-    if (lv) cands.push({ type: lv.mitigated ? 'mitigated' : 'unmitigated', t: Math.max(lv.t, pb) + M5, pri: lv.mitigated ? ENTRY_PRIORITY.mitigated : ENTRY_PRIORITY.unmitigated });
-    const cf = klConfirmations(m5c, box.lo, box.hi, d, pb)[0];
-    if (cf) cands.push({ type: 'confirmation', conf: nice(cf.type, d), t: cf.t + M5, pri: ENTRY_PRIORITY.confirmation });
-  }
+  const lv = klLeave(win, box.lo, box.hi, d, s4 + M5);                                    // from the candle after step 4
+  if (lv) cands.push({ type: lv.mitigated ? 'mitigated' : 'unmitigated', t: lv.t, pri: lv.mitigated ? ENTRY_PRIORITY.mitigated : ENTRY_PRIORITY.unmitigated });
+  else cands.push({ type: 'mitigated', t: done, pri: ENTRY_PRIORITY.mitigated });     // the step 5 candle opened inside the box, so its wick went into it: mitigated
+  const cf = klConfirmations(win, box.lo, box.hi, d, s4 + M5)[0];                      // a pattern may start on the step 4 candle but must complete after it
+  if (cf) cands.push({ type: 'confirmation', conf: nice(cf.type, d), t: cf.t, pri: ENTRY_PRIORITY.confirmation });
   cands.sort((a, b) => a.t - b.t || a.pri - b.pri);
-  const first = cands.find((c) => out.invalidated_t === null || c.t <= out.invalidated_t);
-  out.entry = first || null;
+  out.entry = { ...cands[0], t: done + M5, pri: cands[0].pri };                          // the alert time is the close of step 5, whatever the type
   out.active = out.invalidated_t === null;
   return out;
 }
@@ -867,19 +867,20 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
     }
   }
 
-  // ---- R: reclamation on H1, at the inducement and disruption POIs (confirmation only)
+  // ---- R: valid H1 reclamation, at the inducement and disruption POIs (a confirmation only, never an entry)
   state.r = [];
   for (const poi of of.pois.filter((x) => x.role === 'inducement' || x.role === 'disruption')) {
     const r = reclamation(h1, poi, p);
     state.r.push({ role: poi.role, dir: poi.dir, state: r.state, last_complete: r.last_complete, lo: poi.lo, hi: poi.hi });
     if (r.last_complete) {
-      events.push(ev('R', 'reclamation', poi.dir, r.last_complete + H1, H1, `R: valid ${poi.dir === 1 ? 'bullish' : 'bearish'} reclamation`,
-        `H1 reclamation completed at the ${poi.role} POI (${f(poi.lo)} to ${f(poi.hi)}). Use it as a confirmation, not as an entry.`,
+      events.push(ev('R', 'reclamation', poi.dir, r.last_complete + H1, H1, `R: valid H1 ${poi.dir === 1 ? 'bullish' : 'bearish'} reclamation`,
+        `H1 reclamation completed at the ${poi.role} POI (${f(poi.lo)} to ${f(poi.hi)}). This is a confirmation, not an entry.`,
         `${poi.role}-${poi.bos_t}-${r.last_complete}`, { lo: poi.lo, hi: poi.hi, t0: poi.ob_t }));
     }
   }
 
-  // ---- R on M5 (entry): the inducement / disruption POI drawn on M5, the five reclamation steps on M5, then the entry alert (unmitigated, mitigated or candle confirmation).
+  // ---- R on M5 (entry): the inducement / disruption POI drawn on M5, the five reclamation steps on M5; the entry alert fires when step 5 completes
+  // (unmitigated, mitigated or candle confirmation, judged between step 4 and step 5).
   state.r5 = [];
   {
     const m5r = closedOnly(m5);
@@ -894,8 +895,8 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
         overlays.push({ type: 'box', grp: 'r1', lo: poi.lo, hi: poi.hi, t0: poi.ob_t, label: 'RCM', tone: 'rcl' });                 // H1: on top of the inducement / disruption that formed it
       }
       if (en) {
-        events.push(ev('R', 'rcl_entry', poi.dir, en.t, M5, `R: ${side(poi.dir)} reclamation entry (${enLabel})`,
-          `All 5 M5 reclamation steps are met at the ${poi.role} POI (M5 box ${f(box.lo)} to ${f(box.hi)}${box.src === 'm5_ob' ? ', unmitigated M5 order block' : ', H1 POI'}). Entry: ${enLabel}. ${cap(side(poi.dir))} limit ${f(pl.entry)}, SL ${f(pl.sl)}, TP (1:${p.rr}) ${f(pl.tp)}.`,
+        events.push(ev('R', 'rcl_entry', poi.dir, en.t, M5, `R: ${side(poi.dir)} M5 reclamation entry (${enLabel})`,
+          `M5 reclamation step 5 completed at the ${poi.role} POI (M5 box ${f(box.lo)} to ${f(box.hi)}${box.src === 'm5_ob' ? ', unmitigated M5 order block' : ', H1 POI'}). Entry: ${enLabel}. ${cap(side(poi.dir))} limit ${f(pl.entry)}, SL ${f(pl.sl)}, TP (1:${p.rr}) ${f(pl.tp)}.`,
           `${poi.role}-${poi.bos_t}-${r.complete_t}`, { lo: box.lo, hi: box.hi, t0: box.t0, ...pl, sub: 'reclamation', role: poi.role, entry_type: en.type, ...(en.conf ? { conf: en.conf } : {}),
             entry_priority: en.pri }));
       }

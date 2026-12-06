@@ -29,8 +29,8 @@ const BIAS_NAME = { 1: 'Bullish', '-1': 'Bearish' };
 export function statusOf(a) {
   const p = a.payload || {}, buy = a.dir === 1, sd = buy ? 'buy' : 'sell', sub = 'key level';                      // never RBS / SBR in alert text
   switch (a.kind) {
-    case 'reclamation': return `Valid ${buy ? 'bullish' : 'bearish'} reclamation`;
-    case 'rcl_entry': return `Reclamation entry: ${p.entry_type === 'confirmation' ? 'candle confirmation' + (p.conf ? ' (' + p.conf + ')' : '') : p.entry_type} (${sd})`;
+    case 'reclamation': return `Valid H1 ${buy ? 'bullish' : 'bearish'} reclamation`;
+    case 'rcl_entry': return `M5 reclamation entry: ${p.entry_type === 'confirmation' ? 'candle confirmation' + (p.conf ? ' (' + p.conf + ')' : '') : p.entry_type} (${sd})`;
     case 'kl_unmitigated': return `Unmitigated ${sub} (${sd} setup)`;
     case 'kl_forming': return `Key level forming (${sd} setup)${p.low_prob ? ', low probability' : ''}`;
     case 'kl_mitigated': return `Mitigated ${sub} (${sd} setup)`;
@@ -47,12 +47,12 @@ export function statusOf(a) {
 }
 
 // Telegram text: two lines, the status dot and the alert type (why it fired), then the symbol name. No "bullish" / "bearish" words.
-//   🟢 <b>RECLAMATION</b>
+//   🟢 <b>VALID H1 RECLAMATION</b>
 //   Volatility 25 Index
 // The dot matches the button colour: green bullish, red bearish, white for invalidations and alerts with no direction.
-// The type is the kind of alert: RECLAMATION, KEY LEVEL, QML, BJEFF ZONE or 50% KEYLEVEL POI (structure and order flow alerts
+// The type is the kind of alert: VALID H1 RECLAMATION, M5 RECLAMATION ENTRY, KEY LEVEL, QML, BJEFF ZONE or 50% KEYLEVEL POI (structure and order flow alerts
 // keep their own names). The button under the message is added by the caller and is not part of this text.
-const KIND_TYPE = { reclamation: 'RECLAMATION', rcl_entry: 'RECLAMATION', kl_unmitigated: 'KEY LEVEL', kl_forming: 'KEY LEVEL', kl_mitigated: 'KEY LEVEL', qml_forming: 'QML', qml_invalid: 'QML', qml_mitigated: 'QML', qml_unmitigated: 'QML', kl_entry: 'KEY LEVEL', kl_invalid: 'KEY LEVEL',
+const KIND_TYPE = { reclamation: 'VALID H1 RECLAMATION', rcl_entry: 'M5 RECLAMATION ENTRY', kl_unmitigated: 'KEY LEVEL', kl_forming: 'KEY LEVEL', kl_mitigated: 'KEY LEVEL', qml_forming: 'QML', qml_invalid: 'QML', qml_mitigated: 'QML', qml_unmitigated: 'QML', kl_entry: 'KEY LEVEL', kl_invalid: 'KEY LEVEL',
   qml_valid: 'QML', qml_entry: 'QML', bjeff_valid: 'BJEFF ZONE', adv_entry: '50% KEYLEVEL POI',
   bos: 'BREAK OF STRUCTURE', choch: 'CHANGE OF STRUCTURE' };      // bos / choch / invalidated(ORDER FLOW) come from Sniper Mode flows
 const INVALID_KINDS = new Set(['kl_invalid', 'invalidated', 'qml_invalid', 'inducement_invalid']);
@@ -63,7 +63,7 @@ export const alertType = (a) => KIND_TYPE[a.kind] || String(TYPE_NAME[a.concept]
 const confSuffix = (a) => {
   const conf = a.payload && a.payload.conf;
   if ((a.kind === 'kl_entry' || a.kind === 'qml_entry') && conf) return ' · ' + String(conf).toUpperCase();
-  if (a.kind === 'rcl_entry' && a.payload) return a.payload.entry_type === 'confirmation' ? ' · ' + String(a.payload.conf || 'CANDLE CONFIRMATION').toUpperCase() : ` · ${String(a.payload.entry_type).toUpperCase()} ENTRY`;
+  if (a.kind === 'rcl_entry' && a.payload) return a.payload.entry_type === 'confirmation' ? ' · ' + String(a.payload.conf || 'CANDLE CONFIRMATION').toUpperCase() : ` · ${String(a.payload.entry_type).toUpperCase()}`;
   if (a.kind === 'kl_unmitigated' || a.kind === 'qml_unmitigated') return ' · UNMITIGATED';
   if (a.kind === 'kl_mitigated' || a.kind === 'qml_mitigated') return ' · MITIGATED';
   if (a.kind === 'kl_forming' && a.payload && a.payload.low_prob) return ' · FORMING · LOW PROBABILITY';
