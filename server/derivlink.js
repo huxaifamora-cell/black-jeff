@@ -31,6 +31,19 @@ const num = (v) => {
   if (v === '' || v == null) return null;
   const n = Number(v); return Number.isFinite(n) ? n : null;
 };
+// Deriv's wallet entries carry their money under "balances" (not "balance"). The exact inside has not been confirmed, so this accepts a list, an object
+// with an amount, or an object keyed by currency (preferring a "native" part over a converted one), and gives up with null when nothing numeric is found.
+export function pickBalance(x, key = '', depth = 0) {
+  if (x == null || depth > 3) return null;
+  if (typeof x !== 'object') { const n = num(x); return n === null ? null : { balance: n, currency: /^[A-Za-z]{3,10}$/.test(key) ? key : '' }; }
+  if (Array.isArray(x)) { for (const el of x) { const r = pickBalance(el, '', depth + 1); if (r) return r; } return null; }
+  const direct = num(x.balance) ?? num(x.available) ?? num(x.available_balance) ?? num(x.amount) ?? num(x.total);
+  const cur = String(x.currency || x.currency_code || x.native_currency || '').slice(0, 10);
+  if (direct !== null) return { balance: direct, currency: cur || (/^[A-Za-z]{3,10}$/.test(key) ? key : '') };
+  const entries = Object.entries(x).sort(([a], [b]) => (/native|own|wallet/i.test(b) ? 1 : 0) - (/native|own|wallet/i.test(a) ? 1 : 0));
+  for (const [k, v] of entries) { const r = pickBalance(v, k, depth + 1); if (r) return { balance: r.balance, currency: r.currency || cur }; }
+  return null;
+}
 export function walletAccounts(body) {
   const arr = Array.isArray(body) ? body : (body && (body.data && body.data.wallets) || body && body.wallets || body && body.data || body && body.accounts) || [];
   const out = [];
@@ -39,20 +52,21 @@ export function walletAccounts(body) {
     const id = String(a.account_id || a.wallet_id || a.accountId || a.loginid || a.id || '').slice(0, 30);
     const kind = String(a.account_type || a.type || '').toLowerCase();
     const demo = kind === 'demo' || kind === 'virtual' || a.is_virtual === true || a.is_virtual === 1 || a.is_demo === true || /^(VRW|VRT|DEMO)/i.test(id);
-    const balance = num(a.balance);
+    let balance = num(a.balance), currency = String(a.currency || '').slice(0, 10);
+    if (balance === null && a.balances != null) { const b = pickBalance(a.balances); if (b) { balance = b.balance; currency = currency || b.currency; } }
     if (!id || balance === null) continue;
-    out.push({ id, type: demo ? 'demo' : 'live', currency: String(a.currency || '').slice(0, 10), balance });
+    out.push({ id, type: demo ? 'demo' : 'live', currency, balance });
   }
   return out;
 }
 // Field names only (never values) of a wallet answer, so a note on screen can say what shape Deriv sent.
 export function shapeHint(body) {
-  if (Array.isArray(body)) return `a list of ${body.length}${body[0] && typeof body[0] === 'object' ? '; item fields: ' + Object.keys(body[0]).slice(0, 12).join(', ') : ''}`;
-  if (!body || typeof body !== 'object') return `a ${typeof body}`;
-  const inner = body.data && typeof body.data === 'object' ? body.data : body;
-  const arr = Array.isArray(inner) ? inner : (Array.isArray(inner.wallets) ? inner.wallets : null);
-  const top = 'fields: ' + Object.keys(body).slice(0, 12).join(', ');
-  return arr && arr[0] && typeof arr[0] === 'object' ? `${top}; wallet fields: ${Object.keys(arr[0]).slice(0, 12).join(', ')}` : top;
+  const kind = (v, d = 0) => {
+    if (Array.isArray(v)) return `list[${v.length}]${v.length && d < 3 ? ' of ' + kind(v[0], d + 1) : ''}`;
+    if (v && typeof v === 'object') return d < 3 ? '{' + Object.entries(v).slice(0, 10).map(([k, x]) => `${k}: ${kind(x, d + 1)}`).join(', ') + '}' : 'object';
+    return v === null ? 'null' : typeof v;
+  };
+  return `shape ${kind(body)}`.slice(0, 400);
 }
 // The total Deriv shows (converted to USD) when the answer carries one; null otherwise.
 export function walletTotal(body) {
