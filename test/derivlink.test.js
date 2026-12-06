@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { DerivLink, encryptToken, decryptToken, challengeOf, redact, wsAsk } from '../server/derivlink.js';
+import { DerivLink, walletAccounts, walletTotal, encryptToken, decryptToken, challengeOf, redact, wsAsk } from '../server/derivlink.js';
 import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
 
@@ -288,4 +288,37 @@ test('server: balances route is refused without a Telegram login, and says off w
   const off = createApp({ cfg: { ...cfg, requireAuth: false, botToken: '' }, store: new Store(':memory:'), deriv: { close() {} }, log: quiet, background: false });
   const p2 = await off.start(0);
   try { assert.deepEqual(await (await fetch(`http://127.0.0.1:${p2}/api/link/balances`)).json(), { enabled: false }); } finally { await off.stop(); }
+});
+
+// ---- wallet balance (the Deriv home page figure), with the Options accounts as the fallback
+const walletFetch = (wallet, options = []) => async (u) => u.endsWith('/oauth2/token') ? { ok: true, status: 200, json: async () => ({ access_token: 'T', expires_in: 3600 }) }
+  : u.includes('/wallet/v1/wallets') ? { status: wallet.status, text: async () => JSON.stringify(wallet.body) }
+  : { status: 200, text: async () => JSON.stringify(options) };
+
+test('walletAccounts: reads several answer shapes, live vs demo, string and object amounts; skips unusable rows', () => {
+  const rows = [{ account_id: 'CRW1', account_type: 'real', currency: 'USD', balance: '250.50' }, { wallet_id: 'VRW1', is_virtual: true, currency: 'USD', balance: { amount: 10000 } }, { account_id: 'X' }, null];
+  const want = [{ id: 'CRW1', type: 'live', currency: 'USD', balance: 250.5 }, { id: 'VRW1', type: 'demo', currency: 'USD', balance: 10000 }];
+  assert.deepEqual(walletAccounts(rows), want);
+  assert.deepEqual(walletAccounts({ data: { wallets: rows } }), want);
+  assert.deepEqual(walletAccounts({ wallets: rows }), want);
+  assert.deepEqual(walletAccounts('nonsense'), []);
+  assert.equal(walletTotal({ total: { amount: '260.5' } }), 260.5); assert.equal(walletTotal({ nothing: 1 }), null);
+});
+
+test('balances with the payment scope: wallets first (home page figure), same shape the rank promotion reads', async () => {
+  const l = mk({ scope: 'trade payment', fetchImpl: walletFetch({ status: 200, body: { wallets: [{ account_id: 'CRW1', account_type: 'real', currency: 'USD', balance: 75 }], total: 75 } }, [{ account_id: 'ROT1', balance: '1', currency: 'USD', account_type: 'real' }]) });
+  await l.finish({ state: l.start(9).state, code: 'c' });
+  const b = await l.balances(9);
+  assert.equal(b.source, 'wallet'); assert.equal(b.total, 75); assert.deepEqual(b.accounts, [{ id: 'CRW1', type: 'live', currency: 'USD', balance: 75 }]);
+});
+
+test('balances with the payment scope: falls back to the Options accounts when the wallet call is refused or unreadable', async () => {
+  const opts = [{ account_id: 'ROT1', balance: '5', currency: 'USD', account_type: 'real' }];
+  const refused = mk({ scope: 'trade payment', fetchImpl: walletFetch({ status: 403, body: {} }, opts) });
+  await refused.finish({ state: refused.start(1).state, code: 'c' });
+  const r = await refused.balances(1);
+  assert.equal(r.source, 'options'); assert.equal(r.accounts[0].balance, 5); assert.match(r.walletNote, /Link Deriv again/);
+  const weird = mk({ scope: 'trade payment', fetchImpl: walletFetch({ status: 200, body: { surprise: true } }, opts) });
+  await weird.finish({ state: weird.start(2).state, code: 'c' });
+  const w = await weird.balances(2); assert.equal(w.source, 'options'); assert.equal(w.walletNote, undefined);
 });
