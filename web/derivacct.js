@@ -11,7 +11,7 @@ const DerivAcct = (() => {
     if (!rep || rep.enabled === false) { el.innerHTML = ''; return; }
     if (!rep.linked) {
       const body = `<p class="small">${rep.expired ? 'Your Deriv login ended. ' : ''}${compact ? 'Your Deriv account is not linked yet.' : 'Link your Deriv account to see the same Live and Demo balance as on the Deriv home page.'}</p>
-        <p class="small">Deriv has no read-only login, so the link is requested with trading and payment permission. This app only reads your balance: it never trades and never moves money. You can remove its access any time in your Deriv account settings.</p>
+        <p class="small">Deriv has no read-only login, so the link is requested with trading permission. This app only reads your balance: it never trades and never moves money. You can remove its access any time in your Deriv account settings.</p>
         <div class="row"><button class="btn" id="dlink">Link Deriv</button></div>
         ${pending ? '<p class="small">Log in on the Deriv page, then come back here. Your balances load by themselves.</p>' : ''}`;
       el.innerHTML = compact ? body : `<div class="card"><h4>Deriv account</h4>${body}</div>`;
