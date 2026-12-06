@@ -320,5 +320,5 @@ test('balances with the payment scope: falls back to the Options accounts when t
   assert.equal(r.source, 'options'); assert.equal(r.accounts[0].balance, 5); assert.match(r.walletNote, /Link Deriv again/);
   const weird = mk({ scope: 'trade payment', fetchImpl: walletFetch({ status: 200, body: { surprise: true } }, opts) });
   await weird.finish({ state: weird.start(2).state, code: 'c' });
-  const w = await weird.balances(2); assert.equal(w.source, 'options'); assert.equal(w.walletNote, undefined);
+  const w = await weird.balances(2); assert.equal(w.source, 'options'); assert.match(w.walletNote, /could not be read.*surprise/);
 });
