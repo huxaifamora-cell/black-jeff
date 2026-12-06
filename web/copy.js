@@ -6,6 +6,7 @@ const CopyTab = (() => {
   const money = (n) => (n >= 0 ? '+' : '') + Number(n).toFixed(2);
   const engineNote = (m) => m === 'live' ? '' : `<p class="small">${m === 'demo' ? 'Copying is in demo-only mode: copies are placed on demo accounts only.' : 'Trade copying is not switched on yet. You can follow masters and choose your settings now, and nothing is traded for you.'}</p>`;
 
+  const ctOnly = (arr) => (arr || []).filter((x) => x.platform !== 'deriv');      // Deriv Options is hidden: only cTrader masters, follows and trades are shown
   const flash = (m) => { msg = m || ''; const el = document.getElementById('cmsg'); if (el) { el.textContent = msg; if (msg && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } };
   const ask = (text, yes) => tg && tg.showConfirm ? tg.showConfirm(text, (ok) => ok && yes()) : (confirm(text) && yes());
   const call = async (path, body) => { try { const r = await api(path, { method: 'POST', body: JSON.stringify(body || {}) }); flash(''); return r; } catch (e) { flash(e.message); return null; } };
@@ -18,7 +19,7 @@ const CopyTab = (() => {
   }
 
   function draw() {
-    const tabs = [['discover', 'Discover'], ['following', `Following${me.followingCount ? ' ' + me.followingCount : ''}`], ['activity', `Activity${me.pendingOffers ? ' (' + me.pendingOffers + ')' : ''}`], ['me', 'Me']];
+    const tabs = [['discover', 'Discover'], ['following', `Following${ctOnly(me.following).length ? ' ' + ctOnly(me.following).length : ''}`], ['activity', `Activity${me.pendingOffers ? ' (' + me.pendingOffers + ')' : ''}`], ['me', 'Me']];
     host.innerHTML = `<div class="pills">${tabs.map(([k, n]) => `<button data-s="${k}" class="${sub === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       ${engineNote(me.engine)}
       <p class="down small" id="cmsg">${esc(msg)}</p><div id="cbody"></div>`;
@@ -31,7 +32,7 @@ const CopyTab = (() => {
   function drawDiscover() {
     const body = document.getElementById('cbody');
     body.innerHTML = `<div class="wlsearch"><input id="cq" type="search" placeholder="Search masters" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(q)}"></div>` +
-      (list.masters.length ? list.masters.map((m) => `<div class="card"${m.you || m.following ? '' : ` data-card="${m.id}" style="cursor:pointer"`}><h4>${esc(m.name)}${m.you ? ' <span class="small">(you)</span>' : ''}</h4>
+      (ctOnly(list.masters).length ? ctOnly(list.masters).map((m) => `<div class="card"${m.you || m.following ? '' : ` data-card="${m.id}" style="cursor:pointer"`}><h4>${esc(m.name)}${m.you ? ' <span class="small">(you)</span>' : ''}</h4>
         ${m.headline ? `<p class="small">${esc(m.headline)}</p>` : ''}<p class="small">${m.followers} follower${m.followers === 1 ? '' : 's'} &middot; ${m.platform === 'ctrader' ? 'cTrader' : 'Deriv Options'} &middot; ${m.feed === 'live' ? 'live' : 'demo'} trades</p>
         <div class="row">${m.you ? '' : m.following ? `<button class="btn" data-unfollow="${m.id}">Following &#10003;</button>`
           : `<button class="btn" data-follow="${m.id}">Follow</button>`}</div></div>`).join('')
@@ -57,10 +58,10 @@ const CopyTab = (() => {
   // ---- Following: copy settings per master
   function drawFollowing() {
     const body = document.getElementById('cbody');
-    body.innerHTML = me.following.length ? me.following.map((f) => `<div class="card" data-m="${f.master}"><h4>${esc(f.name)}</h4>
+    body.innerHTML = ctOnly(me.following).length ? ctOnly(me.following).map((f) => `<div class="card" data-m="${f.master}"><h4>${esc(f.name)}</h4>
       <p class="small">${esc(f.headline)}${f.masterActive ? '' : ' (this master is not active right now)'}</p>
       <p class="small">Copy mode</p><div class="pills"><button data-mode="manual" class="${f.mode === 'manual' ? 'on' : ''}">Manual</button><button data-mode="auto" class="${f.mode === 'auto' ? 'on' : ''}">Automatic</button></div>
-      <p class="small">${f.mode === 'auto' ? 'Their trades are copied to your account by themselves. Needs your Deriv account linked (Me).' : 'You get each trade and choose whether to copy it.'}</p>
+      <p class="small">${f.mode === 'auto' ? 'Their trades are copied to your account by themselves. Needs cTrader linked with the trading permission (Me).' : 'You get each trade and choose whether to copy it.'}</p>
       <p class="small">Account</p><div class="pills"><button data-acct="demo" class="${f.account === 'demo' ? 'on' : ''}">Demo</button><button data-acct="live" class="${f.account === 'live' ? 'on' : ''}" ${me.engine === 'live' ? '' : 'disabled'}>Live</button></div>
       <p class="small">${me.engine === 'live' ? `This master shares ${f.feed} trades.${f.account === 'live' && f.feed !== 'live' ? ' Nothing is copied to your live account until they share live trades.' : ''}` : 'Live copying is not switched on yet, so copies go to your demo account.'}</p>
       ${f.platform === 'ctrader'
@@ -91,9 +92,9 @@ const CopyTab = (() => {
     const paint = (a) => {
       if (!body.isConnected) return stopPoll();
       body.innerHTML = `<p class="small">Today's losses on copied trades: ${a.lostToday.toFixed(2)} USD</p>
-        <h4>Offers to copy</h4>${a.offers.length ? a.offers.map((o) => `<div class="card"><h4>${esc(o.masterName)}: ${o.platform === 'ctrader' ? `${esc(o.type)} ${esc(o.symbol)}, volume ${o.volume / 100}` : `${o.type === 'MULTUP' ? 'UP' : 'DOWN'} ${esc(o.symbol)} x${o.multiplier}`}</h4>
+        <h4>Offers to copy</h4>${ctOnly(a.offers).length ? ctOnly(a.offers).map((o) => `<div class="card"><h4>${esc(o.masterName)}: ${o.platform === 'ctrader' ? `${esc(o.type)} ${esc(o.symbol)}, volume ${o.volume / 100}` : `${o.type === 'MULTUP' ? 'UP' : 'DOWN'} ${esc(o.symbol)} x${o.multiplier}`}</h4>
           <p class="small">Ends in ${o.secondsLeft}s</p><div class="row"><button class="btn" data-copy="${esc(o.id)}">Copy</button><button class="btn" data-skip="${esc(o.id)}">Skip</button></div></div>`).join('') : '<p class="mut">No offers right now. Masters you follow in manual mode appear here when they trade.</p>'}
-        <h4>Open copied trades</h4>${a.open.length ? a.open.map((c) => `<div class="card"><h4>${esc(c.masterName)}: ${c.platform === 'ctrader' ? `${esc(c.type)} ${esc(c.symbol)}` : `${c.type === 'MULTUP' ? 'UP' : 'DOWN'} ${esc(c.symbol)} x${c.multiplier}`}</h4>
+        <h4>Open copied trades</h4>${ctOnly(a.open).length ? ctOnly(a.open).map((c) => `<div class="card"><h4>${esc(c.masterName)}: ${c.platform === 'ctrader' ? `${esc(c.type)} ${esc(c.symbol)}` : `${c.type === 'MULTUP' ? 'UP' : 'DOWN'} ${esc(c.symbol)} x${c.multiplier}`}</h4>
           <p class="small">${c.platform === 'ctrader' ? `Volume ${c.volume / 100}` : `Stake ${c.stake} USD`}, ${esc(c.account)} account${c.state === 'close_failed' ? ' (could not close yet, retrying)' : ''}</p><div class="row"><button class="btn" data-close="${esc(c.key)}">Close now</button></div></div>`).join('') : '<p class="mut">Nothing open.</p>'}
         <h4>Recent</h4>${a.recent.length ? a.recent.map((r) => `<p class="small">${r.state === 'closed' ? `${esc(r.masterName)} ${esc(r.symbol)}: ${r.profit === null ? 'closed' : money(r.profit) + ' USD'} (${esc(r.account)})` : `${esc(r.state === 'failed' ? 'Could not copy' : 'Skipped')} ${esc(r.masterName)} ${esc(r.symbol || '')}: ${esc(r.reason || '')}`}</p>`).join('') : '<p class="mut">No results yet.</p>'}`;
       body.querySelectorAll('[data-copy]').forEach((b) => b.onclick = async () => { b.disabled = true; await call('/api/copy/offer', { offer: b.dataset.copy }); refresh(); });
@@ -114,15 +115,13 @@ const CopyTab = (() => {
         <p class="small">You can be a follower and a master at the same time. Trades this app copies onto your account for you are never copied on to your own followers, so only the trades you place yourself are passed on.</p></div>
       <div class="card"><h4>Master</h4>
         <p class="small">${mm ? `Active. ${mm.followers} follower${mm.followers === 1 ? '' : 's'}. Others can find and follow you.` : 'Switch this on so others can follow you and copy your trades.'}</p>
-        <p class="small">Headline shown to others</p><div class="row"><input id="mh" maxlength="80" placeholder="e.g. V75 multipliers, tight stops" value="${esc(mm ? mm.headline : '')}" style="flex:1;min-width:0"></div>
-        <p class="small">Where you trade (what followers copy)</p><div class="pills"><button data-platform="ctrader" class="${!mm || mm.platform === 'ctrader' ? 'on' : ''}">cTrader (CFDs)</button><button data-platform="deriv" class="${mm && mm.platform === 'deriv' ? 'on' : ''}">Deriv Options</button></div>
+        <p class="small">Headline shown to others</p><div class="row"><input id="mh" maxlength="80" placeholder="e.g. gold scalper, tight stops" value="${esc(mm ? mm.headline : '')}" style="flex:1;min-width:0"></div>
         <p class="small">Which of your accounts followers copy</p><div class="pills"><button data-feed="demo" class="${!mm || mm.feed === 'demo' ? 'on' : ''}">Demo trades</button><button data-feed="live" class="${mm && mm.feed === 'live' ? 'on' : ''}">Live trades</button></div>
         <div class="row"><button class="btn" id="rm">${mm ? 'Save headline' : 'Activate master role'}</button>${mm ? '<button class="btn" id="rmo">Switch off</button>' : ''}</div></div>`;
-    let feed = mm ? mm.feed : 'demo', platform = mm ? mm.platform : 'ctrader';
-    body.querySelectorAll('[data-platform]').forEach((b) => b.onclick = () => { platform = b.dataset.platform; body.querySelectorAll('[data-platform]').forEach((x) => x.classList.toggle('on', x === b)); if (mm) role('master', true, { headline: document.getElementById('mh').value, feed, platform }); });
+    let feed = mm ? mm.feed : 'demo', platform = 'ctrader';
     body.querySelectorAll('[data-feed]').forEach((b) => b.onclick = () => {
       const pick = () => { feed = b.dataset.feed; body.querySelectorAll('[data-feed]').forEach((x) => x.classList.toggle('on', x === b)); if (mm) role('master', true, { headline: document.getElementById('mh').value, feed, platform }); };
-      b.dataset.feed === 'live' ? ask('Followers with live accounts will copy the trades you make on your LIVE Deriv account. Continue?', pick) : pick();
+      b.dataset.feed === 'live' ? ask('Followers with live accounts will copy the trades you make on your LIVE cTrader account. Continue?', pick) : pick();
     });
     CTraderAcct.mount(document.getElementById('ctacct'));         // cTrader account card (web/ctraderacct.js); hidden when cTrader linking is off
     DerivAcct.mount(document.getElementById('dacct'));            // Deriv account card (web/derivacct.js); hidden when linking is off

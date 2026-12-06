@@ -10,8 +10,8 @@ const DerivAcct = (() => {
     if (!el) return;
     if (!rep || rep.enabled === false) { el.innerHTML = ''; return; }
     if (!rep.linked) {
-      const body = `<p class="small">${rep.expired ? 'Your Deriv login ended. ' : ''}${compact ? 'Your Deriv account is not linked yet.' : 'Link your Deriv account to see your Live and Demo balances here.'}</p>
-        <p class="small">Deriv has no read-only login, so the link is requested with trading permission. This app only reads your balances and never trades. You can remove its access any time in your Deriv account settings.</p>
+      const body = `<p class="small">${rep.expired ? 'Your Deriv login ended. ' : ''}${compact ? 'Your Deriv account is not linked yet.' : 'Link your Deriv account to see the same Live and Demo balance as on the Deriv home page.'}</p>
+        <p class="small">Deriv has no read-only login, so the link is requested with trading and payment permission. This app only reads your balance: it never trades and never moves money. You can remove its access any time in your Deriv account settings.</p>
         <div class="row"><button class="btn" id="dlink">Link Deriv</button></div>
         ${pending ? '<p class="small">Log in on the Deriv page, then come back here. Your balances load by themselves.</p>' : ''}`;
       el.innerHTML = compact ? body : `<div class="card"><h4>Deriv account</h4>${body}</div>`;
@@ -24,7 +24,8 @@ const DerivAcct = (() => {
     const days = rep.expiresAt ? Math.ceil((rep.expiresAt - Date.now()) / 864e5) : null;
     const soon = days !== null && days <= 3;
     const linkedBody = `
-      ${rep.error ? `<p class="down">${esc(rep.error)}</p>` : rows || '<p class="small">No Deriv accounts were found on this login.</p>'}
+      ${rep.error ? `<p class="down">${esc(rep.error)}</p>` : (rep.total != null ? `<p><b>Total</b> <span class="px">${money(rep.total, rep.totalCurrency)}</span> <span class="small">as on the Deriv home page</span></p>` : '') + rows || '<p class="small">No Deriv accounts were found on this login.</p>'}
+      ${rep.walletNote ? `<p class="small">${esc(rep.walletNote)}</p>` : ''}
       ${soon ? `<p class="small">Your login ends in ${Math.max(days, 0)} day(s). Tap Link Deriv to renew it.</p>` : ''}
       <div class="row"><button class="btn" id="drefresh">Refresh</button>${soon ? '<button class="btn" id="dlink">Link Deriv</button>' : ''}<button class="btn" id="dunlink">Unlink</button></div>
       <p class="small">Balances are read from Deriv when you open this tab. Unlinking here forgets the login; also remove the app in your Deriv settings.</p>`;
