@@ -70,7 +70,7 @@ test('service: apply stores fresh alerts once', () => {
 
 test('telegram alert text is two lines: direction and type, then the symbol', () => {
   const sym = 'Volatility 25 Index';
-  assert.equal(formatAlert({ kind: 'reclamation', dir: 1, concept: 'R', symbol_name: sym }), `🟢 <b>RECLAMATION</b>\n${sym}`);
+  assert.equal(formatAlert({ kind: 'reclamation', dir: 1, concept: 'R', symbol_name: sym }), `🟢 <b>VALID H1 RECLAMATION</b>\n${sym}`);
   assert.equal(formatAlert({ kind: 'kl_valid', dir: -1, concept: 'K', symbol_name: sym }), `🔴 <b>KEY LEVEL</b>\n${sym}`);
   assert.equal(formatAlert({ kind: 'qml_entry', dir: 1, concept: 'QML', symbol_name: sym }), `🟢 <b>QML</b>\n${sym}`);
   assert.equal(formatAlert({ kind: 'bjeff_valid', dir: 1, concept: 'ADV', symbol_name: sym }), `🟢 <b>BJEFF ZONE</b>\n${sym}`);

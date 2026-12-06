@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { C, H1, M5, defaultParams as P, findBos, markValid, marketStructure, orderBlock, obPair, poiFromOb, reclamation, findKls,
-  validateKls, klInvalidation, confirmations, qmlFor, advanced, evaluate, mirror, tradePlan, atr, lastDays, liquidityPoints, nearLiquidity, orderFlow, m5Poi, m5Obs } from '../server/engine.js';
+  validateKls, klInvalidation, confirmations, qmlFor, advanced, evaluate, mirror, tradePlan, atr, lastDays, liquidityPoints, nearLiquidity, orderFlow, m5Poi, m5Obs, m5Reclamation } from '../server/engine.js';
 
 export function mk(segments, { start = 100, t0 = 0, step = 3600, wick = 0.1 } = {}) {
   const cs = []; let price = start, t = t0;
@@ -63,6 +63,23 @@ test('reclamation (H1), bullish and bearish', () => {
   assert.equal(r.last_complete, 1000 + 5 * H1);
   r = reclamation(h1From([...RECL.slice(0, 4), [104.5, 108, 104.2, 107.5], [107.5, 111, 107, 110.5]]), { dir: 1, lo: 100, hi: 104, bos_t: 0 }, P);
   assert.equal(r.last_complete, null); assert.equal(r.state, 3);
+});
+
+test('M5 reclamation entry: fires when step 5 completes, no pullback needed, type judged between step 4 and 5', () => {
+  const poi = { dir: 1, bos_t: 0 }, box = { lo: 100, hi: 104 }, T0 = 4000;          // M5 candles must come after the H1 candle that made the POI
+  let r = reclamation(m5From(RECL, T0), { dir: 1, lo: 100, hi: 104, bos_t: 0 }, P, { from: 3599 });
+  assert.equal(r.last_step4, T0 + 4 * M5, 'step 4 time is remembered');
+  // step 5 candle opens inside the box: its wick went into the box, so mitigated. The alert time is the close of step 5, and price never pulled back after it.
+  let m = m5Reclamation(m5From(RECL, T0), poi, box, P);
+  assert.equal(m.complete_t, T0 + 5 * M5);
+  assert.equal(m.entry.type, 'mitigated'); assert.equal(m.entry.t, T0 + 6 * M5); assert.ok(m.active);
+  // step 5 candle whose body is fully above the box and whose wick stays out of it: unmitigated
+  const un = [...RECL.slice(0, 5), [104.5, 108, 104.2, 107.5], RECL[6]];
+  m = m5Reclamation(m5From(un, T0), poi, box, P);
+  assert.equal(m.entry.type, 'unmitigated'); assert.equal(m.entry.t, T0 + 6 * M5);
+  // four steps only: no entry yet
+  m = m5Reclamation(m5From(RECL.slice(0, 5), T0), poi, box, P);
+  assert.equal(m.complete_t, null); assert.equal(m.entry, null);
 });
 
 export function klSeries() {
