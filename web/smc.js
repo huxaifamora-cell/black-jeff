@@ -13,7 +13,7 @@ const SMC = (() => {
   const HIDE = { sweep: 1 };                                          // drawn nowhere: liquidity sweeps (the engine still tracks them)
   const ZN = { idm: 'IDM', disr: 'DISR', liq: 'LIQ' };                // zone roles set by the engine (latest BOS in the trend direction, the one before, the one before that)
   const EXT = { idm: 1, disr: 1 };                                    // these boxes run on to the right, slightly past the forming candle
-  const LAYERS = [['st', 'BOS'], ['idm', 'IDM'], ['rcl', 'RCM'], ['kl', 'KLV']];
+  const LAYERS = [['st', 'BOS'], ['idm', 'IDM'], ['rcl', 'RCL'], ['kl', 'KLV']];
   let pref = { on: true, st: true, idm: true, rcl: true, kl: true, liq: true };
   try { Object.assign(pref, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* storage blocked: defaults */ }
   pref.on = true; pref.liq = true;                                                       // SMC is always on: it has no button any more (an old saved 'off' is ignored)
@@ -200,7 +200,7 @@ const SMC = (() => {
     }
     // SORK rules on the SMC order flow. H1 chart: the key level box and the QML. M5 chart: the key level POI box (from the M5 order block), its 50% POI and the bjeff zone.
     const fs_ = st.flow.state;
-    // KLV button: key level, QML, 50% POI, bjeff zone and their entry text. RCM button: the M5 reclamation POI box (with its entry type), the reclaim tick and the step count.
+    // KLV button: key level, QML, 50% POI, bjeff zone and their entry text. RCL button: the M5 reclamation POI box (with its entry type), the reclaim tick and the step count.
     if ((pref.kl || pref.rcl) && fs_ && Array.isArray(fs_.overlays) && (E.tf === 'h1' || E.tf === 'm5')) {
       const mine = (o) => o.type === 'box' && (o.grp === 'r5' || o.grp === 'r1' ? pref.rcl && E.tf === (o.grp === 'r5' ? 'm5' : 'h1') : pref.kl && (E.tf === 'h1' ? o.grp === 'k' || o.label === 'QML' : o.grp === 'k5' || o.label === '50% POI' || o.label === 'bjeff zone'));
       for (const o of fs_.overlays.filter(mine)) {
@@ -232,12 +232,12 @@ const SMC = (() => {
           text(msg, plotW - 4, yy, src.dir === 1 ? '#26A69A' : '#EF5350', 'right', true, 1, true);
         }
       }
-      // M5 (RCM button): the entry of the latest completed M5 reclamation, written where the KLV entry text goes: "RCM entry: morning star", "RCM entry: unmitigated".
-      // The RCM POI box itself only says RCM. The text is nudged to the next row when the KLV text is on the same row.
+      // M5 (RCL button): the entry of the latest completed M5 reclamation, written where the KLV entry text goes: "RCL entry: morning star", "RCL entry: unmitigated".
+      // The RCL POI box itself only says RCL. The text is nudged to the next row when the KLV text is on the same row.
       if (E.tf === 'm5' && pref.rcl) {
         const rc = (fs_.r5 || []).filter((r) => r.complete_t && r.active).sort((a, b) => b.complete_t - a.complete_t)[0];
         if (rc) {
-          const msg = (rc.entry_type ? `RCM entry: ${rc.entry_type === 'confirmation' ? rc.conf : rc.entry_type}` : 'RCM: complete').toUpperCase();
+          const msg = (rc.entry_type ? `RCL entry: ${rc.entry_type === 'confirmation' ? rc.conf : rc.entry_type}` : 'RCL: complete').toUpperCase();
           const h = fs + 3, yy = 4 + ((E.TH || fs + 7) - h) / 2 + fs;
           text(msg, plotW - 4, yy, rc.dir === 1 ? '#26A69A' : '#EF5350', 'right', true, 1, true);
         }
@@ -247,13 +247,13 @@ const SMC = (() => {
         const doneT = E.tf === 'm5' ? r.complete_t : r.last_complete;      // M5 chart: the M5 reclamation, H1 chart: the H1 one
         if (doneT) {
           const xr = X(doneT) + step, ym = y((r.lo + r.hi) / 2);
-          if (xr > 4 && xr < plotW - 4 && ym > 6 && ym < E.Hh - 14) label(4, 'RCM \u2713', xr, ym - 6, COL.rec, 'center', true, 1, true);
+          if (xr > 4 && xr < plotW - 4 && ym > 6 && ym < E.Hh - 14) label(4, 'RCL \u2713', xr, ym - 6, COL.rec, 'center', true, 1, true);
         }
       }
     }
     labels.sort((p, q) => q.prio - p.prio).forEach((l) => text(...l.args));
     const prog = fs_ && pref.rcl && (E.tf === 'h1' || E.tf === 'm5') ? ((E.tf === 'm5' ? fs_.r5 : fs_.r) || []).filter((r) => r.state > 0) : [];
-    if (prog.length) text(`RCM ${Math.max(...prog.map((r) => r.state))}/5`, plotW - 4, 4 + 3 * (fs + 6) + 6, COL.rec, 'right', true);
+    if (prog.length) text(`RCL ${Math.max(...prog.map((r) => r.state))}/5`, plotW - 4, 4 + 3 * (fs + 6) + 6, COL.rec, 'right', true);
     // trend tag and the latest event, top right
     // the trend tag is drawn by the chart itself (app.js), in the spot of the old H1 trend badge: see trend()
     if (st.flash && Date.now() - st.flash.at < 12000) {

@@ -11,7 +11,7 @@ function symMap(v) {
   const zones = [], lines = [];
   pois.forEach(p => {
     const r = (s.r || []).find(x => x.role === p.role);
-    zones.push({ id: 'o-' + p.role, lo: p.lo, hi: p.hi, col: COL.o, title: 'O  ' + p.role.toUpperCase(), sub: r ? (r.state ? `RCM ${r.state}/5` : r.last_complete ? 'RECLAIMED' : 'WATCHING') : '', step: 'O' });
+    zones.push({ id: 'o-' + p.role, lo: p.lo, hi: p.hi, col: COL.o, title: 'O  ' + p.role.toUpperCase(), sub: r ? (r.state ? `RCL ${r.state}/5` : r.last_complete ? 'RECLAIMED' : 'WATCHING') : '', step: 'O' });
   });
   if (K) zones.push({ id: 'k', lo: K.lo, hi: K.hi, col: K.invalidated ? COL.dead : COL.tan, title: `K  KEY LEVEL ${K.dir === 1 ? 'BUY' : 'SELL'}`, sub: K.invalidated ? 'INVALIDATED' : K.high_prob ? `HIGH PROB · ${K.wicks} WICK` : 'LOW PROB, NOT TRADED', step: 'K', key: true });
   if (s.qml) zones.push({ id: 'q', lo: s.qml.lo, hi: s.qml.hi, col: s.qml.invalidated_t ? COL.dead : COL.qml, title: `QML ${s.qml.dir === 1 ? 'BUY' : 'SELL'}`, sub: s.qml.invalidated_t ? 'INVALIDATED' : s.qml.at_liquidity ? 'AT LIQUIDITY' : 'NO LIQUIDITY', dash: false });
@@ -55,7 +55,7 @@ function symMap(v) {
   inl.forEach(l => { out += `<path d="M${X0} ${Y(l.y)}H${W}" stroke="${l.col}" stroke-width="${l.id === 'en' ? 2 : 1.6}" ${l.dash ? `stroke-dasharray="${l.dash}"` : ''}/>`; });
   // route: NOW -> S -> O -> R -> K, each waypoint sits on the real level of that concept
   const st = v.steps, find = k => st.find(x => x.k === k);
-  const oz = inz.filter(z => z.step === 'O'), rz = oz.find(z => /RCM \d/.test(z.sub)) || oz[0], kz = inz.find(z => z.step === 'K'), sl = inl.find(l => l.step === 'S');
+  const oz = inz.filter(z => z.step === 'O'), rz = oz.find(z => /RCL \d/.test(z.sub)) || oz[0], kz = inz.find(z => z.step === 'K'), sl = inl.find(l => l.step === 'S');
   const mid = z => (z.lo + z.hi) / 2, wp = [
     { k: 'S', y: sl ? sl.y : null }, { k: 'O', y: oz[0] ? mid(oz[0]) : null }, { k: 'R', y: rz ? mid(rz) : null }, { k: 'K', y: kz ? mid(kz) : null }].map((w, i) => ({ ...w, x: 266 + i * 24, state: find(w.k).state }));
   wp.forEach((w, i) => { if (w.y == null) { const a = wp.slice(0, i).reverse().find(q => q.y != null), b = wp.slice(i + 1).find(q => q.y != null); w.y = a && b ? (a.y + b.y) / 2 : a ? a.y : b ? b.y : price; w.est = true; } });
