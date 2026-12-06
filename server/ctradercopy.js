@@ -6,7 +6,7 @@
 //  - a real close is an ORDER_FILLED whose deal carries closePositionDetail (closedVolume, grossProfit...), and the position's remaining volume is in tradeData.volume;
 //  - volume is in hundredths of a unit; a market order cannot carry SL/TP, so they are set on the position after the fill.
 // Safety, as for Options: COPY_ENGINE (off / demo / live) is the owner's switch; live copies need mode "live" AND a live master feed; followers need the trading
-// permission; only hedged accounts; a share below the symbol's minimum size is skipped, never rounded up; per-follow open-trade and daily-loss limits;
+// permission; only hedged accounts; a share below the symbol's minimum size is skipped, never rounded up; per-follow open-trade limit;
 // positions already open when watching starts are never copied.
 import { randomBytes } from 'node:crypto';
 import { CtSession, PT, isError, errorText } from './ctraderws.js';
@@ -155,8 +155,6 @@ export class CTraderCopyEngine {
   }
   #risk(t) {
     if ([...this.copies.values()].filter((c) => c.follower === t.follower && OPENISH.includes(c.state)).length >= t.maxOpen) return `You already have ${t.maxOpen} copied trade(s) open (your limit).`;
-    const l = this.loss.get(t.follower);
-    if (l && l.day === dayOf(this.now()) && l.spent >= t.dailyLoss) return `Daily loss limit of ${t.dailyLoss} USD reached. Copying resumes tomorrow (UTC).`;
     return null;
   }
   #offer(m, id, info, t, mBal) {

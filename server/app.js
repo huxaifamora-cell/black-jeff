@@ -388,7 +388,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
     if (path === '/api/copy/settings') {
       if (b.mode === 'auto' && social.platformOf(m) === 'ctrader' && !ctrader.canTrade(user.id)) return bad('Link cTrader with the trading permission first (Barracks, Copy, Me) to use automatic copying.');
       if (b.mode === 'auto' && social.platformOf(m) !== 'ctrader' && !linked()) return bad('Link your Deriv account first (Barracks, Copy, Me) to use automatic copying.');
-      const r = social.setSettings(user.id, m, { mode: b.mode, stake: b.stake, account: b.account, maxOpen: b.maxOpen, dailyLoss: b.dailyLoss, sizing: b.sizing, scale: b.scale });
+      const r = social.setSettings(user.id, m, { mode: b.mode, stake: b.stake, account: b.account, maxOpen: b.maxOpen, sizing: b.sizing, scale: b.scale });
       return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
     }
     return json(res, 404, { error: 'not found' });

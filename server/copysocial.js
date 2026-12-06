@@ -2,8 +2,8 @@
 // network: follow, unfollow, counts, a list of masters to discover. Each follow has its own copy settings (manual or automatic).
 // This module places NO trades. The trade engine (later) only asks copyTargets(master) who should copy a master's trade.
 // State is small and lives in memory; exportState/importState save it in the Telegram backup file (no database).
-export const LIMITS = { follows: 100, page: 25, headline: 80, name: 30, stakeMin: 1, stakeMax: 1000, openMin: 1, openMax: 20, lossMin: 1, lossMax: 10000, scaleMin: 0.01, scaleMax: 10 };
-export const DEFAULTS = { stake: 1, maxOpen: 3, dailyLoss: 20, sizing: 'proportional', scale: 1 };   // safe starting points for every new follow
+export const LIMITS = { follows: 100, page: 25, headline: 80, name: 30, stakeMin: 1, stakeMax: 1000, openMin: 1, openMax: 20, scaleMin: 0.01, scaleMax: 10 };
+export const DEFAULTS = { stake: 1, maxOpen: 3, sizing: 'proportional', scale: 1 };   // safe starting points for every new follow
 const ROLES = ['follower', 'master'], MODES = ['manual', 'auto'], ACCOUNTS = ['demo', 'live'], FEEDS = ['demo', 'live'], PLATFORMS = ['ctrader', 'deriv'], SIZINGS = ['proportional', 'multiple'];
 
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -63,7 +63,7 @@ export class CopySocial {
     const k = key(f, m);
     if (this.follows.has(k)) return { ok: true, follow: this.follows.get(k), already: true };
     if ((this.byFollower.get(f) || new Set()).size >= LIMITS.follows) return fail(`You can follow at most ${LIMITS.follows} masters.`);
-    const fo = { follower: f, master: m, mode: 'manual', stake: DEFAULTS.stake, account: 'demo', maxOpen: DEFAULTS.maxOpen, dailyLoss: DEFAULTS.dailyLoss, sizing: DEFAULTS.sizing, scale: DEFAULTS.scale, since: this.now() };   // safest defaults: ask each time, demo account
+    const fo = { follower: f, master: m, mode: 'manual', stake: DEFAULTS.stake, account: 'demo', maxOpen: DEFAULTS.maxOpen, sizing: DEFAULTS.sizing, scale: DEFAULTS.scale, since: this.now() };   // safest defaults: ask each time, demo account
     this.follows.set(k, fo);
     if (!this.byMaster.has(m)) this.byMaster.set(m, new Set());
     if (!this.byFollower.has(f)) this.byFollower.set(f, new Set());
@@ -77,7 +77,7 @@ export class CopySocial {
     this.#changed();
     return true;
   }
-  setSettings(f, m, { mode, stake, account, maxOpen, dailyLoss, sizing, scale } = {}) {
+  setSettings(f, m, { mode, stake, account, maxOpen, sizing, scale } = {}) {
     const fo = this.follows.get(key(f, m));
     if (!fo) return fail('You are not following this master.');
     if (mode !== undefined && !MODES.includes(mode)) return fail('Mode must be manual or auto.');
@@ -90,14 +90,12 @@ export class CopySocial {
     if (sizing !== undefined && !SIZINGS.includes(sizing)) return fail('Sizing must be proportional or multiple.');
     let sc;
     if (scale !== undefined) { sc = Math.round(Number(scale) * 100) / 100; if (!Number.isFinite(sc) || sc < LIMITS.scaleMin || sc > LIMITS.scaleMax) return fail(`Scale must be between ${LIMITS.scaleMin} and ${LIMITS.scaleMax}.`); }
-    let mo, dl;
+    let mo;
     if (maxOpen !== undefined) { mo = Math.floor(Number(maxOpen)); if (!Number.isFinite(mo) || mo < LIMITS.openMin || mo > LIMITS.openMax) return fail(`Max open copies must be between ${LIMITS.openMin} and ${LIMITS.openMax}.`); }
-    if (dailyLoss !== undefined) { dl = Math.round(Number(dailyLoss) * 100) / 100; if (!Number.isFinite(dl) || dl < LIMITS.lossMin || dl > LIMITS.lossMax) return fail(`Daily loss limit must be between ${LIMITS.lossMin} and ${LIMITS.lossMax}.`); }
     if (mode !== undefined) fo.mode = mode;
     if (account !== undefined) fo.account = account;
     if (s !== undefined) fo.stake = s;
     if (mo !== undefined) fo.maxOpen = mo;
-    if (dl !== undefined) fo.dailyLoss = dl;
     if (sizing !== undefined) fo.sizing = sizing;
     if (sc !== undefined) fo.scale = sc;
     this.#changed();
@@ -121,7 +119,7 @@ export class CopySocial {
   following(id) {
     return [...(this.byFollower.get(id) || [])].map((m) => {
       const fo = this.follows.get(key(id, m)), mp = this.profiles.get(m);
-      return { master: m, name: mp ? mp.name : 'Trader', headline: mp && mp.master ? mp.master.headline : '', masterActive: !!(mp && mp.master), followers: this.#followerCount(m), mode: fo.mode, stake: fo.stake, account: fo.account, maxOpen: fo.maxOpen, dailyLoss: fo.dailyLoss, sizing: fo.sizing, scale: fo.scale, feed: mp && mp.master ? mp.master.feed : 'demo', platform: mp && mp.master ? mp.master.platform : 'deriv', since: fo.since };
+      return { master: m, name: mp ? mp.name : 'Trader', headline: mp && mp.master ? mp.master.headline : '', masterActive: !!(mp && mp.master), followers: this.#followerCount(m), mode: fo.mode, stake: fo.stake, account: fo.account, maxOpen: fo.maxOpen, sizing: fo.sizing, scale: fo.scale, feed: mp && mp.master ? mp.master.feed : 'demo', platform: mp && mp.master ? mp.master.platform : 'deriv', since: fo.since };
     }).sort((a, b) => a.since - b.since);
   }
   me(id) {
@@ -134,7 +132,7 @@ export class CopySocial {
     const mp = this.profiles.get(m);
     if (!mp || !mp.master) return [];
     return [...(this.byMaster.get(m) || [])].filter((f) => { const p = this.profiles.get(f); return p && p.follower; })
-      .map((f) => { const fo = this.follows.get(key(f, m)); return { follower: f, mode: fo.mode, stake: fo.stake, account: fo.account, maxOpen: fo.maxOpen, dailyLoss: fo.dailyLoss, sizing: fo.sizing, scale: fo.scale }; });
+      .map((f) => { const fo = this.follows.get(key(f, m)); return { follower: f, mode: fo.mode, stake: fo.stake, account: fo.account, maxOpen: fo.maxOpen, sizing: fo.sizing, scale: fo.scale }; });
   }
   platformOf(m) { const p = this.profiles.get(m); return p && p.master ? p.master.platform : 'deriv'; }
   feedOf(m) { const p = this.profiles.get(m); return p && p.master ? p.master.feed : 'demo'; }
@@ -170,7 +168,7 @@ export class CopySocial {
         maxOpen: Number.isInteger(v.maxOpen) && v.maxOpen >= LIMITS.openMin && v.maxOpen <= LIMITS.openMax ? v.maxOpen : DEFAULTS.maxOpen,
         sizing: SIZINGS.includes(v.sizing) ? v.sizing : DEFAULTS.sizing,
         scale: Number(v.scale) >= LIMITS.scaleMin && Number(v.scale) <= LIMITS.scaleMax ? Math.round(Number(v.scale) * 100) / 100 : DEFAULTS.scale,
-        dailyLoss: Number(v.dailyLoss) >= LIMITS.lossMin && Number(v.dailyLoss) <= LIMITS.lossMax ? Math.round(Number(v.dailyLoss) * 100) / 100 : DEFAULTS.dailyLoss, since: Number(v.since) || this.now() });
+        since: Number(v.since) || this.now() });
       if (!this.byMaster.has(m)) this.byMaster.set(m, new Set());
       if (!this.byFollower.has(f)) this.byFollower.set(f, new Set());
       this.byMaster.get(m).add(f); this.byFollower.get(f).add(m);

@@ -1,7 +1,7 @@
 // Copy trading engine. Watches each master's Deriv account (the all-contracts and transaction streams), and when the master opens a multiplier it
 // either places the same contract on each automatic follower's account or makes a 60 second offer for each manual follower. When the master closes,
 // the copies are closed. Safety, in order: COPY_ENGINE (off / demo / live) is the owner's switch; live copies need mode "live" AND a live master feed;
-// each follow has a max number of open copies and a daily loss limit; trades already open when we start watching are never copied.
+// each follow has a max number of open copies; trades already open when we start watching are never copied.
 // Learned from the demo tests: a new contract cannot be sold for about a second (retry), valid multipliers differ per symbol (copy the master's),
 // stop loss comes back as a negative amount, and a contract is sold when a `sell` transaction or an update with is_sold arrives.
 import { randomBytes } from 'node:crypto';
@@ -127,8 +127,6 @@ export class CopyEngine {
   }
   #risk(t) {
     if ([...this.copies.values()].filter((c) => c.follower === t.follower && (c.state === 'open' || c.state === 'opening' || c.state === 'close_failed')).length >= t.maxOpen) return `You already have ${t.maxOpen} copied trade(s) open (your limit).`;
-    const l = this.loss.get(t.follower);
-    if (l && l.day === dayOf(this.now()) && l.spent >= t.dailyLoss) return `Daily loss limit of ${t.dailyLoss} USD reached. Copying resumes tomorrow (UTC).`;
     return null;
   }
   #record(follower, e) {
