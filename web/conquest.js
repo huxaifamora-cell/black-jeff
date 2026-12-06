@@ -2,7 +2,7 @@
 /* CONQUEST map (v0.62.0, LIBERATION): every territory is a fenced military base held by a foreign occupier; reaching its target LIBERATES it (the occupier's dark banners come down, the home banner goes up, the gate opens).
    The camera is low and oblique (the island is seen in perspective, near edge wide and tall, far edge narrow, so walls, towers and keeps are seen from the front like a strategy game), not a flat top-down view.
    ONE operation on screen at a time, drawn as a floating war-zone island in a realistic but anime-lit style (hill-shaded terrain, rendered rock, water and metal, volumetric cloud,
-   warm rim light, bloom and lens flare, a dramatic sky per operation, drifting cloud and smoke, a military HUD with progress bars). The four operations are Falcon, Cobra, Raven and Titan, taken in that order; swipe sideways,
+   warm rim light, bloom and lens flare, a dramatic sky per operation, drifting cloud and smoke, a military HUD with progress bars). The four operations are Winter Fell, Lima, Titan and Monarch, taken in that order; swipe sideways,
    tap a tab, or use the arrow keys to move between them. All territories of the operation shown are in view at once.
    - An operation stays padlocked until every territory of the one before it is conquered. A padlocked island still shows its land and bases, darkened, with a padlock on it.
    - Each operation has its own landscape, camp and sky (airfield meadow at dawn / wetland ponds at dusk / mountain pines in the cold / lake shore under a red sky). The layout is random per seed.
@@ -16,10 +16,10 @@ const CQ = (() => {
   const SEED_KEY = 'bj_cq_seed';
   // code names, in the order they are taken; "biome" picks the landscape. Nothing on screen says what the names stand for.
   const OPS = [
-    { name: 'Falcon', biome: 'meadow', sky: { a: '#1d2b57', b: '#b0606e', c: '#ffb870', sun: [.74, .3], sunc: '255,205,140' } },   // dawn
-    { name: 'Cobra', biome: 'delta', sky: { a: '#0e2c36', b: '#2f7478', c: '#d3df92', sun: [.28, .3], sunc: '225,255,175' } },   // humid dusk
-    { name: 'Raven', biome: 'peaks', sky: { a: '#0d1730', b: '#38567f', c: '#a6bfdc', sun: [.8, .26], sunc: '205,228,255', stars: true } },   // cold night
-    { name: 'Titan', biome: 'lakes', sky: { a: '#290e22', b: '#962d38', c: '#ff8c4c', sun: [.24, .36], sunc: '255,150,95' } },   // red sunset
+    { name: 'Winter Fell', biome: 'meadow', sky: { a: '#1d2b57', b: '#b0606e', c: '#ffb870', sun: [.74, .3], sunc: '255,205,140' } },   // dawn
+    { name: 'Lima', biome: 'delta', sky: { a: '#0e2c36', b: '#2f7478', c: '#d3df92', sun: [.28, .3], sunc: '225,255,175' } },   // humid dusk
+    { name: 'Titan', biome: 'peaks', sky: { a: '#0d1730', b: '#38567f', c: '#a6bfdc', sun: [.8, .26], sunc: '205,228,255', stars: true } },   // cold night
+    { name: 'Monarch', biome: 'lakes', sky: { a: '#290e22', b: '#962d38', c: '#ff8c4c', sun: [.24, .36], sunc: '255,150,95' } },   // red sunset
   ];
   const SESSIONS = OPS, NOPS = OPS.length;
   const FR = [.2, .47, .73];   // 15 territories: operation 1 = 1-3, 2 = 4-7, 3 = 8-11, 4 = 12-15
@@ -498,7 +498,9 @@ const CQ = (() => {
       const x = 12 + i * (tw + gap), y = 8, h = 25, on = i === cur, open = isOpen(i, total, o.cleared), [a, b] = opRange(i, total), got = Math.max(0, Math.min(b, o.cleared) - a);
       S.tabs.push({ op: i, x1: x, y1: y, x2: x + tw, y2: y + h });
       ctx.fillStyle = on ? '#ffb02e' : 'rgba(8,12,18,.78)'; slant(ctx, x, y, tw, h, 7); ctx.fill(); ctx.strokeStyle = on ? '#fff0c0' : open ? '#6a7c90' : '#3d4652'; ctx.lineWidth = 1.2; ctx.stroke();
-      ctx.font = `700 11px ${HEAD}`; tracked(ctx, 1); ctx.textAlign = 'center'; ctx.fillStyle = on ? '#10151c' : open ? '#c9d6e4' : '#6f7c8a'; ctx.fillText(op.name.toUpperCase(), x + tw / 2 - (open ? 0 : 5), y + 12);
+      const nmU = op.name.toUpperCase(); let nfs = 11; tracked(ctx, 1); ctx.font = `700 ${nfs}px ${HEAD}`;
+      while (nfs > 7 && ctx.measureText(nmU).width > tw - 22) { nfs -= .5; ctx.font = `700 ${nfs}px ${HEAD}`; }   // a long name such as WINTER FELL shrinks to fit its tab
+      ctx.textAlign = 'center'; ctx.fillStyle = on ? '#10151c' : open ? '#c9d6e4' : '#6f7c8a'; ctx.fillText(nmU, x + tw / 2 - (open ? 0 : 5), y + 12);
       tracked(ctx, 0); ctx.font = `500 8px ${MONO}`; ctx.fillStyle = on ? '#3a2a08' : open ? (got === b - a ? '#8fffb4' : '#ffc860') : '#6f7c8a'; ctx.fillText(open ? (got === b - a ? 'FREE' : `${got}/${b - a}`) : 'LOCKED', x + tw / 2, y + 22);
       ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(x + 9, y + h - 3, tw - 18, 2.4); if (got > 0) { ctx.fillStyle = got === b - a ? '#8fffb4' : on ? '#3a2a08' : '#ffc860'; ctx.fillRect(x + 9, y + h - 3, (tw - 18) * got / (b - a), 2.4); }
       if (!open) padlock(ctx, x + tw - 14, y + 10, 8, '#8f9aa6', '#10151c', '#ffb02e');
