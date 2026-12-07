@@ -72,10 +72,10 @@ Settings (environment variables, all optional): `SMC=0` (turn off), `SMC_ALERTS=
 ## Price sources (Deriv and cTrader)
 
 Most symbols take their candles from Deriv. These take them from **cTrader** (cTrader Open API, `server/ctraderdata.js`): V5, V5s, V20s, V30, V40s, V60s, V80s, V90, V120s, V150s, V250s and HF10, HF25, HF50, HF75, HF100.
-Change the list with `CTRADER_SYMBOLS` (`none` = all on Deriv). `server/pricesource.js` sits between the feed and the two sources: a symbol code `ct:<symbolId>` is read from cTrader, any other code from Deriv.
+The list is fixed in the code (`CTRADER_DEFAULT` in `server/symbols.js`), there is no environment variable for it. `server/pricesource.js` sits between the feed and the two sources: a symbol code `ct:<symbolId>` is read from cTrader, any other code from Deriv.
 The SORK / SMC code (`engine.js`, `smc.js`, `smcfeed.js`, `smcflow.js`, `service.js`) is the same for both: it only sees candles. History comes from `GET_TRENDBARS`, the forming candle from a live trendbar subscription (prices are bid prices).
 Setup: `CTRADER_CLIENT_ID` and `CTRADER_CLIENT_SECRET`, plus one access token for the feed: `CTRADER_DATA_TOKEN`, or the cTrader login linked in the app by `CTRADER_DATA_USER` (default: first `ADMIN_IDS`).
-If cTrader is not set up or does not know a symbol (set `CTRADER_SYMBOL_MAP`, e.g. `V20s=<name in cTrader>`), the symbol falls back to Deriv and cTrader is tried again every minute. Tests: `test/ctraderdata.test.js`.
+If cTrader is not set up or does not know a symbol (add it to `CTRADER_NAMES` in `server/symbols.js`, e.g. `V20s: '<name in cTrader>'`), the symbol falls back to Deriv and cTrader is tried again every minute. Tests: `test/ctraderdata.test.js`.
 
 ## Deploy on Render (plain Web Service)
 
