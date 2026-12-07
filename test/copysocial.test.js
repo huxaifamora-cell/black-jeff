@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { normRisk, normGuard } from '../server/copyrisk.js';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { CopySocial, LIMITS } from '../server/copysocial.js';
@@ -95,8 +96,8 @@ test('copyTargets: what the trade engine will use', () => {
   const s = setup(); s.touch(3, 'Cy'); s.activate(3, 'follower'); s.follow(2, 1); s.follow(3, 1);
   s.setSettings(3, 1, { mode: 'auto', stake: 5, account: 'live' });
   assert.deepEqual(s.copyTargets(1).sort((a, b) => a.follower - b.follower), [
-    { follower: 2, master: 1, paused: false, symbolMode: 'all', symbols: [], skipAbove: 0, reverse: false, stopTotal: 0, mode: 'manual', stake: 1, account: 'demo', maxOpen: 3, sizing: 'proportional', scale: 1 },
-    { follower: 3, master: 1, paused: false, symbolMode: 'all', symbols: [], skipAbove: 0, reverse: false, stopTotal: 0, mode: 'auto', stake: 5, account: 'live', maxOpen: 3, sizing: 'proportional', scale: 1 }]);
+    { follower: 2, master: 1, paused: false, symbolMode: 'all', symbols: [], skipAbove: 0, reverse: false, stopTotal: 0, mode: 'manual', stake: 1, account: 'demo', maxOpen: 3, sizing: 'proportional', scale: 1, risk: normRisk().risk, guard: normGuard().guard },
+    { follower: 3, master: 1, paused: false, symbolMode: 'all', symbols: [], skipAbove: 0, reverse: false, stopTotal: 0, mode: 'auto', stake: 5, account: 'live', maxOpen: 3, sizing: 'proportional', scale: 1, risk: normRisk().risk, guard: normGuard().guard }]);
   assert.deepEqual(s.copyTargets(2), []);
 });
 
