@@ -13,6 +13,13 @@ const CopyTab = (() => {
   const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage may be blocked */ } } };
   const sec = (ms) => (ms === null || ms === undefined ? '' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
   const pill = (items, cur, attr) => `<div class="pills" style="flex-wrap:wrap">${items.map(([v, n]) => `<button ${attr}="${esc(String(v))}" class="${String(cur) === String(v) ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>`;
+  // Optional risk rules: every field is off (0 / Off) until the person sets it. attr names the data attribute the save button reads.
+  const nf = (label, attr, key, val, hint, w = 110, step = '0.01') => `<p class="small">${label}</p><div class="row"><input ${attr}="${key}" type="number" inputmode="decimal" min="0" step="${step}" value="${esc(String(val ?? 0))}" style="width:${w}px"></div>${hint ? `<p class="small mut">${hint}</p>` : ''}`;
+  const sf = (label, attr, key, val, opts, hint) => `<p class="small">${label}</p><div class="row"><select ${attr}="${key}">${opts.map(([v, n]) => `<option value="${esc(String(v))}" ${String(val) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>${hint ? `<p class="small mut">${hint}</p>` : ''}`;
+  const tf = (label, attr, key, val, ph, hint) => `<p class="small">${label}</p><div class="row"><input ${attr}="${key}" placeholder="${esc(ph || '')}" value="${esc(String(val ?? ''))}" style="flex:1;min-width:0"></div>${hint ? `<p class="small mut">${hint}</p>` : ''}`;
+  const readBox = (root, attr) => { const o = {}; root.querySelectorAll(`[${attr}]`).forEach((el) => { const k = el.getAttribute(attr); o[k] = el.type === 'number' ? (el.value === '' ? 0 : Number(el.value)) : el.value; }); return o; };
+  const OFFON = [['0', 'Off'], ['1', 'On']];
+  const exitsOf = (r) => ({ mode: r[0], value: r[1], override: r[2] === '1' });
   const stars = (n) => n === null || n === undefined ? '' : `&#9733; ${Number(n).toFixed(1)}`;
   const riskTag = (r) => r && r.score ? `<span class="${r.level === 'high' ? 'down' : r.level === 'low' ? 'up' : ''}">Risk ${r.score}/10 (${esc(r.level)})</span>` : '<span class="mut">Risk: not enough trades</span>';
   const STYLES = { scalping: 'Scalping', day: 'Day trading', swing: 'Swing', position: 'Position' };
@@ -132,9 +139,16 @@ const CopyTab = (() => {
       <div class="card"><h4>Risk</h4><p>${riskTag(r)}</p>
         <p class="small">${r.score ? `Deepest dip ${r.drawdownPct}% of their balance, worst single loss ${r.worstLossPct}%, longest losing run ${r.losingStreak}. ` : r.needs ? `${r.needs} more closed trade${r.needs === 1 ? '' : 's'} needed. ` : ''}Worked out from the deepest dip of their running total, their worst single loss and their longest losing run. Calm 1 to 3, medium 4 to 6, high 7 to 10.</p>
         <p class="small">${i.verified ? 'Verified: every number here comes from trades this app saw open and close on their account.' : `Not verified yet: ${i.tradesRecorded || 0} of ${i.verifiedAfter || 10} recorded trades. Figures are still real, there are just few of them.`}</p></div>
-      <div class="card"><h4>Copying them</h4><p class="small">${i.copiedTrades || 0} copies placed from their trades${i.copiedVolume ? ` &middot; ${i.copiedVolume} units copied in total` : ''}${i.avgLagMs !== null && i.avgLagMs !== undefined ? ` &middot; automatic copies land about ${sec(i.avgLagMs)} after them` : ''}</p>
+      ${(() => { const ru = p.rules || {}, any = ru.requireSl !== 'off' || ru.minBalance || ru.recLeverage || ru.maxOpen || ru.maxLot || ru.declaredDdPct || ru.autoPauseDdPct || p.sharingPaused;
+        if (!any && !(ru.sharingPaused)) return '';
+        const real = r && r.score ? r.drawdownPct : null, kept = ru.declaredDdPct > 0 && real !== null ? (real <= ru.declaredDdPct ? `<span class="up">within it</span>` : `<span class="down">over it</span>`) : '';
+        return `<div class="card"><h4>Their promises and rules</h4>${ru.sharingPaused ? `<p class="down">Sharing is paused${ru.sharingWhy ? `: ${esc(ru.sharingWhy)}` : ''}. New trades are not copied until they resume.</p>` : ''}
+          ${ru.declaredDdPct ? `<p class="small">Promised drawdown up to ${ru.declaredDdPct}% &middot; so far ${real === null ? 'not enough closed trades to say' : real + '% (' + kept + ')'}</p>` : ''}
+          ${ru.minBalance ? `<p class="small">Recommended balance: at least ${ru.minBalance}${me.balance && me.balance < ru.minBalance ? ` <span class="down">(your last known balance, ${Math.round(me.balance)}, is below it)</span>` : ''}</p>` : ''}${ru.recLeverage ? `<p class="small">Recommended leverage: 1:${ru.recLeverage}</p>` : ''}
+          ${ru.requireSl !== 'off' ? `<p class="small">Stop loss: ${ru.requireSl === 'block' ? 'every shared trade has one' : 'trades without one are flagged'}</p>` : ''}${ru.maxOpen ? `<p class="small">Shares at most ${ru.maxOpen} open trade${ru.maxOpen === 1 ? '' : 's'}</p>` : ''}${ru.maxLot ? `<p class="small">Shares trades up to ${ru.maxLot} lot</p>` : ''}${ru.autoPauseDdPct ? `<p class="small">Pauses sharing if their balance falls ${ru.autoPauseDdPct}% from its peak</p>` : ''}</div>`; })()}
+      <div class=\"card\"><h4>Copying them</h4><p class="small">${i.copiedTrades || 0} copies placed from their trades${i.copiedVolume ? ` &middot; ${i.copiedVolume} units copied in total` : ''}${i.avgLagMs !== null && i.avgLagMs !== undefined ? ` &middot; automatic copies land about ${sec(i.avgLagMs)} after them` : ''}</p>
         ${p.preview ? `<p class="small">${esc(p.preview.text)}</p>` : '<p class="small">Follow them to see what a copy of their usual trade would look like for you.</p>'}</div>
-      <div class="card"><h4>Recent trades</h4>${(p.recent || []).length ? p.recent.map((t) => `<p class="small">${esc(t.side)} ${esc(t.symbol)} ${t.open ? '<span class="mut">(open)</span>' : t.profit === null ? '' : `<span class="${t.profit >= 0 ? 'up' : 'down'}">${money(t.profit)}</span>`} &middot; ${t.copies} cop${t.copies === 1 ? 'y' : 'ies'}${t.note ? `<br><i>&ldquo;${esc(t.note)}&rdquo;</i>` : ''}</p>`).join('') : '<p class="mut small">No trades recorded yet.</p>'}</div>
+      <div class="card"><h4>Recent trades</h4>${(p.recent || []).length ? p.recent.map((t) => `<p class="small">${esc(t.side)} ${esc(t.symbol)} ${t.open ? '<span class="mut">(open)</span>' : t.profit === null ? '' : `<span class="${t.profit >= 0 ? 'up' : 'down'}">${money(t.profit)}</span>`} &middot; ${t.copies} cop${t.copies === 1 ? 'y' : 'ies'}${t.noSl ? ' <span class="down">(no stop loss)</span>' : ''}${t.note ? `<br><i>&ldquo;${esc(t.note)}&rdquo;</i>` : ''}</p>`).join('') : '<p class="mut small">No trades recorded yet.</p>'}</div>
       <div class="card"><h4>Reviews</h4>${(p.reviewList || []).length ? p.reviewList.map((v) => `<p class="small">${stars(v.stars)} ${esc(v.name)}${v.text ? `: ${esc(v.text)}` : ''}</p>`).join('') : '<p class="mut small">No reviews yet.</p>'}
         ${p.canReview ? `<p class="small">Your review (you have copied this master)</p><div class="pills">${[1, 2, 3, 4, 5].map((n) => `<button data-star="${n}" class="${p.myReview && p.myReview.stars === n ? 'on' : ''}">${n}&#9733;</button>`).join('')}</div>
           <div class="row"><input id="rvt" maxlength="200" placeholder="Say how it went (optional)" value="${esc(p.myReview ? p.myReview.text : '')}" style="flex:1;min-width:0"></div>` : '<p class="small">You can review a master after one of your copies of them has closed.</p>'}</div>`;
@@ -151,7 +165,26 @@ const CopyTab = (() => {
   function drawFollowing() {
     const body = document.getElementById('cbody'), dm = me.demoFirst || { need: 0, done: 0, exempt: false }, liveLocked = !dm.exempt && dm.need > dm.done;
     const fl = ctOnly(me.following);
-    body.innerHTML = (fl.length ? `<div class="row"><button class="btn" id="pauseall">${fl.every((f) => f.paused) ? 'Resume all' : 'Pause all'}</button></div>` : '') + (fl.length ? fl.map((f) => `<div class="card" data-m="${f.master}"><h4>${esc(f.name)}${f.paused ? ' <span class="down">(paused)</span>' : ''}</h4>
+    const g = me.guard || {}, SES = [['sydney', 'Sydney'], ['tokyo', 'Tokyo'], ['london', 'London'], ['newyork', 'New York']];
+    const guardCard = me.follower ? `<div class="card" id="guardcard"><h4>My account protection</h4><p class="small">Applies to every master you copy. All optional and off until you set them.</p>
+      <details><summary>Open the protection rules</summary>
+        <p class="small"><b>Size and exposure</b></p>
+        ${nf('Max total lots per symbol, across all copies (0 = off)', 'data-gk', 'maxLotSymbol', g.maxLotSymbol, '', 110, '0.01')}${nf('Max total lots across all copies (0 = off)', 'data-gk', 'maxTotalLots', g.maxTotalLots, '', 110, '0.01')}${nf('Most open copies on one symbol (0 = off)', 'data-gk', 'maxPerSymbol', g.maxPerSymbol, '', 110, '1')}
+        <p class="small"><b>Price</b></p>
+        ${nf('Entry-price guard: skip if the market is more than this many pips from the master\'s entry (0 = off)', 'data-gk', 'maxSlipPips', g.maxSlipPips, 'Copies land a moment after the master. Needs a price reading at the time of the copy; if none arrives the trade is skipped.', 110, '0.1')}${nf('Spread filter: skip if the spread is wider than this many pips (0 = off)', 'data-gk', 'maxSpreadPips', g.maxSpreadPips, '', 110, '0.1')}
+        <p class="small"><b>Equity and margin</b></p>
+        ${nf('Equity drawdown stop: when equity falls this % from its peak (0 = off)', 'data-gk', 'equityStopPct', g.equityStopPct, 'Checked about every 30 seconds while you have copies open. Uses your floating result when your broker reports it; otherwise your balance.', 110, '0.5')}${sf('When it triggers', 'data-gk', 'equityStopAction', g.equityStopAction, [['pause', 'Pause all my follows (open copies stay open)'], ['close', 'Close all my copies and pause']])}
+        ${nf('Margin guard: skip new copies when margin level is below this % (0 = off)', 'data-gk', 'minMarginLevel', g.minMarginLevel, 'Margin level = equity / used margin. If your broker\'s margin cannot be read, the copy is skipped.', 110, '1')}${nf('Margin guard: skip when free margin is below this % of equity (0 = off)', 'data-gk', 'minFreeMarginPct', g.minFreeMarginPct, '', 110, '1')}
+        ${nf('Leverage cap: skip new copies once your open positions reach this many times your equity (0 = off)', 'data-gk', 'maxLeverage', g.maxLeverage, 'This is effective leverage (position size compared with equity), not the leverage setting of your account.', 110, '0.5')}
+        <p class="small"><b>Daily limits</b> (the day is UTC)</p>
+        ${nf('Daily loss limit, account money (0 = off)', 'data-gk', 'dailyLoss', g.dailyLoss, 'Stops new copies for the rest of the day. Open copies stay open.')}${nf('Daily profit limit, account money (0 = off)', 'data-gk', 'dailyProfit', g.dailyProfit)}${nf('Most copies opened per day (0 = off)', 'data-gk', 'maxTradesDay', g.maxTradesDay, '', 110, '1')}
+        ${nf('Cooldown: after this many losses in a row (0 = off)', 'data-gk', 'cooldownLosses', g.cooldownLosses, '', 110, '1')}${nf('Cooldown length, minutes', 'data-gk', 'cooldownMin', g.cooldownMin, '', 110, '1')}
+        <p class="small"><b>Hours</b> (UTC; clock changes are ignored)</p>
+        <p class="small">Only copy during these sessions (none selected = any time)</p><div class="pills" style="flex-wrap:wrap">${SES.map(([k, n]) => `<button data-ses="${k}" class="${(g.sessions || []).includes(k) ? 'on' : ''}">${n}</button>`).join('')}</div>
+        ${sf('Skip weekends (Friday 21:00 to Sunday 22:00 UTC)', 'data-gk', 'skipWeekends', g.skipWeekends ? '1' : '0', OFFON)}${sf('Close my copies before the weekend', 'data-gk', 'closeBeforeWeekend', g.closeBeforeWeekend ? '1' : '0', OFFON)}${tf('Friday close time (UTC)', 'data-gk', 'weekendCloseUtc', g.weekendCloseUtc, '20:30')}
+        ${tf('News times to stay out of (UTC, comma separated)', 'data-gk', 'newsTimes', (g.newsTimes || []).join(', '), '2027-01-15 13:30, 2027-02-05 13:30')}${nf('Minutes either side of a news time', 'data-gk', 'newsBufferMin', g.newsBufferMin, '', 110, '1')}${sf('Close open copies when a news window starts', 'data-gk', 'newsClose', g.newsClose ? '1' : '0', OFFON)}
+        <div class="row"><button class="btn" id="gsave">Save protection rules</button></div></details></div>` : '';
+    body.innerHTML = guardCard + (fl.length ? `<div class=\"row\"><button class=\"btn\" id=\"pauseall\">${fl.every((f) => f.paused) ? 'Resume all' : 'Pause all'}</button></div>` : '') + (fl.length ? fl.map((f) => `<div class="card" data-m="${f.master}"><h4>${esc(f.name)}${f.paused ? ' <span class="down">(paused)</span>' : ''}</h4>
       <p class="small">${esc(f.headline)}${f.masterActive ? '' : ' (this master is not active right now)'}</p>
       <p class="small">${f.copied ? `${f.copied} closed cop${f.copied === 1 ? 'y' : 'ies'}, net <span class="${f.net >= 0 ? 'up' : 'down'}">${money(f.net)} USD</span>` : 'No closed copies yet.'}</p>
       <div class="row"><button class="btn" data-pause="${f.paused ? 0 : 1}">${f.paused ? 'Resume copying' : 'Pause copying'}</button><button class="btn" data-page>See their page</button></div>
@@ -170,7 +203,29 @@ const CopyTab = (() => {
       <p class="small">Your own choice. When it is reached this follow pauses and you get a message. Resuming starts a fresh count.</p>
       <p class="small">Reverse copy</p><div class="pills"><button data-rev="0" class="${!f.reverse ? 'on' : ''}">Off</button><button data-rev="1" class="${f.reverse ? 'on' : ''}">Reverse</button></div>
       <p class="small">${f.reverse ? 'You take the OPPOSITE side of every trade (they buy, you sell). Their stop loss and take profit are not copied onto it.' : 'Off: you take the same side as them.'}</p>
-      <div class="row"><button class="btn" data-save>Save</button><button class="btn" data-unf>Unfollow</button></div></div>`).join('') : '<p class="mut">You are not following anyone yet. Find masters under Discover.</p>');
+      <details><summary>Trade size rules (all optional, off unless you set them)</summary>
+        ${tf('Fixed lot per symbol (instead of scaling from the master)', 'data-rk', 'fixedLots', Object.entries(f.risk.fixedLots || {}).map(([k, v]) => `${k}=${v}`).join(', '), 'EURUSD=0.05, XAUUSD=0.01', 'A symbol listed here always gets exactly this lot. Other symbols are sized as above.')}
+        ${nf('Max lot per trade (0 = off)', 'data-rk', 'maxLot', f.risk.maxLot, 'A hard cap, whatever the scale works out to.', 110, '0.01')}
+        ${nf('Risk per trade, % of balance (0 = off)', 'data-rk', 'riskPct', f.risk.riskPct, 'Size is worked out from the stop loss distance, so every trade risks the same amount. Needs a stop loss (theirs or your own below). Works when the pair\'s quote or base currency is your account currency (for example EURUSD or USDJPY on a USD account); other pairs are skipped with a message, so give those a fixed lot.', 110, '0.1')}
+        ${sf('If my share is below the smallest size', 'data-rk', 'smallShare', f.risk.smallShare, [['skip', 'Skip the trade'], ['min', 'Round up to the smallest size']])}</details>
+      <details><summary>Exit rules (all optional, off unless you set them)</summary>
+        ${sf('My stop loss', 'data-rk', 'slMode', f.risk.ownSl.mode, [['off', 'Off'], ['pips', 'Pips'], ['pct', '% of price']])}${nf('Stop loss distance (pips or %)', 'data-rk', 'slValue', f.risk.ownSl.value)}${sf('Replace the master\'s stop loss with mine', 'data-rk', 'slOver', f.risk.ownSl.override ? '1' : '0', OFFON, 'Off: mine is only used when the master has none.')}
+        ${sf('My take profit', 'data-rk', 'tpMode', f.risk.ownTp.mode, [['off', 'Off'], ['pips', 'Pips'], ['pct', '% of price'], ['rr', 'Risk:reward ratio']])}${nf('Take profit distance (pips, %, or ratio such as 2)', 'data-rk', 'tpValue', f.risk.ownTp.value)}${sf('Replace the master\'s take profit with mine', 'data-rk', 'tpOver', f.risk.ownTp.override ? '1' : '0', OFFON)}
+        ${nf('Trailing stop, pips behind price (0 = off)', 'data-rk', 'trailPips', f.risk.trailPips, 'cTrader trails it on the position itself. While it is on, the master\'s stop loss changes and break-even do not move your stop.', 110, '0.1')}
+        ${nf('Break-even: move the stop to entry once this many pips in profit (0 = off)', 'data-rk', 'beAt', f.risk.beAt, 'Needs a live price connection while the trade is open.', 110, '0.1')}${nf('Break-even: pips to lock in past entry', 'data-rk', 'beOffset', f.risk.beOffset, '', 110, '0.1')}
+        ${nf('Partial take profit: close part once this many pips in profit (0 = off)', 'data-rk', 'partialPips', f.risk.partialPips, '', 110, '0.1')}${nf('Partial take profit: percent of the trade to close', 'data-rk', 'partialPct', f.risk.partialPct, 'The rest keeps running. If closing that share would leave less than the smallest size, nothing is closed.', 110, '1')}
+        ${nf('Close a copy after this many hours (0 = off)', 'data-rk', 'closeAfterHours', f.risk.closeAfterHours, '', 110, '0.5')}
+        ${sf('Follow the master\'s stop loss / take profit and their changes', 'data-rk', 'copySlTp', f.risk.copySlTp ? '1' : '0', OFFON)}${sf('Follow the master\'s partial closes', 'data-rk', 'mirrorPartial', f.risk.mirrorPartial ? '1' : '0', OFFON, 'Off: you only close when they close all of it.')}</details>
+      <div class=\"row\"><button class=\"btn\" data-save>Save</button><button class=\"btn\" data-unf>Unfollow</button></div></div>`).join('') : '<p class="mut">You are not following anyone yet. Find masters under Discover.</p>');
+    const gc = document.getElementById('guardcard');
+    if (gc) {
+      let ses = [...(g.sessions || [])];
+      gc.querySelectorAll('[data-ses]').forEach((b) => b.onclick = () => { const k = b.dataset.ses; ses = ses.includes(k) ? ses.filter((x) => x !== k) : [...ses, k]; b.classList.toggle('on', ses.includes(k)); });
+      gc.querySelector('#gsave').onclick = async () => {
+        const v = readBox(gc, 'data-gk'); for (const k of ['skipWeekends', 'closeBeforeWeekend', 'newsClose']) v[k] = v[k] === '1';
+        if (await call('/api/copy/guard', { guard: { ...v, sessions: ses } })) { flash('Protection rules saved.'); load(); }
+      };
+    }
     const pa = document.getElementById('pauseall'); if (pa) pa.onclick = async () => { if (await call('/api/copy/pause', { paused: !fl.every((f) => f.paused) })) load(); };
     body.querySelectorAll('.card[data-m]').forEach((card) => {
       const m = Number(card.dataset.m), f = fl.find((x) => x.master === m), save = async (patch, ok) => { if (await call('/api/copy/settings', { master: m, ...patch })) { if (ok) flash(ok); await load(); } };
@@ -185,7 +240,9 @@ const CopyTab = (() => {
       card.querySelectorAll('[data-rev]').forEach((b) => b.onclick = () => b.dataset.rev === '1'
         ? ask('Reverse copy takes the OPPOSITE side of every trade this master makes. If they win you lose, and the other way round. Turn it on?', () => save({ reverse: true })) : save({ reverse: false }));
       card.querySelector('[data-save]').onclick = () => save({ scale: Number(card.querySelector('[data-scale]').value), maxOpen: Number(card.querySelector('[data-open]').value), symbols: card.querySelector('[data-symbols]').value,
-        skipAbove: Number(card.querySelector('[data-skip]').value), stopTotal: Number(card.querySelector('[data-stoptotal]').value) }, 'Saved.');
+        skipAbove: Number(card.querySelector('[data-skip]').value), stopTotal: Number(card.querySelector('[data-stoptotal]').value),
+        risk: (() => { const v = readBox(card, 'data-rk'); return { fixedLots: v.fixedLots, maxLot: v.maxLot, riskPct: v.riskPct, smallShare: v.smallShare, ownSl: exitsOf([v.slMode, v.slValue, v.slOver]), ownTp: exitsOf([v.tpMode, v.tpValue, v.tpOver]),
+          trailPips: v.trailPips, beAt: v.beAt, beOffset: v.beOffset, partialPips: v.partialPips, partialPct: v.partialPct || 50, closeAfterHours: v.closeAfterHours, copySlTp: v.copySlTp === '1', mirrorPartial: v.mirrorPartial === '1' }; })() }, 'Saved.');
       card.querySelector('[data-unf]').onclick = () => ask('Unfollow this master?', async () => { if (await call('/api/copy/unfollow', { master: m })) load(); });
     });
   }
@@ -236,6 +293,14 @@ const CopyTab = (() => {
           <button data-mappr="0" class="${!mm || !mm.approval ? 'on' : ''}">Anyone can follow</button><button data-mappr="1" class="${mm && mm.approval ? 'on' : ''}">I approve each one</button></div>
         <p class="small">Follower limit (0 = no limit)</p><div class="row"><input id="mmax" type="number" inputmode="numeric" min="0" max="10000" step="1" value="${mm ? mm.maxFollowers : 0}" style="width:110px"></div>
         <div class="row"><button class="btn" id="rm">${mm ? 'Save profile' : 'Activate master role'}</button>${mm ? '<button class="btn" id="rmo">Switch off</button>' : ''}${mm ? '<button class="btn" id="rmshare">Share my page</button>' : ''}</div></div>
+      ${mm ? `<div class="card" id="rulescard"><h4>My promises and limits</h4>
+        ${mm.sharingPaused ? `<p class="down">Sharing is paused${mm.sharingWhy ? `: ${esc(mm.sharingWhy)}` : ''}. Followers are not copying your new trades.</p><div class="row"><button class="btn" id="resume">Resume sharing</button></div>` : '<p class="small">All optional. These are shown on your page so followers can compare what you promised with what happened.</p>'}
+        ${sf('Stop loss required', 'data-rl', 'requireSl', mm.rules.requireSl, [['off', 'Off'], ['flag', 'Share it, but tell followers there is no stop loss'], ['block', 'Do not share trades without a stop loss']], 'The stop loss is often set a moment after the trade opens, so the app waits a few seconds before deciding.')}
+        ${nf('Smallest follower balance you recommend (0 = not shown)', 'data-rl', 'minBalance', mm.rules.minBalance, 'Shown on your page. It does not block anyone.', 130, '1')}${nf('Leverage you recommend, 1:N (0 = not shown)', 'data-rl', 'recLeverage', mm.rules.recLeverage, '', 110, '1')}
+        ${nf('Auto-pause: stop sharing when your balance falls this % from its peak (0 = off)', 'data-rl', 'autoPauseDdPct', mm.rules.autoPauseDdPct, 'Measured on your balance (closed trades). You resume it yourself.', 110, '0.5')}
+        ${nf('Most open trades you share (0 = no limit)', 'data-rl', 'maxOpen', mm.rules.maxOpen, 'Trades past this are not shared.', 110, '1')}${nf('Biggest lot you share (0 = no limit)', 'data-rl', 'maxLot', mm.rules.maxLot, '', 110, '0.01')}
+        ${nf('Drawdown you promise to stay within, % (0 = not shown)', 'data-rl', 'declaredDdPct', mm.rules.declaredDdPct, 'Shown next to your real deepest dip.', 110, '0.5')}
+        <div class="row"><button class="btn" id="rlsave">Save</button></div></div>` : ''}
       ${mm && mm.requests.length ? `<div class="card"><h4>Follow requests</h4>${mm.requests.map((r) => `<div class="row"><span style="flex:1">${esc(r.name)}</span><button class="btn" data-approve="${r.follower}">Approve</button><button class="btn" data-decline="${r.follower}">Decline</button></div>`).join('')}</div>` : ''}
       ${mm ? '<div class="card" id="notesbox"><h4>Notes on my trades</h4><p class="mut small">Loading...</p></div>' : ''}
       <div class="card"><h4>Telegram messages</h4><p class="small">Choose what the bot sends you about copy trading.</p><div class="pills" style="flex-wrap:wrap">
@@ -257,6 +322,8 @@ const CopyTab = (() => {
     document.getElementById('rm').onclick = () => role('master', true, fields());
     const off = document.getElementById('rmo'); if (off) off.onclick = () => ask('Switch off the master role? Followers stay linked but nothing is copied from you.', () => role('master', false));
     const sh = document.getElementById('rmshare'); if (sh) sh.onclick = async () => { try { const p = await api('/api/copy/master?id=' + me.id); share(p.shareUrl, me.name); } catch (e) { flash(e.message); } };
+    const rs = document.getElementById('rlsave'); if (rs) rs.onclick = async () => { if (await call('/api/copy/rules', { rules: readBox(document.getElementById('rulescard'), 'data-rl') })) { flash('Saved.'); load(); } };
+    const rsm = document.getElementById('resume'); if (rsm) rsm.onclick = async () => { if (await call('/api/copy/rules', { paused: false })) { flash('Sharing resumed.'); load(); } };
     body.querySelectorAll('[data-approve]').forEach((b) => b.onclick = async () => { if (await call('/api/copy/approve', { follower: Number(b.dataset.approve) })) load(); });
     body.querySelectorAll('[data-decline]').forEach((b) => b.onclick = async () => { if (await call('/api/copy/decline', { follower: Number(b.dataset.decline) })) load(); });
     body.querySelectorAll('[data-nt]').forEach((b) => b.onclick = async () => { if (await call('/api/copy/notify', { [b.dataset.nt]: !me.notify[b.dataset.nt] })) load(); });
