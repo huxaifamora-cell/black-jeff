@@ -231,15 +231,15 @@ test('safety: a rejected order is reported to the follower and nothing is record
   assert.equal(engine.view(2).open.length, 0); assert.match(engine.view(2).recent[0].reason, /TRADING_BAD_VOLUME/); assert.ok(notes.some(([i, t]) => i === 2 && /Could not copy/.test(t)));
 });
 
-test('risk: the most open copies stops more; the daily loss limit stops copying for the day and resets', async () => {
+test('risk: the most open copies stops more; there is no daily loss stop, losses are only counted for the day', async () => {
   const a = await world({ follower2: { maxOpen: 1 } });
   const id1 = a.net.open(1, { volume: 200 }); await settle(); a.net.open(1, { volume: 200 }); await settle();
   assert.equal(ordersBy(a.net, 2).length, 1); assert.match(a.engine.view(2).recent[0].reason, /limit/);
   a.net.close(1, id1); await settle(200); a.net.open(1, { volume: 250 }); await settle(); assert.equal(ordersBy(a.net, 2).length, 2);      // 250 leaves room above the minimum even after the small loss changed the balances
-  const b = await world({ follower2: { dailyLoss: 3 } });
+  const b = await world({});
   for (let i = 0; i < 2; i++) { const id = b.net.open(1, { volume: 250 }); await settle(); b.net.close(1, id); await settle(200); }       // two losses of 1.70
   assert.equal(b.engine.view(2).lostToday, 3.4); b.net.open(1, { volume: 250 }); await settle();
-  assert.equal(ordersBy(b.net, 2).length, 2); assert.match(b.engine.view(2).recent[0].reason, /Daily loss limit/);
+  assert.equal(ordersBy(b.net, 2).length, 3);                      // no daily loss stop: copying carries on after the losses
   b.clock.t += 86_400_000; assert.equal(b.engine.view(2).lostToday, 0);
 });
 
@@ -371,4 +371,62 @@ test('both roles: a copy that closes is not mistaken for a master trade closing,
   assert.equal(engine.view(2).open.length, 0); assert.equal(net.requests(PT.CLOSE_POSITION_REQ).filter((r) => r.person === 4).length, 0);   // 4 had nothing to close
   social.deactivate(2, 'follower'); assert.deepEqual([social.me(2).follower, !!social.me(2).master], [false, true]);   // switching one role off leaves the other on
   assert.equal(social.copyTargets(2).length, 1);
+});
+
+// ---- the copy-trading experience features (see copyledger.js and copysocial.js)
+test('stats: the engine records the master\'s own trades with their result, and each copy placed (count, volume, lag)', async () => {
+  const { net, engine } = await world();
+  const id = net.open(1, { volume: 5000 }); await settle(); net.close(1, id); await settle(200);
+  const s = engine.ledger.stats(1, 0); assert.deepEqual([s.trades, s.profit, s.wins, s.losses], [1, -1.7, 0, 1]);
+  const i = engine.ledger.info(1); assert.deepEqual([i.copiedTrades, i.copiedVolume, i.avgLagMs], [1, 5, 0]);        // 5 units copied, placed 0 ms after the master (the test clock stands still)
+  assert.equal(engine.ledger.closedCopies(2, 'demo'), 1); assert.equal(engine.ledger.net(2, 1), -1.7);
+  assert.equal(engine.ledger.recent(1)[0].symbol, 'VOL30');
+});
+
+test('filters: symbols to copy or skip and the biggest trade to copy; each skip says why and is sent to Telegram unless muted', async () => {
+  const a = await world({ follower2: { symbolMode: 'only', symbols: 'EURUSD' } });
+  a.net.open(1, { volume: 200 }); await settle();
+  assert.equal(ordersBy(a.net, 2).length, 0); assert.match(a.engine.view(2).recent[0].reason, /not in your list of symbols to copy/);
+  assert.ok(a.notes.some(([i, t]) => i === 2 && /Skipped Alice's VOL30/.test(t)));
+  a.social.setNotify(2, { skipped: false }); const mine = () => a.notes.filter(([i]) => i === 2).length, before = mine(); a.net.open(1, { volume: 200 }); await settle();
+  assert.equal(mine(), before);                                                              // muted: still recorded in Activity, not sent
+  const b = await world({ follower2: { symbolMode: 'skip', symbols: 'vol30, xauusd' } }); b.net.open(1, { volume: 200 }); await settle();
+  assert.equal(ordersBy(b.net, 2).length, 0); assert.match(b.engine.view(2).recent[0].reason, /in your list of symbols to skip/);
+  const c = await world({ follower2: { skipAbove: 1 } }); c.net.open(1, { volume: 200 }); await settle();     // 200 = 2 units, above the limit of 1
+  assert.equal(ordersBy(c.net, 2).length, 0); assert.match(c.engine.view(2).recent[0].reason, /bigger than your limit of 1 units/);
+});
+
+test('pause and panic: a paused follow copies nothing, and the panic button closes every copy (and can pause everything)', async () => {
+  const a = await world(); a.social.pause(2, null, true);
+  a.net.open(1, { volume: 200 }); await settle(); assert.equal(ordersBy(a.net, 2).length, 0);
+  a.social.pause(2, 1, false); a.net.open(1, { volume: 200 }); await settle(); a.net.open(1, { volume: 200 }); await settle();
+  assert.equal(ordersBy(a.net, 2).length, 2);
+  const r = await a.engine.closeAll(2); assert.deepEqual([r.closed, r.failed], [2, 0]); assert.equal(posOf(a.net, 1002).length, 0); assert.equal(a.engine.view(2).open.length, 0);
+  a.net.open(1, { volume: 250 }); await settle(); const r2 = await a.engine.closeAll(2, { pause: true });   // 250: the two small losses above shrank the follower's balance assert.equal(r2.closed, 1); assert.equal(a.social.followOf(2, 1).paused, true);
+});
+
+test('reverse: the follower takes the other side, and the master\'s stop loss / take profit are not copied onto it', async () => {
+  const a = await world({ follower2: { reverse: true } });
+  a.net.open(1, { volume: 200, side: 1, sl: 6900, tp: 7100 }); await settle(200);
+  const mine = posOf(a.net, 1002)[0]; assert.equal(mine.side, 2); assert.equal(a.net.requests(PT.AMEND_POSITION_SLTP_REQ).filter((r) => r.person === 2).length, 0);
+  assert.equal(a.engine.view(2).open[0].reversed, true); assert.equal(a.engine.view(2).open[0].type, 'SELL');
+});
+
+test('total loss stop: when the net result with a master reaches the follower\'s own limit the follow is paused, and resuming starts a fresh count', async () => {
+  const a = await world({ follower2: { stopTotal: 3 } });
+  a.social.onResume = (f, m) => a.engine.ledger.resetNet(f, m);
+  for (let i = 0; i < 2; i++) { const id = a.net.open(1, { volume: 250 }); await settle(); a.net.close(1, id); await settle(200); }       // two losses of 1.70
+  assert.equal(a.engine.ledger.net(2, 1), -3.4); assert.equal(a.social.followOf(2, 1).paused, true);
+  assert.ok(a.notes.some(([i, t]) => i === 2 && /Paused copying Alice/.test(t)));
+  a.net.open(1, { volume: 250 }); await settle(); assert.equal(ordersBy(a.net, 2).length, 2);                       // nothing new while paused
+  a.social.setSettings(2, 1, { paused: false }); assert.equal(a.engine.ledger.net(2, 1), 0);
+});
+
+test('notes, preview and admin view: copiers of a trade are known, the typical copy size is shown, the admin view lists watchers, copies and errors', async () => {
+  const a = await world(); const id = a.net.open(1, { volume: 5000 }); await settle();
+  assert.deepEqual(a.engine.copiersOf(1, id), [2]); assert.equal(a.engine.ledger.setNote(1, id, 'London open breakout <b>').note, 'London open breakout b');
+  assert.equal(a.engine.view(2).open[0].note, 'London open breakout b');
+  const p = a.engine.preview(2, 1); assert.deepEqual([p.known, p.masterUnits, p.yourUnits], [true, 50, 5]);
+  const v = a.engine.adminView(); assert.equal(v.watchers[0].master, 1); assert.equal(v.open[0].followerName, 'Bob'); assert.ok(Array.isArray(v.errors));
+  assert.equal((await world()).engine.preview(2, 1).known, false);                                           // no trade seen yet
 });

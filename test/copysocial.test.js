@@ -95,7 +95,8 @@ test('copyTargets: what the trade engine will use', () => {
   const s = setup(); s.touch(3, 'Cy'); s.activate(3, 'follower'); s.follow(2, 1); s.follow(3, 1);
   s.setSettings(3, 1, { mode: 'auto', stake: 5, account: 'live' });
   assert.deepEqual(s.copyTargets(1).sort((a, b) => a.follower - b.follower), [
-    { follower: 2, mode: 'manual', stake: 1, account: 'demo', maxOpen: 3, dailyLoss: 20, sizing: 'proportional', scale: 1 }, { follower: 3, mode: 'auto', stake: 5, account: 'live', maxOpen: 3, dailyLoss: 20, sizing: 'proportional', scale: 1 }]);
+    { follower: 2, master: 1, paused: false, symbolMode: 'all', symbols: [], skipAbove: 0, reverse: false, stopTotal: 0, mode: 'manual', stake: 1, account: 'demo', maxOpen: 3, sizing: 'proportional', scale: 1 },
+    { follower: 3, master: 1, paused: false, symbolMode: 'all', symbols: [], skipAbove: 0, reverse: false, stopTotal: 0, mode: 'auto', stake: 5, account: 'live', maxOpen: 3, sizing: 'proportional', scale: 1 }]);
   assert.deepEqual(s.copyTargets(2), []);
 });
 
@@ -186,12 +187,12 @@ test('routes: automatic copying is allowed once the Deriv account is linked', as
 
 test('risk settings and feed: defaults are cautious, values are validated, a bad value changes nothing', () => {
   const s = setup(); s.follow(2, 1);
-  assert.deepEqual([s.following(2)[0].maxOpen, s.following(2)[0].dailyLoss, s.following(2)[0].feed], [3, 20, 'demo']);
+  assert.deepEqual([s.following(2)[0].maxOpen, s.following(2)[0].feed], [3, 'demo']);
   assert.deepEqual([s.me(1).master.feed, s.masters({}).masters[0].feed, s.feedOf(1)], ['demo', 'demo', 'demo']);
-  assert.ok(s.setSettings(2, 1, { maxOpen: 5, dailyLoss: '12.5' }).ok);
-  assert.deepEqual([s.following(2)[0].maxOpen, s.following(2)[0].dailyLoss], [5, 12.5]);
-  for (const bad of [{ maxOpen: 0 }, { maxOpen: 21 }, { maxOpen: 'x' }, { dailyLoss: 0 }, { dailyLoss: 99999 }, { dailyLoss: 'x' }]) assert.equal(s.setSettings(2, 1, { stake: 9, ...bad }).ok, false);
-  assert.deepEqual([s.following(2)[0].maxOpen, s.following(2)[0].dailyLoss, s.following(2)[0].stake], [5, 12.5, 1]);   // nothing half applied
+  assert.ok(s.setSettings(2, 1, { maxOpen: 5 }).ok);
+  assert.equal(s.following(2)[0].maxOpen, 5);
+  for (const bad of [{ maxOpen: 0 }, { maxOpen: 21 }, { maxOpen: 'x' }, { stake: 0 }]) assert.equal(s.setSettings(2, 1, { stake: 9, ...bad }).ok, false);
+  assert.deepEqual([s.following(2)[0].maxOpen, s.following(2)[0].stake], [5, 1]);   // nothing half applied
   assert.equal(s.activate(1, 'master', { feed: 'paper' }).ok, false);
   assert.ok(s.activate(1, 'master', { feed: 'live' }).ok); assert.equal(s.feedOf(1), 'live'); assert.equal(s.following(2)[0].feed, 'live');
   assert.ok(s.activate(1, 'master', { headline: 'new' }).ok); assert.equal(s.feedOf(1), 'live');                    // changing the headline keeps the feed
@@ -200,11 +201,11 @@ test('risk settings and feed: defaults are cautious, values are validated, a bad
 });
 
 test('risk settings and feed: saved and restored, junk falls back to the safe defaults', () => {
-  const s = setup(); s.follow(2, 1); s.setSettings(2, 1, { maxOpen: 7, dailyLoss: 33 }); s.activate(1, 'master', { feed: 'live' });
+  const s = setup(); s.follow(2, 1); s.setSettings(2, 1, { maxOpen: 7 }); s.activate(1, 'master', { feed: 'live' });
   const r = mk(); r.importState(JSON.parse(JSON.stringify(s.exportState())));
-  assert.deepEqual([r.following(2)[0].maxOpen, r.following(2)[0].dailyLoss, r.feedOf(1)], [7, 33, 'live']);
-  const j = mk(); j.importState({ profiles: { 1: { name: 'A', master: { feed: 'paper' } }, 2: { name: 'B', follower: {} } }, follows: [{ follower: 2, master: 1, maxOpen: 500, dailyLoss: -4 }] });
-  assert.deepEqual([j.following(2)[0].maxOpen, j.following(2)[0].dailyLoss, j.feedOf(1)], [3, 20, 'demo']);
+  assert.deepEqual([r.following(2)[0].maxOpen, r.feedOf(1)], [7, 'live']);
+  const j = mk(); j.importState({ profiles: { 1: { name: 'A', master: { feed: 'paper' } }, 2: { name: 'B', follower: {} } }, follows: [{ follower: 2, master: 1, maxOpen: 500, dailyLoss: 5 }] });
+  assert.deepEqual([j.following(2)[0].maxOpen, j.following(2)[0].dailyLoss, j.feedOf(1)], [3, undefined, 'demo']);   // an old saved dailyLoss is ignored
 });
 
 test('platform: new masters trade cTrader unless they pick Deriv; it is validated, kept when other things change, and filters the engine\'s masters', () => {
