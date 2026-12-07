@@ -53,6 +53,7 @@ export class CopyLedger {
     this.#changed();
     return t;
   }
+  flagNoSl(m, id) { const t = this.tradeOf(m, id); if (t) { t.noSl = true; this.#changed(); } return t; }
   tradeOf(m, id) { const rec = this.masters.get(m), tid = String(id); return rec ? (rec.open.get(tid) || rec.closed.find((x) => x.id === tid) || null) : null; }
 
   // ---- what followers got
@@ -117,7 +118,7 @@ export class CopyLedger {
   recent(m, n = 10) {
     const rec = this.masters.get(m); if (!rec) return [];
     return [...rec.open.values(), ...rec.closed].sort((a, b) => b.at - a.at).slice(0, n)
-      .map((t) => ({ id: t.id, symbol: t.symbol, side: t.side, size: t.size, at: t.at, closedAt: t.closedAt, open: t.closedAt === null, profit: t.profit, copies: t.copies, note: t.note || '' }));
+      .map((t) => ({ id: t.id, symbol: t.symbol, side: t.side, size: t.size, at: t.at, closedAt: t.closedAt, open: t.closedAt === null, profit: t.profit, copies: t.copies, note: t.note || '', noSl: !!t.noSl }));
   }
   avgSize(m) { const rec = this.masters.get(m); if (!rec) return null; const a = [...rec.closed, ...rec.open.values()].map((t) => t.size).filter((x) => x > 0).slice(-20); return a.length ? a.reduce((s, x) => s + x, 0) / a.length : null; }
   // One card's worth for lists: cheap to compute for every master.
@@ -134,7 +135,7 @@ export class CopyLedger {
     if (!s || typeof s !== 'object') return 0;
     const good = (t) => t && typeof t === 'object' && typeof t.id === 'string' && Number.isFinite(Number(t.at));
     const fix = (t) => ({ id: t.id, platform: t.platform === 'deriv' ? 'deriv' : 'ctrader', symbol: clean(t.symbol, 24), side: clean(t.side, 8), size: num(t.size), base: num(t.base) > 0 ? num(t.base) : null, at: Number(t.at), profit: num(t.profit),
-      closedAt: num(t.closedAt), note: clean(t.note, NOTE_MAX), noteAt: num(t.noteAt) || undefined, copies: Math.max(0, Math.floor(num(t.copies) || 0)) });
+      closedAt: num(t.closedAt), note: clean(t.note, NOTE_MAX), noteAt: num(t.noteAt) || undefined, copies: Math.max(0, Math.floor(num(t.copies) || 0)), noSl: t.noSl ? true : undefined });
     let n = 0;
     for (const [k, r] of Object.entries(s.masters || {})) {
       const id = Number(k); if (!Number.isInteger(id) || !r || typeof r !== 'object') continue;

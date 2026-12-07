@@ -2,6 +2,7 @@
 // network: follow, unfollow, counts, a list of masters to discover. Each follow has its own copy settings (manual or automatic).
 // This module places NO trades. The trade engine (later) only asks copyTargets(master) who should copy a master's trade.
 // State is small and lives in memory; exportState/importState save it in the Telegram backup file (no database).
+import { RISK_DEFAULTS, GUARD_DEFAULTS, MASTER_RULES_DEFAULTS, normRisk, normGuard, normRules } from './copyrisk.js';
 export const LIMITS = { follows: 100, page: 25, headline: 80, name: 30, stakeMin: 1, stakeMax: 1000, openMin: 1, openMax: 20, scaleMin: 0.01, scaleMax: 10, bio: 200, symbols: 60, followersMax: 10000, symbolList: 30, skipMax: 1e9, totalLossMax: 1e6, review: 200 };
 export const DEFAULTS = { stake: 1, maxOpen: 3, sizing: 'proportional', scale: 1, paused: false, symbolMode: 'all', skipAbove: 0, reverse: false, stopTotal: 0 };   // safe starting points for every new follow
 const ROLES = ['follower', 'master'], MODES = ['manual', 'auto'], ACCOUNTS = ['demo', 'live'], FEEDS = ['demo', 'live'], PLATFORMS = ['ctrader', 'deriv'], SIZINGS = ['proportional', 'multiple'], STYLES = ['scalping', 'day', 'swing', 'position'], SYMMODES = ['all', 'only', 'skip'];
@@ -65,7 +66,8 @@ export class CopySocial {
     if (role === 'master') p.master = { headline: headline != null ? clean(headline, LIMITS.headline) : (p.master && p.master.headline) || '', since: (p.master && p.master.since) || this.now(),
       feed: feed || (p.master && p.master.feed) || 'demo', platform: platform || (p.master && p.master.platform) || 'ctrader',
       bio: bio !== undefined ? clean(bio, LIMITS.bio) : old.bio || '', style: style !== undefined ? style : old.style || '', symbols: symbols !== undefined ? clean(symbols, LIMITS.symbols) : old.symbols || '',
-      open: open !== undefined ? !!open : old.open !== false, maxFollowers: mf !== undefined ? mf : old.maxFollowers || 0, approval: approval !== undefined ? !!approval : !!old.approval };   // new masters trade CFDs on cTrader unless they pick Deriv Options   // which of the master's accounts is watched for copying: demo until the master chooses live
+      open: open !== undefined ? !!open : old.open !== false, maxFollowers: mf !== undefined ? mf : old.maxFollowers || 0, approval: approval !== undefined ? !!approval : !!old.approval,
+      rules: old.rules || normRules().rules, share: old.share || { paused: false, why: '', peak: null } };   // new masters trade CFDs on cTrader unless they pick Deriv Options   // which of the master's accounts is watched for copying: demo until the master chooses live
     else p.follower = { since: (p.follower && p.follower.since) || this.now() };
     this.#changed();
     return { ok: true };
@@ -95,7 +97,7 @@ export class CopySocial {
       if (!this.requests.has(k)) { this.requests.set(k, { follower: f, master: m, at: this.now() }); this.#changed(); this.#tell(m, 'master', `${fp.name} asked to copy you. Open the Copy tab (Me) to approve or decline.`); }
       return { ok: true, pending: true };
     }
-    const fo = { follower: f, master: m, mode: 'manual', stake: DEFAULTS.stake, account: 'demo', maxOpen: DEFAULTS.maxOpen, sizing: DEFAULTS.sizing, scale: DEFAULTS.scale, paused: false, symbolMode: 'all', symbols: [], skipAbove: 0, reverse: false, stopTotal: 0, since: this.now() };   // safest defaults: ask each time, demo account
+    const fo = { follower: f, master: m, mode: 'manual', stake: DEFAULTS.stake, account: 'demo', maxOpen: DEFAULTS.maxOpen, sizing: DEFAULTS.sizing, scale: DEFAULTS.scale, paused: false, symbolMode: 'all', symbols: [], skipAbove: 0, reverse: false, stopTotal: 0, risk: normRisk().risk, since: this.now() };   // safest defaults: ask each time, demo account, every optional risk rule off
     this.follows.set(k, fo);
     if (!this.byMaster.has(m)) this.byMaster.set(m, new Set());
     if (!this.byFollower.has(f)) this.byFollower.set(f, new Set());
@@ -133,11 +135,11 @@ export class CopySocial {
   pause(f, m, paused) {
     const list = m == null ? [...(this.byFollower.get(f) || [])] : [m];
     let n = 0;
-    for (const x of list) { const fo = this.follows.get(key(f, x)); if (!fo || fo.paused === !!paused) continue; fo.paused = !!paused; n++; if (!paused && this.onResume) this.onResume(f, x); }
+    for (const x of list) { const fo = this.follows.get(key(f, x)); if (!fo || fo.paused === !!paused) continue; fo.paused = !!paused; n++; if (!paused) { this.#resetPeak(f); if (this.onResume) this.onResume(f, x); } }
     if (n) this.#changed();
     return { ok: true, changed: n };
   }
-  setSettings(f, m, { mode, stake, account, maxOpen, sizing, scale, paused, symbolMode, symbols, skipAbove, reverse, stopTotal } = {}) {
+  setSettings(f, m, { mode, stake, account, maxOpen, sizing, scale, paused, symbolMode, symbols, skipAbove, reverse, stopTotal, risk } = {}) {
     const fo = this.follows.get(key(f, m));
     if (!fo) return fail('You are not following this master.');
     if (mode !== undefined && !MODES.includes(mode)) return fail('Mode must be manual or auto.');
@@ -157,6 +159,7 @@ export class CopySocial {
     if (symbols !== undefined) sl = parseSymbols(symbols);
     if (skipAbove !== undefined) { sa = Math.round(Number(skipAbove)); if (!Number.isFinite(sa) || sa < 0 || sa > LIMITS.skipMax) return fail('The size limit must be 0 (off) or a positive number of units.'); }
     if (stopTotal !== undefined) { st = Math.round(Number(stopTotal) * 100) / 100; if (!Number.isFinite(st) || st < 0 || st > LIMITS.totalLossMax) return fail('The total loss stop must be 0 (off) or a positive amount.'); }
+    let rk; if (risk !== undefined) { const r = normRisk(risk, fo.risk); if (!r.ok) return fail(r.reason); rk = r.risk; }
     if (account === 'live' && fo.account !== 'live' && this.liveGate) { const g = this.liveGate(f); if (g && g.ok === false) return fail(g.reason || 'Copy on your demo account first.'); }
     const wasPaused = !!fo.paused;
     if (mode !== undefined) fo.mode = mode;
@@ -171,10 +174,49 @@ export class CopySocial {
     if (mo !== undefined) fo.maxOpen = mo;
     if (sizing !== undefined) fo.sizing = sizing;
     if (sc !== undefined) fo.scale = sc;
+    if (rk !== undefined) fo.risk = rk;
     this.#changed();
-    if (wasPaused && !fo.paused && this.onResume) this.onResume(f, m);
+    if (wasPaused && !fo.paused) { this.#resetPeak(f); if (this.onResume) this.onResume(f, m); }
     return { ok: true, follow: fo };
   }
+
+  // ---- optional risk rules (all off until a person sets them; see copyrisk.js)
+  // Account protection belongs to the person, not to one follow: it covers every master they copy.
+  guardOf(id) { const p = this.profiles.get(id); return normGuard(p && p.guard ? p.guard : {}).guard; }
+  setGuard(id, patch) {
+    const p = this.profiles.get(id); if (!p || !p.follower) return fail('Activate the follower role first.');
+    const r = normGuard(patch, this.guardOf(id)); if (!r.ok) return fail(r.reason);
+    if (r.guard.equityStopPct !== this.guardOf(id).equityStopPct) p.peak = null;          // a new limit starts a fresh count from the equity at the next check
+    p.guard = r.guard; this.#changed(); return { ok: true, guard: this.guardOf(id) };
+  }
+  peakOf(id) { const p = this.profiles.get(id); return p && Number.isFinite(p.peak) ? p.peak : null; }
+  setPeak(id, v) { const p = this.profiles.get(id); if (!p) return; p.peak = Number.isFinite(v) ? Math.round(v * 100) / 100 : null; this.#changed(); }
+  #resetPeak(id) { const p = this.profiles.get(id); if (p && p.peak !== null && p.peak !== undefined) { p.peak = null; } }
+  // What the master promises and limits. Shown on their page; the engine enforces the limits.
+  rulesOf(m) { const p = this.profiles.get(m); return normRules(p && p.master && p.master.rules ? p.master.rules : {}).rules; }
+  setRules(m, patch) {
+    const p = this.profiles.get(m); if (!p || !p.master) return fail('Switch the master role on first.');
+    const r = normRules(patch, this.rulesOf(m)); if (!r.ok) return fail(r.reason);
+    if (r.rules.autoPauseDdPct !== this.rulesOf(m).autoPauseDdPct) p.master.share = { ...(p.master.share || {}), peak: null };
+    p.master.rules = r.rules; this.#changed(); return { ok: true, rules: r.rules };
+  }
+  shareOf(m) { const p = this.profiles.get(m), s = p && p.master && p.master.share ? p.master.share : {}; return { paused: !!s.paused, why: String(s.why || ''), peak: Number.isFinite(s.peak) ? s.peak : null }; }
+  // The master's balance, for the auto-pause rule: keeps the peak and says how far below it the balance is (percent). Returns null when there is nothing to judge.
+  noteMasterBalance(m, balance) {
+    const p = this.profiles.get(m); if (!p || !p.master || !(Number(balance) > 0)) return null;
+    const s = p.master.share = { paused: false, why: '', peak: null, ...(p.master.share || {}) };
+    if (!(s.peak >= balance)) { s.peak = Math.round(balance * 100) / 100; this.#changed(); }
+    return { peak: s.peak, ddPct: Math.round(((s.peak - balance) / s.peak) * 1000) / 10 };
+  }
+  setSharing(m, paused, why = '') {
+    const p = this.profiles.get(m); if (!p || !p.master) return fail('Switch the master role on first.');
+    const s = p.master.share = { paused: false, why: '', peak: null, ...(p.master.share || {}) };
+    s.paused = !!paused; s.why = paused ? clean(why, 120) : ''; if (!paused) s.peak = null;          // resuming starts a fresh peak, like the other stops
+    this.#changed(); return { ok: true };
+  }
+  followerIds(m) { return [...(this.byMaster.get(m) || [])].filter((f) => { const p = this.profiles.get(f); return p && p.follower; }); }
+  // What anyone may see of a master's rules (no running state).
+  #publicRules(m) { const r = this.rulesOf(m), s = this.shareOf(m); return { ...r, sharingPaused: s.paused, sharingWhy: s.why }; }
 
   // ---- reading
   #followerCount(m) { let n = 0; for (const f of this.byMaster.get(m) || []) { const p = this.profiles.get(f); if (p && p.follower) n++; } return n; }
@@ -183,7 +225,7 @@ export class CopySocial {
     return { id, name: p.name, headline: mm.headline, feed: mm.feed, platform: mm.platform, followers: this.#followerCount(id), since: mm.since, you: id === viewer,
       following: this.follows.has(key(viewer, id)), requested: this.requests.has(key(viewer, id)), fav: (this.favs.get(viewer) || new Set()).has(id),
       style: mm.style || '', symbols: mm.symbols || '', open: mm.open !== false, approval: !!mm.approval, full: mm.maxFollowers > 0 && this.#followerCount(id) >= mm.maxFollowers,
-      rating: rt.avg, reviews: rt.count, stats: this.ledger ? { days, ...this.ledger.card(id, days) } : null };
+      rating: rt.avg, reviews: rt.count, rules: this.#publicRules(id), stats: this.ledger ? { days, ...this.ledger.card(id, days) } : null };
   }
   // Masters to discover. sort: followers (default), profit, winrate, risk (calmest first), rating, new. days: the window the figures cover (7, 30, 90). Filters: q (name, headline, symbols),
   // risk (low | medium | high), style, symbol, fav (only the viewer's starred masters), verified. Pages of 25.
@@ -231,14 +273,14 @@ export class CopySocial {
   following(id) {
     return [...(this.byFollower.get(id) || [])].map((m) => {
       const fo = this.follows.get(key(id, m)), mp = this.profiles.get(m);
-      return { master: m, name: mp ? mp.name : 'Trader', headline: mp && mp.master ? mp.master.headline : '', masterActive: !!(mp && mp.master), followers: this.#followerCount(m), mode: fo.mode, stake: fo.stake, account: fo.account, maxOpen: fo.maxOpen, sizing: fo.sizing, scale: fo.scale, paused: !!fo.paused, symbolMode: fo.symbolMode || 'all', symbols: fo.symbols || [], skipAbove: fo.skipAbove || 0, reverse: !!fo.reverse, stopTotal: fo.stopTotal || 0,
+      return { master: m, name: mp ? mp.name : 'Trader', headline: mp && mp.master ? mp.master.headline : '', masterActive: !!(mp && mp.master), followers: this.#followerCount(m), mode: fo.mode, stake: fo.stake, account: fo.account, maxOpen: fo.maxOpen, sizing: fo.sizing, scale: fo.scale, paused: !!fo.paused, symbolMode: fo.symbolMode || 'all', symbols: fo.symbols || [], skipAbove: fo.skipAbove || 0, reverse: !!fo.reverse, stopTotal: fo.stopTotal || 0, risk: normRisk(fo.risk || {}).risk,
         net: this.ledger ? this.ledger.net(id, m) : 0, copied: this.ledger ? this.ledger.copiedCount(id, m) : 0, feed: mp && mp.master ? mp.master.feed : 'demo', platform: mp && mp.master ? mp.master.platform : 'deriv', since: fo.since };
     }).sort((a, b) => a.since - b.since);
   }
   me(id) {
     const p = this.profiles.get(id);
-    return { name: p ? p.name : 'Trader', follower: !!(p && p.follower), master: p && p.master ? { headline: p.master.headline, since: p.master.since, feed: p.master.feed, platform: p.master.platform, followers: this.#followerCount(id), bio: p.master.bio || '', style: p.master.style || '', symbols: p.master.symbols || '', open: p.master.open !== false, maxFollowers: p.master.maxFollowers || 0, approval: !!p.master.approval, requests: this.requestsFor(id) } : null,
-      following: this.following(id), followingCount: (this.byFollower.get(id) || new Set()).size, requested: this.requestedBy(id), favs: [...(this.favs.get(id) || [])], notify: this.notifyOf(id) };
+    return { name: p ? p.name : 'Trader', follower: !!(p && p.follower), master: p && p.master ? { headline: p.master.headline, since: p.master.since, feed: p.master.feed, platform: p.master.platform, followers: this.#followerCount(id), bio: p.master.bio || '', style: p.master.style || '', symbols: p.master.symbols || '', open: p.master.open !== false, maxFollowers: p.master.maxFollowers || 0, approval: !!p.master.approval, requests: this.requestsFor(id), rules: this.rulesOf(id), sharingPaused: this.shareOf(id).paused, sharingWhy: this.shareOf(id).why } : null,
+      following: this.following(id), followingCount: (this.byFollower.get(id) || new Set()).size, requested: this.requestedBy(id), favs: [...(this.favs.get(id) || [])], notify: this.notifyOf(id), guard: this.guardOf(id) };
   }
   // For the trade engine: who should copy a trade the master just made. Only followers whose role is on, following an active master.
   copyTargets(m) {
@@ -246,9 +288,10 @@ export class CopySocial {
     if (!mp || !mp.master) return [];
     return [...(this.byMaster.get(m) || [])].filter((f) => { const p = this.profiles.get(f); return p && p.follower; })
       .filter((f) => { const fo = this.follows.get(key(f, m)); return fo && !fo.paused; })
-      .map((f) => { const fo = this.follows.get(key(f, m)); return { follower: f, master: m, paused: false, symbolMode: fo.symbolMode || 'all', symbols: fo.symbols || [], skipAbove: fo.skipAbove || 0, reverse: !!fo.reverse, stopTotal: fo.stopTotal || 0, mode: fo.mode, stake: fo.stake, account: fo.account, maxOpen: fo.maxOpen, sizing: fo.sizing, scale: fo.scale }; });
+      .map((f) => { const fo = this.follows.get(key(f, m)); return { follower: f, master: m, paused: false, symbolMode: fo.symbolMode || 'all', symbols: fo.symbols || [], skipAbove: fo.skipAbove || 0, reverse: !!fo.reverse, stopTotal: fo.stopTotal || 0, mode: fo.mode, stake: fo.stake, account: fo.account, maxOpen: fo.maxOpen, sizing: fo.sizing, scale: fo.scale,
+        risk: normRisk(fo.risk || {}).risk, guard: this.guardOf(f) }; });
   }
-  followOf(f, m) { const fo = this.follows.get(key(f, m)); return fo ? { ...fo, symbols: [...(fo.symbols || [])] } : null; }
+  followOf(f, m) { const fo = this.follows.get(key(f, m)); return fo ? { ...fo, symbols: [...(fo.symbols || [])], risk: normRisk(fo.risk || {}).risk } : null; }
   platformOf(m) { const p = this.profiles.get(m); return p && p.master ? p.master.platform : 'deriv'; }
   feedOf(m) { const p = this.profiles.get(m); return p && p.master ? p.master.feed : 'demo'; }
   // Masters the trade engine should watch: role on and at least one follower who can copy.
@@ -259,7 +302,7 @@ export class CopySocial {
   exportState() {
     const profiles = {};
     for (const [id, p] of this.profiles) if (p.master || p.follower || this.byFollower.get(id)?.size || this.byMaster.get(id)?.size)
-      profiles[id] = { name: p.name, nameSet: p.nameSet ? 1 : undefined, master: p.master, follower: p.follower, notify: p.notify };
+      profiles[id] = { name: p.name, nameSet: p.nameSet ? 1 : undefined, master: p.master, follower: p.follower, notify: p.notify, guard: p.guard, peak: Number.isFinite(p.peak) ? p.peak : undefined };
     const favs = {}; for (const [id, set] of this.favs) if (set.size) favs[id] = [...set];
     return { profiles, follows: [...this.follows.values()], requests: [...this.requests.values()], favs, reviews: [...this.reviews.values()] };
   }
@@ -273,8 +316,12 @@ export class CopySocial {
       p.name = clean(v.name, LIMITS.name) || 'Trader'; if (v.nameSet) p.nameSet = true;
       if (v.master && typeof v.master === 'object') p.master = { headline: clean(v.master.headline, LIMITS.headline), since: Number(v.master.since) || this.now(), feed: FEEDS.includes(v.master.feed) ? v.master.feed : 'demo', platform: PLATFORMS.includes(v.master.platform) ? v.master.platform : 'deriv',   // saved before platforms existed = Deriv Options
         bio: clean(v.master.bio, LIMITS.bio), style: STYLES.includes(v.master.style) ? v.master.style : '', symbols: clean(v.master.symbols, LIMITS.symbols), open: v.master.open !== false,
-        maxFollowers: Number.isInteger(v.master.maxFollowers) && v.master.maxFollowers >= 0 && v.master.maxFollowers <= LIMITS.followersMax ? v.master.maxFollowers : 0, approval: !!v.master.approval };
+        maxFollowers: Number.isInteger(v.master.maxFollowers) && v.master.maxFollowers >= 0 && v.master.maxFollowers <= LIMITS.followersMax ? v.master.maxFollowers : 0, approval: !!v.master.approval,
+        rules: (() => { const r = normRules(v.master.rules || {}); return r.ok ? r.rules : normRules().rules; })(),
+        share: { paused: !!(v.master.share && v.master.share.paused), why: clean(v.master.share && v.master.share.why, 120), peak: v.master.share && Number(v.master.share.peak) > 0 ? Number(v.master.share.peak) : null } };
       if (v.follower && typeof v.follower === 'object') p.follower = { since: Number(v.follower.since) || this.now() };
+      if (v.guard && typeof v.guard === 'object') { const g = normGuard(v.guard); if (g.ok) p.guard = g.guard; }
+      if (Number(v.peak) > 0) p.peak = Number(v.peak);
       if (v.notify && typeof v.notify === 'object') { p.notify = {}; for (const k of NOTIFY_KINDS) if (v.notify[k] === false) p.notify[k] = false; }
       n++;
     }
@@ -289,7 +336,7 @@ export class CopySocial {
         scale: Number(v.scale) >= LIMITS.scaleMin && Number(v.scale) <= LIMITS.scaleMax ? Math.round(Number(v.scale) * 100) / 100 : DEFAULTS.scale,
         paused: !!v.paused, symbolMode: SYMMODES.includes(v.symbolMode) ? v.symbolMode : 'all', symbols: parseSymbols(v.symbols), reverse: !!v.reverse,
         skipAbove: Number(v.skipAbove) >= 0 && Number(v.skipAbove) <= LIMITS.skipMax ? Math.round(Number(v.skipAbove)) : 0, stopTotal: Number(v.stopTotal) >= 0 && Number(v.stopTotal) <= LIMITS.totalLossMax ? Math.round(Number(v.stopTotal) * 100) / 100 : 0,
-        since: Number(v.since) || this.now() });
+        risk: (() => { const r = normRisk(v.risk || {}); return r.ok ? r.risk : normRisk().risk; })(), since: Number(v.since) || this.now() });
       if (!this.byMaster.has(m)) this.byMaster.set(m, new Set());
       if (!this.byFollower.has(f)) this.byFollower.set(f, new Set());
       this.byMaster.get(m).add(f); this.byFollower.get(f).add(m);

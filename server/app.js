@@ -8,8 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { verifyInitData } from './auth.js';
 import { loadConfig } from './config.js';
 import { Deriv } from './deriv.js';
-import { CTraderData } from './ctraderdata.js';
-import { PriceSource } from './pricesource.js';
 import { DerivLink } from './derivlink.js';
 import { CopySocial } from './copysocial.js';
 import { CopyEngine } from './copyengine.js';
@@ -36,7 +34,7 @@ const sleep = (ms, signal) => new Promise((r) => { const t = setTimeout(r, ms); 
 
 const HELP = '<b>B-JEFF bot</b>\nOpen the B-Jeff terminal';
 
-export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, link, ctrader, social, engine, ctEngine, log = console, background = true, ledger } = {}) {
+export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ctrader, social, engine, ctEngine, log = console, background = true, ledger } = {}) {
   store ||= new Store(cfg.dbPath);
   svc ||= new Service(store, undefined, log);
   svc.smcAlerts = !!cfg.smcAlerts; svc.smcOnly = !!cfg.smcOnly; svc.smcParams = { swingLen: cfg.smcSwingLen || 3, internalLen: cfg.smcInternalLen || 2, earlySwingLen: cfg.smcEarlySwingLen };
@@ -44,10 +42,6 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   bot ||= cfg.botToken ? new Bot(cfg.botToken) : null;
   link ||= new DerivLink({ clientId: cfg.derivOauthClientId, redirect: cfg.derivOauthRedirect, key: cfg.derivLinkKey, scope: cfg.derivOauthScope || 'trade' });
   ctrader ||= new CTraderLink({ clientId: cfg.ctraderClientId, clientSecret: cfg.ctraderClientSecret, redirect: cfg.ctraderRedirect, key: cfg.ctraderKey, scope: cfg.ctraderScope || 'accounts' });
-  // Price sources: most symbols come from Deriv, the ones in cfg.ctraderSymbols from cTrader (see pricesource.js). The SMC / SORK rules do not know the difference.
-  const dataUser = cfg.ctraderDataUser || (cfg.adminIds || [])[0] || 0;
-  prices ||= new PriceSource({ deriv, ids: cfg.ctraderSymbols || [], log, ct: new CTraderData({ clientId: cfg.ctraderClientId, clientSecret: cfg.ctraderClientSecret, accountId: cfg.ctraderDataAccount,
-    env: cfg.ctraderDataEnv, symbolMap: cfg.ctraderSymbolMap || {}, log, tokenFor: async () => cfg.ctraderDataToken || (dataUser ? ctrader.accessToken(dataUser) : null) }) });
   ledger ||= social && social.ledger ? social.ledger : new CopyLedger();
   social ||= new CopySocial({ ledger });
   social.ledger ||= ledger;
@@ -75,7 +69,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
 
   // SMC indicator: live market structure / BOS / CHoCH / inducement / sweeps from the Deriv WebSocket (see smcfeed.js). Off with SMC=0.
   const smc = cfg.smc ? new SmcFeed({
-    deriv: prices, log, codeOf: (id) => { const s = svc.byId.get(id); return (s && s.code) || null; },
+    deriv, log, codeOf: (id) => { const s = svc.byId.get(id); return (s && s.code) || null; },
     params: { swingLen: cfg.smcSwingLen || 3, internalLen: cfg.smcInternalLen || 2, earlySwingLen: cfg.smcEarlySwingLen },
     timeframes: (cfg.smcTimeframes || ['m5', 'h1', 'h4']).map((x) => SMC_TF[x]).filter(Boolean), pinned: cfg.smcPinned || [] }) : null;
   const sseClients = new Set();
@@ -119,7 +113,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     if (liveBusy.has(id)) return liveBusy.get(id);
     if (Date.now() - (liveLast.get(id) || 0) < 1500) return;
     const job = (async () => {
-      try { for (const a of await svc.refresh(prices, id)) { log.info('alert', a.key); await notify(a); } await checkPriceAlerts(id); await checkSniperFlows(id); }
+      try { for (const a of await svc.refresh(deriv, id)) { log.info('alert', a.key); await notify(a); } await checkPriceAlerts(id); await checkSniperFlows(id); }
       catch (e) { log.warn('live refresh', id, 'failed:', e.message); }
       finally { liveLast.set(id, Date.now()); liveBusy.delete(id); }
     })();
@@ -383,7 +377,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     const get = req.method === 'GET', post = req.method === 'POST', linked = () => link.enabled && link.status(user.id).linked;
     const bad = (reason) => json(res, 400, { error: reason });
     const id = (v) => { const n = Number(v); return Number.isInteger(n) ? n : null; };
-    if (path === '/api/copy/me' && get) return json(res, 200, { ...social.me(user.id), id: user.id, admin: isAdmin(user.id), demoFirst: { need: Number(cfg.copyDemoFirst) || 0, done: ledger.closedCopies(user.id, 'demo'), exempt: isAdmin(user.id) }, linked: !!linked(), ctLinked: ctrader.enabled && ctrader.status(user.id).linked, ctScope: ctrader.enabled ? ctrader.status(user.id).scope : null, engine: engine.mode, pendingOffers: activity(user.id).offers.length });
+    if (path === '/api/copy/me' && get) return json(res, 200, { ...social.me(user.id), id: user.id, admin: isAdmin(user.id), demoFirst: { need: Number(cfg.copyDemoFirst) || 0, done: ledger.closedCopies(user.id, 'demo'), exempt: isAdmin(user.id) }, linked: !!linked(), ctLinked: ctrader.enabled && ctrader.status(user.id).linked, ctScope: ctrader.enabled ? ctrader.status(user.id).scope : null, engine: engine.mode, pendingOffers: activity(user.id).offers.length, balance: ctEngine.fbal.get(user.id) ?? null });
     if (path === '/api/copy/masters' && get) {
       const q = new URL(req.url, 'http://x').searchParams;
       return json(res, 200, social.masters({ q: q.get('q') || '', offset: q.get('offset') || 0, viewer: user.id, platform: 'ctrader', sort: q.get('sort') || 'followers', days: q.get('days') || 30,
@@ -427,6 +421,15 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     if (path === '/api/copy/review') { const m = id(b.master); if (m === null) return bad('Pick a master.'); const r = social.addReview(user.id, m, b.stars, b.text); return r.ok ? json(res, 200, social.profileOf(m, user.id)) : bad(r.reason); }
     if (path === '/api/copy/fav') { const m = id(b.master); if (m === null) return bad('Pick a master.'); const r = social.setFav(user.id, m, b.on !== false); return r.ok ? json(res, 200, { ok: true, favs: social.me(user.id).favs }) : bad(r.reason); }
     if (path === '/api/copy/notify') return json(res, 200, { ok: true, notify: social.setNotify(user.id, b) });
+    if (path === '/api/copy/guard') {                              // my account protection (all masters): every rule optional, off by default
+      const r = social.setGuard(user.id, b.guard && typeof b.guard === 'object' ? b.guard : {});
+      return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
+    }
+    if (path === '/api/copy/rules') {                              // a master's promises and limits; paused:false resumes sharing after an auto-pause
+      if (b.rules && typeof b.rules === 'object') { const r = social.setRules(user.id, b.rules); if (!r.ok) return bad(r.reason); }
+      if (b.paused !== undefined) { const r = social.setSharing(user.id, b.paused === true, b.paused === true ? 'paused by the master' : ''); if (!r.ok) return bad(r.reason); }
+      return json(res, 200, social.me(user.id));
+    }
     if (path === '/api/copy/note') {                               // a master writes why they took a trade; followers with that trade open are told
       if (!(social.profiles.get(user.id) || {}).master) return bad('Switch the master role on first.');
       const t = ledger.setNote(user.id, String(b.trade || ''), b.text);
@@ -442,7 +445,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     if (path === '/api/copy/settings') {
       if (b.mode === 'auto' && social.platformOf(m) === 'ctrader' && !ctrader.canTrade(user.id)) return bad('Link cTrader with the trading permission first (Barracks, Copy, Me) to use automatic copying.');
       if (b.mode === 'auto' && social.platformOf(m) !== 'ctrader' && !linked()) return bad('Link your Deriv account first (Barracks, Copy, Me) to use automatic copying.');
-      const r = social.setSettings(user.id, m, { mode: b.mode, stake: b.stake, account: b.account, maxOpen: b.maxOpen, sizing: b.sizing, scale: b.scale, paused: b.paused, symbolMode: b.symbolMode, symbols: b.symbols, skipAbove: b.skipAbove, reverse: b.reverse, stopTotal: b.stopTotal });
+      const r = social.setSettings(user.id, m, { mode: b.mode, stake: b.stake, account: b.account, maxOpen: b.maxOpen, sizing: b.sizing, scale: b.scale, paused: b.paused, symbolMode: b.symbolMode, symbols: b.symbols, skipAbove: b.skipAbove, reverse: b.reverse, stopTotal: b.stopTotal, risk: b.risk });
       return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
     }
     return json(res, 404, { error: 'not found' });
@@ -565,11 +568,11 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   async function feedLoop() {
     while (!abort.signal.aborted) {
       try {
-        if (!svc.symbols.some((s) => s.code) || prices.needsRetry()) svc.setCodes(await prices.symbolCodes());   // retried while a cTrader symbol is not resolved yet
+        if (!svc.symbols.some((s) => s.code)) svc.setCodes(await deriv.symbolCodes());
         for (const s of svc.symbols) {
           if (abort.signal.aborted) return;
           try {
-            for (const a of await svc.refresh(prices, s.id)) { log.info('alert', a.key); await notify(a); }
+            for (const a of await svc.refresh(deriv, s.id)) { log.info('alert', a.key); await notify(a); }
             await checkPriceAlerts(s.id);
             await checkSniperFlows(s.id);
           } catch (e) { log.warn('refresh', s.id, 'failed:', e.message); }
@@ -690,13 +693,13 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     for (const r of sseClients) { try { r.end(); } catch { /* ignore */ } }
     bot?.stop();
     await backup?.flush();
-    prices.close();                                                              // closes Deriv and cTrader price feeds
+    deriv.close?.();
     await new Promise((r) => { server.close(r); server.closeAllConnections?.(); });
     await Promise.race([Promise.allSettled(tasks), sleep(2000)]);
     store.close?.();
   }
 
-  return { server, start, stop, svc, store, notify, checkPriceAlerts, checkSniperFlows, smc, prices };
+  return { server, start, stop, svc, store, notify, checkPriceAlerts, checkSniperFlows, smc };
 }
 
 // ------------------------------------------------------------ main
