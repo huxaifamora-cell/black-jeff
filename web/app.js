@@ -591,7 +591,10 @@ function renderGuide() {
 // group or channel); the old forms "?sym=V10" and a bare "V10" still work.
 const link = new URLSearchParams(location.search).get('p') || new URLSearchParams(location.search).get('sym') || (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
 const [q, lc] = link.split('_');
-if (q) {
+// A shared master link (?copy=12 or the Telegram start parameter copy_12) opens that master's page in Barracks > Copy.
+const copyLink = new URLSearchParams(location.search).get('copy') || (/^copy_(\d+)$/.exec(link) || [])[1];
+if (copyLink && Number.isInteger(Number(copyLink))) { bSub = 'copy'; CopyTab.openMaster(Number(copyLink)); setTab('barracks'); }
+else if (q) {
   if (lc === 'QML' || lc === 'ADV') { symConcept = 'K'; kSub = lc; } else if (['S', 'O', 'R', 'K'].includes(lc)) symConcept = lc;
   openSymbol(q);
 } else renderSymbols();
