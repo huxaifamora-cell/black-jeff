@@ -4,7 +4,7 @@ A Telegram bot with a mini web app for the SORK trading concept (Market Structur
 Plain Node.js, **no npm dependencies** (it uses Node's built-in `fetch`, `WebSocket` and `node:sqlite`, in memory by default).
 
 - **Study guide**: the full guide as a readable page with 13 illustrations, plus the PDF.
-- **Symbols**: the Deriv Volatility indices. Tap one to see its own SORK view: H4 trend, order flow POIs,
+- **Symbols**: the 23 Deriv Volatility indices. Tap one to see its own SORK view: H4 trend, order flow POIs,
   reclamation progress, key level (with entry, SL, TP), QML, advanced key level / bjeff zone, and a chart with the zones drawn on it.
 - **Alerts**: a feed, and Telegram messages, when a SORK concept becomes valid on any symbol
   (S trend valid, O new inducement/disruption POI or invalidation, R valid H1 reclamation, K valid RBS/SBR and entry
@@ -68,14 +68,6 @@ What the SMC decides is the trend (it flips when a body closes beyond the DISR z
 - **Cost:** one extra evaluation per symbol per refresh (about 50 ms on 20,000 M5 candles). Tests: `test/smcflow.test.js` and the last tests of `test/smc.test.js`.
 
 Settings (environment variables, all optional): `SMC=0` (turn off), `SMC_ALERTS=0`, `SMC_ALERT_CHATS=0`, `SORK_ALERTS=1`, `SORK_BOXES=1`, `SMC_SWING_LEN=3`, `SMC_EARLY_SWING_LEN=2` (0 = off), `SMC_INTERNAL_LEN=2`, `SMC_TIMEFRAMES=m5,h1,h4`, `SMC_SYMBOLS=V75,V100s` (always watched). Tests: `test/smc.test.js`, `test/smcfeed.test.js`, `test/derivstream.test.js`.
-
-## Price sources (Deriv and cTrader)
-
-Most symbols take their candles from Deriv. These take them from **cTrader** (cTrader Open API, `server/ctraderdata.js`): V5, V5s, V20s, V30, V40s, V60s, V80s, V90, V120s, V150s, V250s and HF10, HF25, HF50, HF75, HF100.
-The list is fixed in the code (`CTRADER_DEFAULT` in `server/symbols.js`), there is no environment variable for it. `server/pricesource.js` sits between the feed and the two sources: a symbol code `ct:<symbolId>` is read from cTrader, any other code from Deriv.
-The SORK / SMC code (`engine.js`, `smc.js`, `smcfeed.js`, `smcflow.js`, `service.js`) is the same for both: it only sees candles. History comes from `GET_TRENDBARS`, the forming candle from a live trendbar subscription (prices are bid prices).
-Setup: `CTRADER_CLIENT_ID` and `CTRADER_CLIENT_SECRET`, plus one access token for the feed: `CTRADER_DATA_TOKEN`, or the cTrader login linked in the app by `CTRADER_DATA_USER` (default: first `ADMIN_IDS`).
-If cTrader is not set up or does not know a symbol (add it to `CTRADER_NAMES` in `server/symbols.js`, e.g. `V20s: '<name in cTrader>'`), the symbol falls back to Deriv and cTrader is tried again every minute. Tests: `test/ctraderdata.test.js`.
 
 ## Deploy on Render (plain Web Service)
 
@@ -261,6 +253,26 @@ Commands in the bot: `/start`, `/help`, `/alerts_on`, `/alerts_off`.
 
 `web/` already contains the generated guide. To rebuild the illustrations, the PDF and the in-app guide you need
 Python with matplotlib, reportlab and Pillow: `python tools/make_figs2.py && python tools/build_pdf.py && python tools/make_guide_html.py`.
+
+## Copy trading risk rules (cTrader, all optional, all off by default)
+
+Set in the Copy tab. A rule does nothing until a person sets it, so a follow with nothing set copies exactly as before. The code is `server/copyrisk.js` (validation and maths) and `server/ctradercopy.js` (the engine).
+
+**Per follow (Copy, Following, one master)**
+- Trade size: a fixed lot per symbol (`EURUSD=0.05, XAUUSD=0.01`), a max lot per trade, risk per trade as a % of balance (size comes from the stop loss distance), and what to do with a share below the smallest size (skip, or round up).
+- Exits: your own stop loss and take profit in pips, % or risk:reward (they fill in when the master has none, or replace theirs), a trailing stop (set on the position, cTrader trails it), break-even (with optional pips locked in), partial take profit, a time exit after N hours, copy the master's stop loss / take profit changes on or off, follow the master's partial closes on or off.
+
+**Per person (Copy, Following, My account protection; covers every master)**
+- Max lots per symbol and in total, most copies per symbol, entry-price guard (max pips from the master's entry), spread filter, equity drawdown stop (pause all follows, or close everything and pause), margin guard (margin level % and free margin %), effective leverage cap, daily loss and daily profit limits, most copies per day, cooldown after N losses in a row, trading sessions (Sydney, Tokyo, London, New York), skip weekends, close before the weekend, news times to stay out of (and optionally close for).
+
+**Per master (Copy, Me, My promises and limits)**
+- Stop loss required (off, flag to followers, or do not share), smallest follower balance and recommended leverage (shown on the page), auto-pause sharing when their balance falls X% from its peak (they resume it), most open trades and biggest lot shared, and a declared drawdown that the page shows next to their real deepest dip.
+
+Things worth knowing
+- All times are UTC. Sessions use fixed UTC hours and ignore clock changes. The weekend is Friday 21:00 to Sunday 22:00 UTC.
+- Risk per trade needs the loss per unit in the account's own currency. It works when the pair's quote or base currency is the account currency (EURUSD or USDJPY on a USD account). Other pairs are skipped with a message; use a fixed lot for them.
+- Break-even, partial take profit, the entry-price guard and the spread filter read live prices; equity and the margin rules read the broker's floating result and used margin. These use cTrader messages (spot prices 2127 to 2131, unrealised profit 2187/2188) that the tests cover with a pretend broker but that have not been run against a real demo account yet. If a price or margin cannot be read, the rule that needs it skips the copy and says why.
+- The master's balance for the auto-pause rule counts closed trades only.
 
 ## Things to know
 
