@@ -25,6 +25,14 @@ export function trendbarToCandle(b) {
   const d = (v) => Number(v || 0);
   return C(t, (low + d(b.deltaOpen)) / PRICE_SCALE, (low + d(b.deltaHigh)) / PRICE_SCALE, low / PRICE_SCALE, (low + d(b.deltaClose)) / PRICE_SCALE);
 }
+// Loose name matching for when cTrader spells a symbol differently ("Vol 120 1s", "HF10"...). A name is read as: family (hf or vol), number, and whether it is a 1s index.
+const toks = (x) => String(x).toLowerCase().replace(/\(1s\)/g, ' 1s ').split(/[^a-z0-9]+/).filter(Boolean);
+export function shape(x) {
+  const t = toks(x), joined = t.join(' ');
+  const hf = t.some((w) => /^hf\d*$/.test(w)) || (t.includes('high') && t.includes('frequency'));
+  const num = (t.find((w) => /^hf\d+$/.test(w)) || '').slice(2) || t.find((w) => /^\d+$/.test(w)) || (/^(?:vol|volatility)(\d+)$/.exec(t.find((w) => /^(?:vol|volatility)\d+$/.test(w)) || '') || [])[1] || '';
+  return { hf, num, s1: t.includes('1s') || /\b1 s\b/.test(joined) };
+}
 const periodOf = (p) => (typeof p === 'string' ? PERIOD_NAME[p] : Number(p));
 
 export class CTraderData {
@@ -67,8 +75,9 @@ export class CTraderData {
       if (isError(au)) throw new Error(`cTrader account login: ${errorText(au)}`);
       const sy = await ses.ask(PT.SYMBOLS_REQ, { ctidTraderAccountId: Number(id) });
       if (isError(sy)) throw new Error(`cTrader symbol list: ${errorText(sy)}`);
-      this.names = new Map();
+      this.names = new Map(); this.list = [];
       for (const x of (sy.payload.symbol || [])) {
+        this.list.push({ id: Number(x.symbolId), name: String(x.symbolName || ''), description: String(x.description || '') });
         const n = Number(x.symbolId);
         if (x.symbolName) this.names.set(norm(String(x.symbolName)), n);
         if (x.description && !this.names.has(norm(String(x.description)))) this.names.set(norm(String(x.description)), n);
@@ -102,12 +111,19 @@ export class CTraderData {
   }
 
   // ------------------------------------------------------------------ symbols
-  // The cTrader symbolId of a symbol, found by its display name ("Volatility 20 (1s) Index") or by the override in CTRADER_SYMBOL_MAP. Null when cTrader has no such symbol.
+  // The cTrader symbolId of a symbol, found by its display name ("Volatility 20 (1s) Index") or by the override in CTRADER_NAMES (symbols.js). Null when cTrader has no such symbol.
   async resolve(name, id = '') {
     await this.#open();
     const tries = [this.symbolMap[id], this.symbolMap[String(id).toUpperCase()], name].filter(Boolean).map((x) => norm(String(x)));
     for (const t of tries) if (this.names.has(t)) return this.names.get(t);
-    return null;
+    // not spelled the same: accept ONE symbol with the same family (hf / vol), the same number and the same 1s flag, looking at its name and its description
+    const w = shape(name), hits = (this.list || []).filter((x) => [x.name, x.description].some((v) => { const k = shape(v); return v && k.num === w.num && k.hf === w.hf && k.s1 === w.s1 && /vol|hf|frequency/i.test(v); }));
+    return hits.length === 1 ? hits[0].id : null;
+  }
+  // The cTrader symbols that carry this symbol's number, for the log when nothing matched (so the right name can go in CTRADER_NAMES).
+  suggest(name) {
+    const w = shape(name);
+    return (this.list || []).filter((x) => [x.name, x.description].some((v) => v && w.num && new RegExp(`(^|[^0-9])${w.num}([^0-9]|$)`).test(v))).slice(0, 8).map((x) => x.description && x.description !== x.name ? `${x.name} (${x.description})` : x.name);
   }
 
   // ------------------------------------------------------------------ history

@@ -15,11 +15,15 @@ export const WANTED = [
 ];
 
 // Symbols whose prices come from the cTrader price source instead of Deriv (ids as built by slug()). The SMC / SORK rules are the same for every source.
-// Override with CTRADER_SYMBOLS=V5,V20s,... (empty or "none" = every symbol stays on Deriv).
+// This list lives in the code on purpose: edit it here, there is no environment variable for it.
 export const CTRADER_DEFAULT = [
   'V5', 'V5s', 'V20s', 'V30', 'V40s', 'V60s', 'V80s', 'V90', 'V120s', 'V150s', 'V250s',
   'HF10', 'HF25', 'HF50', 'HF75', 'HF100',
 ];
+
+// Only when cTrader spells a symbol differently from the watchlist name: id -> the exact name in cTrader (the log lists the near names when a symbol is not found).
+// Example: V20s: 'Volatility 20 (1s) Index'.
+export const CTRADER_NAMES = {};
 
 export function slug(name) {
   const hf = /^High Frequency Vol (\d+) Index$/.exec(name);

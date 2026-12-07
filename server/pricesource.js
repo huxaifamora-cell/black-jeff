@@ -1,4 +1,4 @@
-// Chooses the price source of each symbol: Deriv for most, cTrader for the ids in CTRADER_SYMBOLS (default list in symbols.js).
+// Chooses the price source of each symbol: Deriv for most, cTrader for the ids in CTRADER_DEFAULT (symbols.js).
 // It has the same face as the Deriv client (candles / subscribeCandles / symbolCodes / close), so Service and SmcFeed use it in place of `deriv`
 // and every SORK / SMC rule stays exactly as it was. A symbol code says where its prices come from: "ct:<symbolId>" = cTrader, anything else = Deriv.
 import { SYMBOLS, norm } from './symbols.js';
@@ -23,6 +23,7 @@ export class PriceSource {
       catch (e) { if (!this.ids.size) throw e; this.log.warn('Deriv symbol list failed:', e.message); this.base = { __ok: false }; }
     }
     const out = { ...this.base }; delete out.__ok;
+    this.log.info?.(`price sources: cTrader = ${[...this.ids].join(', ') || 'none'}; every other symbol = Deriv`);
     if (!this.ids.size) return out;
     this.lastTry = Date.now(); this.pending.clear();
     if (!this.usesCtrader) {
@@ -34,7 +35,8 @@ export class PriceSource {
       try {
         const sid = await this.ct.resolve(s.name, s.id);
         if (sid) { out[norm(s.name)] = `ct:${sid}`; continue; }
-        this.log.warn(`symbol ${s.id} (${s.name}) not found on cTrader: set CTRADER_SYMBOL_MAP (${s.id}=<name in cTrader>)`);
+        const near = this.ct.suggest ? this.ct.suggest(s.name) : [];
+        this.log.warn(`symbol ${s.id} (${s.name}) not found on cTrader. Add it to CTRADER_NAMES in server/symbols.js (${s.id}: '<name in cTrader>').${near.length ? ' cTrader has with that number: ' + near.join(' | ') : ' cTrader has nothing with that number.'}`);
       } catch (e) { this.pending.add(s.id); this.log.warn(`cTrader price source not ready for ${s.id}:`, e.message); }
     }
     return out;
