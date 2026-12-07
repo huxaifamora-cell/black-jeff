@@ -6,7 +6,6 @@ export const WANTED = [
   'Volatility 25 (1s) Index', 'Volatility 30 (1s) Index', 'Volatility 50 (1s) Index',
   'Volatility 75 (1s) Index', 'Volatility 90 (1s) Index', 'Volatility 100 (1s) Index',
   'Volatility 150 (1s) Index', 'Volatility 250 (1s) Index',
-  'Volatility 300 (1s) Index',
   // Added 7 Dec 2026 from the Deriv cTrader symbol list: the ones the watchlist did not have yet
   'Volatility 5 Index',
   'Volatility 20 (1s) Index', 'Volatility 40 (1s) Index', 'Volatility 60 (1s) Index', 'Volatility 80 (1s) Index', 'Volatility 120 (1s) Index',
