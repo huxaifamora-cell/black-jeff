@@ -4,7 +4,7 @@ A Telegram bot with a mini web app for the SORK trading concept (Market Structur
 Plain Node.js, **no npm dependencies** (it uses Node's built-in `fetch`, `WebSocket` and `node:sqlite`, in memory by default).
 
 - **Study guide**: the full guide as a readable page with 13 illustrations, plus the PDF.
-- **Symbols**: the 23 Deriv Volatility indices. Tap one to see its own SORK view: H4 trend, order flow POIs,
+- **Symbols**: the Deriv Volatility indices. Tap one to see its own SORK view: H4 trend, order flow POIs,
   reclamation progress, key level (with entry, SL, TP), QML, advanced key level / bjeff zone, and a chart with the zones drawn on it.
 - **Alerts**: a feed, and Telegram messages, when a SORK concept becomes valid on any symbol
   (S trend valid, O new inducement/disruption POI or invalidation, R valid H1 reclamation, K valid RBS/SBR and entry
