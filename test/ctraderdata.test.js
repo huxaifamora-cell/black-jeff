@@ -50,7 +50,7 @@ test('cTrader data: logs in once (demo account by default), resolves a symbol by
   const d = mk({ symbolMap: { V5: 'xyz' } });
   assert.equal(await d.resolve('Volatility 20 (1s) Index', 'V20s'), 7);
   assert.equal(await d.resolve('High Frequency Vol 10 Index', 'HF10'), 8);       // found by description
-  assert.equal(await d.resolve('Volatility 5 Index', 'V5'), 9);                  // CTRADER_SYMBOL_MAP
+  assert.equal(await d.resolve('Volatility 5 Index', 'V5'), 9);                  // the symbol map (CTRADER_NAMES) wins
   assert.equal(await d.resolve('Volatility 40 (1s) Index', 'V40s'), null);
   const auth = FakeCt.last.sent.filter((m) => m.payloadType === PT.ACCOUNT_AUTH_REQ);
   assert.equal(auth.length, 1); assert.equal(auth[0].payload.ctidTraderAccountId, 22);       // the demo one
@@ -139,20 +139,16 @@ test('price source: not set up or not ready leaves the symbols on Deriv and is r
   assert.equal(noTok.needsRetry(), true);                                              // and tries cTrader again on the next pass
 });
 
-test('config and symbols: the cTrader list is the default, CTRADER_SYMBOLS overrides it, "none" turns it off', () => {
-  const keep = { ...process.env };
+test('config and symbols: the cTrader list is fixed in the code (no environment variable)', () => {
+  const keep = process.env.CTRADER_SYMBOLS;
   try {
-    delete process.env.CTRADER_SYMBOLS;
+    process.env.CTRADER_SYMBOLS = 'V5';                                                // ignored
     assert.deepEqual(loadConfig().ctraderSymbols, CTRADER_DEFAULT);
     const ids = new Set(SYMBOLS.map((s) => s.id));
     for (const id of CTRADER_DEFAULT) assert.ok(ids.has(id), `${id} is on the watchlist`);
     for (const id of ['V5', 'V5s', 'V20s', 'V40s', 'V60s', 'V80s', 'V120s', 'V150s', 'V250s', 'HF10', 'HF25', 'HF50', 'HF75', 'HF100']) assert.ok(CTRADER_DEFAULT.includes(id), `${id} comes from cTrader`);
     for (const id of ['V10', 'V25', 'V50', 'V75', 'V100']) assert.ok(!CTRADER_DEFAULT.includes(id), `${id} stays on Deriv`);
-    process.env.CTRADER_SYMBOLS = ' V5 , HF10 '; assert.deepEqual(loadConfig().ctraderSymbols, ['V5', 'HF10']);
-    process.env.CTRADER_SYMBOLS = 'none'; assert.deepEqual(loadConfig().ctraderSymbols, []);
-    process.env.CTRADER_SYMBOL_MAP = 'V5=Vol 5, HF10 = HFVol10'; assert.deepEqual(loadConfig().ctraderSymbolMap, { V5: 'Vol 5', HF10: 'HFVol10' });
-    process.env.CTRADER_DATA_ENV = 'LIVE'; assert.equal(loadConfig().ctraderDataEnv, 'live');
-  } finally { for (const k of ['CTRADER_SYMBOLS', 'CTRADER_SYMBOL_MAP', 'CTRADER_DATA_ENV']) { if (keep[k] === undefined) delete process.env[k]; else process.env[k] = keep[k]; } }
+  } finally { if (keep === undefined) delete process.env.CTRADER_SYMBOLS; else process.env.CTRADER_SYMBOLS = keep; }
 });
 
 test('app: a cTrader symbol is read from cTrader, a Deriv symbol from Deriv, through the same service', async () => {
@@ -174,4 +170,20 @@ test('app: a cTrader symbol is read from cTrader, a Deriv symbol from Deriv, thr
     await app.prices.candles(v75.code, 300, 30);
     assert.deepEqual(asked, ['R_75']);
   } finally { globalThis.WebSocket = prev; await app.stop(); }
+});
+
+test('cTrader data: a differently spelled name is found when it is the only one with the same family, number and 1s flag; otherwise the log lists the near names', async () => {
+  FakeCt.symbols = [{ symbolId: 1, symbolName: 'Vol120_1s', description: 'Volatility 120 (1s)' }, { symbolId: 2, symbolName: 'HFVol25', description: 'High Frequency 25' },
+    { symbolId: 3, symbolName: 'Vol10', description: 'Volatility 10 Index' }, { symbolId: 4, symbolName: 'Vol100', description: 'Volatility 100 Index' }, { symbolId: 5, symbolName: 'Vol10_1s', description: '' }, { symbolId: 6, symbolName: 'HF10', description: '' }, { symbolId: 7, symbolName: 'HF10b', description: 'High Frequency Vol 10' }];
+  const d = mk();
+  assert.equal(await d.resolve('Volatility 120 (1s) Index', 'V120s'), 1);
+  assert.equal(await d.resolve('High Frequency Vol 25 Index', 'HF25'), 2);
+  assert.equal(await d.resolve('Volatility 10 Index', 'V10'), 3);                      // 10 is not 100, and not the 1s one
+  assert.equal(await d.resolve('Volatility 40 (1s) Index', 'V40s'), null);
+  assert.equal(await d.resolve('High Frequency Vol 10 Index', 'HF10'), null);          // two loose hits (HF10 and HF10b): refused, the log lists them instead
+  assert.equal(await d.resolve('High Frequency Vol 10 Index', 'hf10x'), null);
+  const m = mk({ symbolMap: { HF10: 'hf10' } }); assert.equal(await m.resolve('High Frequency Vol 10 Index', 'HF10'), 6); m.close();     // a name map entry settles it
+  assert.deepEqual(d.suggest('High Frequency Vol 10 Index'), ['Vol10 (Volatility 10 Index)', 'Vol10_1s', 'HF10', 'HF10b (High Frequency Vol 10)']);
+  assert.deepEqual(d.suggest('Volatility 120 (1s) Index'), ['Vol120_1s (Volatility 120 (1s))']);
+  d.close();
 });
