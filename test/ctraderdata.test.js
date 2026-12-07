@@ -28,7 +28,7 @@ class FakeCt {
       case PT.ACCOUNT_AUTH_REQ: return reply(PT.ACCOUNT_AUTH_RES);
       case PT.SYMBOLS_REQ: return reply(PT.SYMBOLS_RES, { symbol: FakeCt.symbols });
       case PT.GET_TRENDBARS_REQ: return reply(PT.GET_TRENDBARS_RES, { trendbar: FakeCt.history.filter((b) => b.utcTimestampInMinutes * 60000 >= m.payload.fromTimestamp && b.utcTimestampInMinutes * 60000 <= m.payload.toTimestamp) });
-      case PT.SUBSCRIBE_SPOT_EVENTS_REQ: return reply(PT.SUBSCRIBE_SPOT_EVENTS_RES);
+      case PT.SUBSCRIBE_SPOTS_REQ: return reply(PT.SUBSCRIBE_SPOTS_RES);
       case PT.SUBSCRIBE_LIVE_TRENDBAR_REQ: return reply(2165);
       default: return reply(m.payloadType + 1);
     }
@@ -90,7 +90,7 @@ test('cTrader data: subscribeCandles returns the history, streams the forming ca
   const { first, stop } = await d.subscribeCandles('ct:7', g, 10, (m) => got.push(m), () => closed++);
   assert.equal(first.candles.length, 2); assert.equal(first.candles[1].epoch, cur); assert.equal(first.candles[1].close, 2.2);
   const sent = FakeCt.last.sent;
-  assert.equal(sent.find((m) => m.payloadType === PT.SUBSCRIBE_SPOT_EVENTS_REQ).payload.symbolId[0], 7);
+  assert.equal(sent.find((m) => m.payloadType === PT.SUBSCRIBE_SPOTS_REQ).payload.symbolId[0], 7);
   assert.deepEqual(sent.find((m) => m.payloadType === PT.SUBSCRIBE_LIVE_TRENDBAR_REQ).payload.period, 9);              // H1
   FakeCt.last.push(PT.SPOT_EVENT, { symbolId: 7, bid: 1, trendbar: [{ period: 'H1', ...bar(cur, 2, 2.9, 1.9, 2.8) }] });
   FakeCt.last.push(PT.SPOT_EVENT, { symbolId: 7, trendbar: [{ period: 'M5', ...bar(cur, 5, 5, 5, 5) }] });             // another timeframe: ignored
@@ -99,7 +99,7 @@ test('cTrader data: subscribeCandles returns the history, streams the forming ca
   assert.deepEqual(got[0], { msg_type: 'ohlc', ohlc: { open_time: cur, open: 2, high: 2.9, low: 1.9, close: 2.8 } });
   stop(); await sleep(10);
   assert.ok(FakeCt.last.sent.some((m) => m.payloadType === PT.UNSUBSCRIBE_LIVE_TRENDBAR_REQ));
-  assert.ok(FakeCt.last.sent.some((m) => m.payloadType === PT.UNSUBSCRIBE_SPOT_EVENTS_REQ));
+  assert.ok(FakeCt.last.sent.some((m) => m.payloadType === PT.UNSUBSCRIBE_SPOTS_REQ));
   FakeCt.last.push(PT.SPOT_EVENT, { symbolId: 7, trendbar: [{ period: 9, ...bar(cur, 9, 9, 9, 9) }] });
   assert.equal(got.length, 1, 'nothing after stop()');
   const again = await d.subscribeCandles('ct:7', g, 10, () => {}, () => closed++);
