@@ -4,7 +4,7 @@ A Telegram bot with a mini web app for the SORK trading concept (Market Structur
 Plain Node.js, **no npm dependencies** (it uses Node's built-in `fetch`, `WebSocket` and `node:sqlite`, in memory by default).
 
 - **Study guide**: the full guide as a readable page with 13 illustrations, plus the PDF.
-- **Symbols**: the 23 Deriv Volatility indices. Tap one to see its own SORK view: H4 trend, order flow POIs,
+- **Symbols**: the Deriv Volatility indices. Tap one to see its own SORK view: H4 trend, order flow POIs,
   reclamation progress, key level (with entry, SL, TP), QML, advanced key level / bjeff zone, and a chart with the zones drawn on it.
 - **Alerts**: a feed, and Telegram messages, when a SORK concept becomes valid on any symbol
   (S trend valid, O new inducement/disruption POI or invalidation, R valid H1 reclamation, K valid RBS/SBR and entry
@@ -68,6 +68,14 @@ What the SMC decides is the trend (it flips when a body closes beyond the DISR z
 - **Cost:** one extra evaluation per symbol per refresh (about 50 ms on 20,000 M5 candles). Tests: `test/smcflow.test.js` and the last tests of `test/smc.test.js`.
 
 Settings (environment variables, all optional): `SMC=0` (turn off), `SMC_ALERTS=0`, `SMC_ALERT_CHATS=0`, `SORK_ALERTS=1`, `SORK_BOXES=1`, `SMC_SWING_LEN=3`, `SMC_EARLY_SWING_LEN=2` (0 = off), `SMC_INTERNAL_LEN=2`, `SMC_TIMEFRAMES=m5,h1,h4`, `SMC_SYMBOLS=V75,V100s` (always watched). Tests: `test/smc.test.js`, `test/smcfeed.test.js`, `test/derivstream.test.js`.
+
+## Price sources (Deriv and cTrader)
+
+Most symbols take their candles from Deriv. These take them from **cTrader** (cTrader Open API, `server/ctraderdata.js`): V5, V5s, V20s, V30, V40s, V60s, V80s, V90, V120s, V150s, V250s and HF10, HF25, HF50, HF75, HF100.
+The list is fixed in the code (`CTRADER_DEFAULT` in `server/symbols.js`), there is no environment variable for it. `server/pricesource.js` sits between the feed and the two sources: a symbol code `ct:<symbolId>` is read from cTrader, any other code from Deriv.
+The SORK / SMC code (`engine.js`, `smc.js`, `smcfeed.js`, `smcflow.js`, `service.js`) is the same for both: it only sees candles. History comes from `GET_TRENDBARS`, the forming candle from a live trendbar subscription (prices are bid prices).
+Setup: `CTRADER_CLIENT_ID` and `CTRADER_CLIENT_SECRET`, plus one access token for the feed: `CTRADER_DATA_TOKEN`, or the cTrader login linked in the app by `CTRADER_DATA_USER` (default: first `ADMIN_IDS`).
+If cTrader is not set up or does not know a symbol (add it to `CTRADER_NAMES` in `server/symbols.js`, e.g. `V20s: '<name in cTrader>'`), the symbol falls back to Deriv and cTrader is tried again every minute. Tests: `test/ctraderdata.test.js`.
 
 ## Deploy on Render (plain Web Service)
 
