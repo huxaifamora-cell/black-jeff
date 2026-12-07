@@ -6,6 +6,8 @@
 // stop loss comes back as a negative amount, and a contract is sold when a `sell` transaction or an update with is_sold arrives.
 import { randomBytes } from 'node:crypto';
 import { WsSession } from './derivws.js';
+import { symbolAllowed } from './copysocial.js';
+import { CopyLedger } from './copyledger.js';
 
 const OFFER_MS = 60_000, TICK_MS = 15_000, PING_MS = 25_000, REPLAY_MS = 2500, MAX_CLOSE_TRIES = 10;
 const num = (v) => { const n = Number(v); return v !== null && v !== '' && v !== undefined && Number.isFinite(n) ? n : null; };
@@ -15,8 +17,10 @@ const errText = (r) => (r && r.error ? `${r.error.code || ''} ${r.error.message 
 const SUPPORTED = ['MULTUP', 'MULTDOWN'];
 
 export class CopyEngine {
-  constructor({ social, link, mode = 'off', WS = globalThis.WebSocket, notify = async () => {}, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console } = {}) {
+  constructor({ social, link, mode = 'off', WS = globalThis.WebSocket, notify = async () => {}, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console, ledger = null } = {}) {
     Object.assign(this, { social, link, mode: ['demo', 'live'].includes(mode) ? mode : 'off', WS, notify, now, sleep, log });
+    this.ledger = ledger || social.ledger || new CopyLedger({ now });
+    this.errors = [];            // the last problems, for the admin page
     this.watchers = new Map();   // master id -> { ses, connectedAt, replayUntil, open:Set, seen:Set, closed:Set, retryAt, pingT }
     this.copies = new Map();     // "master:contract:follower" -> copy (open and close_failed ones are saved)
     this.offers = new Map();     // offer id -> offer (in memory only: they last 60 seconds)
@@ -26,7 +30,8 @@ export class CopyEngine {
     this.onChange = null; this.timer = null; this.syncing = false;
   }
   #changed() { try { this.onChange && this.onChange(); } catch { /* saving must never break trading */ } }
-  #say(id, text) { Promise.resolve().then(() => this.notify(id, text)).catch(() => {}); }
+  // kind: opened | closed | skipped | errors | notes | master. A person can mute any kind (Copy, Me, Notifications).
+  #say(id, text, kind = 'opened') { if (this.social.wants && !this.social.wants(id, kind)) return; Promise.resolve().then(() => this.notify(id, text)).catch(() => {}); }
 
   start() { if (this.timer || this.mode === 'off') return; this.timer = setInterval(() => this.sync().catch(() => {}), TICK_MS); this.timer.unref?.(); this.sync().catch(() => {}); }
   stop() { clearInterval(this.timer); this.timer = null; for (const m of [...this.watchers.keys()]) this.#unwatch(m); }
@@ -40,7 +45,7 @@ export class CopyEngine {
       for (const c of this.copies.values()) {                                  // a master with open copies is watched until they are closed
         if (c.state !== 'open' && c.state !== 'close_failed') continue;
         if (this.link.status(c.master).linked) want.add(c.master);
-        else if (!c.orphaned) { c.orphaned = true; this.#say(c.follower, `You are copying a trade whose master can no longer be watched. Your copy stays open with its limits. Close it in the Copy tab (Activity) or in Deriv when you want.`); }
+        else if (!c.orphaned) { c.orphaned = true; this.#say(c.follower, `You are copying a trade whose master can no longer be watched. Your copy stays open with its limits. Close it in the Copy tab (Activity) or in Deriv when you want.`, 'errors'); }
       }
       for (const m of [...this.watchers.keys()]) if (!want.has(m)) this.#unwatch(m);
       for (const m of want) {
@@ -83,21 +88,26 @@ export class CopyEngine {
   #onEvent(m, d) {
     if (!d) return;
     if (d.msg_type === 'proposal_open_contract' && d.proposal_open_contract && d.proposal_open_contract.contract_id) return this.#onContract(m, d.proposal_open_contract);
-    if (d.msg_type === 'transaction' && d.transaction && d.transaction.action === 'sell' && d.transaction.contract_id) return this.#masterClosed(m, d.transaction.contract_id);
+    if (d.msg_type === 'transaction' && d.transaction && d.transaction.action === 'sell' && d.transaction.contract_id) {
+      const tr = this.ledger.tradeOf(m, d.transaction.contract_id), got = num(d.transaction.amount);
+      return this.#masterClosed(m, d.transaction.contract_id, tr && tr.base !== null && got !== null ? r2(got - tr.base) : null);
+    }
   }
   #onContract(m, c) {
     const w = this.watchers.get(m); if (!w) return;
     const id = c.contract_id;
-    if (c.is_sold === 1 || (c.status && c.status !== 'open')) { w.open.delete(id); return this.#masterClosed(m, id); }
+    if (c.is_sold === 1 || (c.status && c.status !== 'open')) { w.open.delete(id); return this.#masterClosed(m, id, num(c.profit)); }
     w.open.add(id);
     if (w.seen.has(id)) return;
     w.seen.add(id); if (w.seen.size > 500) w.seen.delete(w.seen.values().next().value);
     if (this.now() < w.replayUntil) return;                                    // already open when we started watching: never copied
     if (!SUPPORTED.includes(c.contract_type)) return;
+    c._seenAt = this.now();
     this.#fanOut(m, c).catch((e) => this.log.warn?.('copy fan-out failed:', e.message));
   }
-  #masterClosed(m, id) {
+  #masterClosed(m, id, profit = null) {
     const w = this.watchers.get(m);
+    this.ledger.masterClosed(m, id, { profit, final: true });
     if (w) { w.closed.add(id); w.open.delete(id); if (w.closed.size > 500) w.closed.delete(w.closed.values().next().value); }
     for (const o of this.offers.values()) if (o.master === m && o.masterContract === id && o.state === 'pending') o.state = 'expired';
     for (const c of [...this.copies.values()]) if (c.master === m && c.masterContract === id && (c.state === 'open' || c.state === 'close_failed')) this.#closeCopy(c);
@@ -112,11 +122,17 @@ export class CopyEngine {
     await Promise.all(this.placing.get(m) || []);
     if (this.#isCopyContract(m, c.contract_id)) return;
     const feed = this.social.feedOf(m);
+    this.ledger.masterOpened(m, { id: c.contract_id, symbol: c.underlying_symbol, side: c.contract_type === 'MULTUP' ? 'UP' : 'DOWN', size: num(c.buy_price), base: num(c.buy_price), platform: 'deriv', at: this.now() });
     for (const t of this.social.copyTargets(m)) {
-      const why = this.#blocked(t, feed);
+      const why = this.#blocked(t, feed) || this.#filtered(t, c);
       if (why) { this.#record(t.follower, { state: 'skipped', reason: why, symbol: c.underlying_symbol, type: c.contract_type, master: m }); continue; }
       if (t.mode === 'auto') this.#place(m, c, t, 'auto').catch(() => {}); else this.#offer(m, c, t);
     }
+  }
+  #filtered(t, c) {
+    if (!symbolAllowed(t, c.underlying_symbol)) return t.symbolMode === 'only' ? `${c.underlying_symbol} is not in your list of symbols to copy.` : `${c.underlying_symbol} is in your list of symbols to skip.`;
+    if (t.skipAbove > 0 && num(c.buy_price) > t.skipAbove) return `This trade (stake ${c.buy_price} USD) is bigger than your limit of ${t.skipAbove} USD.`;
+    return null;
   }
   #blocked(t, feed) {
     if (this.mode === 'off') return 'Copying is switched off on this server.';
@@ -130,7 +146,10 @@ export class CopyEngine {
     return null;
   }
   #record(follower, e) {
-    const a = this.recent.get(follower) || []; a.unshift({ at: this.now(), ...e }); this.recent.set(follower, a.slice(0, 20)); this.#changed();
+    const a = this.recent.get(follower) || []; a.unshift({ at: this.now(), ...e }); this.recent.set(follower, a.slice(0, 20));
+    if (e.state === 'failed') { this.errors.unshift({ at: this.now(), follower, master: e.master, symbol: e.symbol, reason: e.reason }); this.errors.length = Math.min(this.errors.length, 30); }
+    if (e.state === 'skipped') this.#say(follower, `Skipped ${this.social.nameOf(e.master)}'s ${e.symbol || 'trade'}: ${e.reason}`, 'skipped');
+    this.#changed();
   }
 
   #offer(m, c, t) {
@@ -166,7 +185,8 @@ export class CopyEngine {
     if (this.copies.has(key)) return { ok: false, reason: 'Already copied.' };
     const why = this.#risk(t);
     if (why) { this.#record(t.follower, { state: 'skipped', reason: why, symbol: c.underlying_symbol, type: c.contract_type, master: m }); return { ok: false, reason: why }; }
-    const copy = { key, follower: t.follower, master: m, masterContract: c.contract_id, account: t.account, symbol: c.underlying_symbol, type: c.contract_type, multiplier: c.multiplier,
+    const type = t.reverse ? (c.contract_type === 'MULTUP' ? 'MULTDOWN' : 'MULTUP') : c.contract_type, lagMs = via === 'auto' && c._seenAt ? Math.max(0, this.now() - c._seenAt) : null;
+    const copy = { key, follower: t.follower, master: m, masterContract: c.contract_id, account: t.account, symbol: c.underlying_symbol, type, reversed: !!t.reverse, lagMs, multiplier: c.multiplier,
       stake: t.stake, state: 'opening', openedAt: this.now(), via, failures: 0 };
     this.copies.set(key, copy);                                                // reserved at once so a repeat cannot double copy
     let release; const gate = new Promise((r) => { release = r; });             // anything this person does as a master waits for this copy to be recorded
@@ -177,12 +197,13 @@ export class CopyEngine {
     if (!r.ok) {
       this.copies.delete(key); open();
       this.#record(t.follower, { state: 'failed', reason: r.reason, symbol: c.underlying_symbol, type: c.contract_type, master: m });
-      this.#say(t.follower, `Could not copy ${this.social.nameOf(m)}'s trade on ${c.underlying_symbol}: ${r.reason}`);
+      this.#say(t.follower, `Could not copy ${this.social.nameOf(m)}'s trade on ${c.underlying_symbol}: ${r.reason}`, 'errors');
       return { ok: false, reason: r.reason };
     }
     Object.assign(copy, { state: 'open', contractId: r.contractId, buyPrice: r.buyPrice, noLimits: r.noLimits });
     open();
     this.#changed();
+    this.ledger.copyPlaced(m, c.contract_id, t.follower, { stake: t.stake, lagMs });
     this.#say(t.follower, `Copied ${this.social.nameOf(m)}: ${c.contract_type === 'MULTUP' ? 'UP' : 'DOWN'} ${c.underlying_symbol} x${c.multiplier}, stake ${t.stake} (${t.account}).${r.noLimits ? ' Deriv did not accept take profit and stop loss for this stake, so it only has the automatic stop-out.' : ''}`);
     const w = this.watchers.get(m);
     if (w && w.closed.has(c.contract_id)) this.#closeCopy(copy);                // the master closed while we were buying
@@ -196,10 +217,10 @@ export class CopyEngine {
       await ses.connect();
       const stake = t.stake, mstake = num(c.buy_price) || stake, f = stake / mstake, lo = c.limit_order || {};
       const tp = num(lo.take_profit && lo.take_profit.order_amount), sl = num(lo.stop_loss && lo.stop_loss.order_amount);
-      const limits = {};
-      if (tp && tp > 0) limits.take_profit = Math.max(0.1, r2(tp * f));          // scaled to the follower's stake
-      if (sl) limits.stop_loss = Math.min(stake, Math.max(0.1, r2(Math.abs(sl) * f)));   // Deriv reports it negative, asks for it positive
-      const base = { proposal: 1, amount: stake, basis: 'stake', contract_type: c.contract_type, currency: c.currency || 'USD', multiplier: c.multiplier, underlying_symbol: c.underlying_symbol };
+      const limits = {}, type = t.reverse ? (c.contract_type === 'MULTUP' ? 'MULTDOWN' : 'MULTUP') : c.contract_type;
+      if (!t.reverse && tp && tp > 0) limits.take_profit = Math.max(0.1, r2(tp * f));          // scaled to the follower's stake
+      if (!t.reverse && sl) limits.stop_loss = Math.min(stake, Math.max(0.1, r2(Math.abs(sl) * f)));   // Deriv reports it negative, asks for it positive
+      const base = { proposal: 1, amount: stake, basis: 'stake', contract_type: type, currency: c.currency || 'USD', multiplier: c.multiplier, underlying_symbol: c.underlying_symbol };
       let r = await ses.ask(Object.keys(limits).length ? { ...base, limit_order: limits } : base), noLimits = false;
       if (!r.proposal && Object.keys(limits).length) { r = await ses.ask(base); noLimits = true; }
       if (!r.proposal) return { ok: false, reason: errText(r) || 'Deriv gave no price.' };
@@ -231,7 +252,7 @@ export class CopyEngine {
       throw new Error('Deriv would not close it yet');
     } catch (e) {
       copy.state = 'close_failed'; copy.failures++;
-      if (copy.failures === MAX_CLOSE_TRIES) this.#say(copy.follower, `Could not close your copied ${copy.symbol} trade automatically. Please close it in Deriv.`);
+      if (copy.failures === MAX_CLOSE_TRIES) this.#say(copy.follower, `Could not close your copied ${copy.symbol} trade automatically. Please close it in Deriv.`, 'errors');
       this.#changed();
     } finally { copy.closing = false; try { ses && ses.close(); } catch { /* closed */ } }
   }
@@ -243,9 +264,35 @@ export class CopyEngine {
       const day = dayOf(this.now()), l = this.loss.get(copy.follower);
       this.loss.set(copy.follower, l && l.day === day ? { day, spent: r2(l.spent - p) } : { day, spent: r2(-p) });
     }
-    this.#record(copy.follower, { state: 'closed', symbol: copy.symbol, type: copy.type, master: copy.master, profit: p, stake: copy.stake, account: copy.account });
-    this.#say(copy.follower, `Closed your copy on ${copy.symbol}: ${p === null ? 'result unknown' : (p >= 0 ? '+' : '') + p + ' USD'}.`);
+    this.#record(copy.follower, { state: 'closed', symbol: copy.symbol, type: copy.type, master: copy.master, profit: p, stake: copy.stake, account: copy.account, lagMs: copy.lagMs ?? null });
+    this.#say(copy.follower, `Closed your copy on ${copy.symbol}: ${p === null ? 'result unknown' : (p >= 0 ? '+' : '') + p + ' USD'}.`, 'closed');
+    this.ledger.copyClosed(copy.follower, copy.master, { profit: p, account: copy.account });
+    this.#totalStop(copy.follower, copy.master);
     this.#changed();
+  }
+  #totalStop(follower, m) {
+    const fo = this.social.followOf ? this.social.followOf(follower, m) : null;
+    if (!fo || !(fo.stopTotal > 0) || fo.paused) return;
+    const net = this.ledger.net(follower, m);
+    if (net > -fo.stopTotal) return;
+    this.social.pause(follower, m, true);
+    this.#say(follower, `Paused copying ${this.social.nameOf(m)}: your net result with them is ${net} USD, which reached your stop of ${fo.stopTotal} USD. Open the Copy tab (Following) and resume when you are ready.`, 'errors');
+  }
+  async closeAll(follower, { pause = false } = {}) {
+    for (const o of this.offers.values()) if (o.follower === follower && o.state === 'pending') o.state = 'skipped';
+    const open = [...this.copies.values()].filter((c) => c.follower === follower && (c.state === 'open' || c.state === 'close_failed'));
+    await Promise.all(open.map((c) => this.#closeCopy(c)));
+    if (pause) this.social.pause(follower, null, true);
+    const left = open.filter((c) => c.state !== 'closed').length;
+    return { ok: true, closed: open.length - left, failed: left };
+  }
+  copiersOf(m, id) { return [...this.copies.values()].filter((c) => c.master === m && String(c.masterContract) === String(id) && (c.state === 'open' || c.state === 'close_failed')).map((c) => c.follower); }
+  preview() { return { known: false, text: 'Options copies use the stake you set, whatever size the master traded.' }; }
+  adminView() {
+    const t = this.now();
+    return { mode: this.mode, watchers: [...this.watchers].map(([id, w]) => ({ master: id, name: this.social.nameOf(id), connected: !!(w.ses && !w.ses.closed), open: w.open.size, feed: w.feed })),
+      open: [...this.copies.values()].filter((c) => c.state === 'open' || c.state === 'close_failed').map((c) => ({ follower: c.follower, followerName: this.social.nameOf(c.follower), master: c.master, masterName: this.social.nameOf(c.master), symbol: c.symbol, account: c.account, state: c.state, ageSec: Math.round((t - c.openedAt) / 1000), lagMs: c.lagMs ?? null })),
+      pendingOffers: [...this.offers.values()].filter((o) => o.state === 'pending' && o.expiresAt > t).length, errors: this.errors.slice(0, 10) };
   }
   async closeNow(follower, key) {
     const c = this.copies.get(key);
@@ -256,7 +303,7 @@ export class CopyEngine {
   }
 
   // ---- what the app shows
-  #pub(c) { return { key: c.key, master: c.master, masterName: this.social.nameOf(c.master), symbol: c.symbol, type: c.type, multiplier: c.multiplier, stake: c.stake, account: c.account, state: c.state, openedAt: c.openedAt }; }
+  #pub(c) { return { reversed: !!c.reversed, lagMs: c.lagMs ?? null, note: (this.ledger.tradeOf(c.master, c.masterContract) || {}).note || '', key: c.key, master: c.master, masterName: this.social.nameOf(c.master), symbol: c.symbol, type: c.type, multiplier: c.multiplier, stake: c.stake, account: c.account, state: c.state, openedAt: c.openedAt }; }
   view(follower) {
     const t = this.now(), l = this.loss.get(follower);
     return {

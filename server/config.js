@@ -52,7 +52,7 @@ export function loadConfig() {
     derivOauthClientId: (e.DERIV_OAUTH_CLIENT_ID || '').trim(),
     derivOauthRedirect: (e.DERIV_OAUTH_REDIRECT || ((e.WEBAPP_URL || e.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '') && (e.WEBAPP_URL || e.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '') + '/link/callback') || '').trim(),
     derivLinkKey: (e.DERIV_LINK_KEY || '').trim(),                  // long random secret (32+ characters) that encrypts the login tokens
-    derivOauthScope: (e.DERIV_OAUTH_SCOPE || 'trade').trim(),
+    derivOauthScope: (e.DERIV_OAUTH_SCOPE || 'trade payment').trim(),
     // "Link cTrader" (cTrader Open API). Register an app at openapi.ctrader.com/apps; its redirect must match CTRADER_REDIRECT exactly.
     ctraderClientId: (e.CTRADER_CLIENT_ID || '').trim(),
     ctraderClientSecret: (e.CTRADER_CLIENT_SECRET || '').trim(),
@@ -61,6 +61,10 @@ export function loadConfig() {
     ctraderScope: ['accounts', 'trading'].includes((e.CTRADER_SCOPE || '').trim()) ? (e.CTRADER_SCOPE || '').trim() : 'accounts',
     // Copy trading engine switch: off (default) = nothing is copied, demo = copies go to demo accounts only, live = live accounts too.
     copyEngine: ['off', 'demo', 'live'].includes((e.COPY_ENGINE || '').trim().toLowerCase()) ? (e.COPY_ENGINE || '').trim().toLowerCase() : 'off',
+    // Copy trading: Telegram ids that may open the admin page (Copy, Me) and skip the demo-first rule; and how many closed copies on a demo account a person needs before
+    // they can switch a follow to live (0 = no rule).
+    adminIds: (e.ADMIN_IDS || '').split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n !== 0),
+    copyDemoFirst: Number.isInteger(Number(e.COPY_DEMO_FIRST)) && e.COPY_DEMO_FIRST !== undefined && e.COPY_DEMO_FIRST !== '' && Number(e.COPY_DEMO_FIRST) >= 0 ? Number(e.COPY_DEMO_FIRST) : 3,
     smcPinned: (e.SMC_SYMBOLS || '').split(',').map((x) => x.trim()).filter(Boolean),    // symbol ids (V75, V100s ...) that are always watched, even with nobody on the chart
   };
 }
