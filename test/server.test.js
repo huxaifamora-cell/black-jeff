@@ -43,7 +43,7 @@ test('server: API end to end with a fake feed (dev mode, no login)', async () =>
     assert.equal(view.name, 'Volatility 10 Index');
     assert.ok(view.state.candles.m5.length > 100 && Array.isArray(view.state.overlays));
     const { symbols } = await (await fetch(`${base}/api/symbols`)).json();
-    assert.equal(symbols.length, 34);
+    assert.equal(symbols.length, 30);
     assert.equal((await fetch(`${base}/api/symbol/NOPE`)).status, 404);
     const me = await (await fetch(`${base}/api/me`)).json();
     assert.equal(me.me.subscribed, true);

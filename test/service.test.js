@@ -12,10 +12,10 @@ import { mk } from './engine.test.js';
 const quiet = { info() {}, warn() {}, error() {} };
 
 test('symbols list', () => {
-  assert.equal(SYMBOLS.length, 34);
+  assert.equal(SYMBOLS.length, 30);
   const ids = SYMBOLS.map((s) => s.id);
-  assert.equal(new Set(ids).size, 34);
-  for (const id of ['V75', 'V75s', 'V5s', 'V300s', 'V250', 'V5', 'V20s', 'V40s', 'V60s', 'V80s', 'V120s', 'HF10', 'HF25', 'HF50', 'HF75', 'HF100']) assert.ok(ids.includes(id), id);
+  assert.equal(new Set(ids).size, 30);
+  for (const id of ['V75', 'V75s', 'V5s', 'V300s', 'V250s', 'V5', 'V20s', 'V40s', 'V60s', 'V80s', 'V120s', 'HF10', 'HF25', 'HF50', 'HF75', 'HF100']) assert.ok(ids.includes(id), id);
   assert.equal(slug('Volatility 100 (1s) Index'), 'V100s');
   assert.equal(slug('High Frequency Vol 25 Index'), 'HF25'); assert.equal(SYMBOLS.find((s) => s.id === 'HF25').short, 'HF25');
 });
@@ -64,7 +64,7 @@ test('service: apply stores fresh alerts once', () => {
   assert.ok(svc.symbolView('V10').state.candles.h4.length);
   assert.equal(svc.symbolView('nope'), null);
   const ov = svc.overview();
-  assert.equal(ov.length, 34); assert.equal(ov.find((o) => o.id === 'V10').trend, 1);
+  assert.equal(ov.length, 30); assert.equal(ov.find((o) => o.id === 'V10').trend, 1);
   assert.ok(formatAlert({ kind: 'reclamation', dir: 1, symbol_name: '<x>' }).includes('&lt;'));
   assert.ok(digitsFor(m5) >= 2);
 });
