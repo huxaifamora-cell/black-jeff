@@ -173,7 +173,7 @@ export class CTraderData {
     set.add(h);                                                // registered before the request, so no early message is missed
     try {
       if (!this.spots.get(symbolId)) {
-        const s = await ses.ask(PT.SUBSCRIBE_SPOT_EVENTS_REQ, { ctidTraderAccountId: this.acct, symbolId: [symbolId], subscribeToSpotTimestamp: false });
+        const s = await ses.ask(PT.SUBSCRIBE_SPOTS_REQ, { ctidTraderAccountId: this.acct, symbolId: [symbolId], subscribeToSpotTimestamp: false });
         if (isError(s)) throw new Error(`cTrader spot subscription: ${errorText(s)}`);
       }
       this.spots.set(symbolId, (this.spots.get(symbolId) || 0) + 1);
@@ -195,7 +195,7 @@ export class CTraderData {
     if (!set.size) quiet(PT.UNSUBSCRIBE_LIVE_TRENDBAR_REQ, { ctidTraderAccountId: this.acct, symbolId, period });
     if (h.spot) {
       const n = (this.spots.get(symbolId) || 1) - 1;
-      if (n <= 0) { this.spots.delete(symbolId); quiet(PT.UNSUBSCRIBE_SPOT_EVENTS_REQ, { ctidTraderAccountId: this.acct, symbolId: [symbolId] }); }
+      if (n <= 0) { this.spots.delete(symbolId); quiet(PT.UNSUBSCRIBE_SPOTS_REQ, { ctidTraderAccountId: this.acct, symbolId: [symbolId] }); }
       else this.spots.set(symbolId, n);
     }
   }
