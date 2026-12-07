@@ -1,4 +1,5 @@
 // Settings come from environment variables (see .env.example).
+import { CTRADER_DEFAULT } from './symbols.js';
 const e = process.env;
 
 export function loadConfig() {
@@ -65,6 +66,14 @@ export function loadConfig() {
     // they can switch a follow to live (0 = no rule).
     adminIds: (e.ADMIN_IDS || '').split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n !== 0),
     copyDemoFirst: Number.isInteger(Number(e.COPY_DEMO_FIRST)) && e.COPY_DEMO_FIRST !== undefined && e.COPY_DEMO_FIRST !== '' && Number(e.COPY_DEMO_FIRST) >= 0 ? Number(e.COPY_DEMO_FIRST) : 3,
+    // cTrader price source: these symbols take their candles from cTrader instead of Deriv. Needs CTRADER_CLIENT_ID / CTRADER_CLIENT_SECRET and one access token:
+    // CTRADER_DATA_TOKEN, or the linked cTrader login of CTRADER_DATA_USER (a Telegram id; default: the first ADMIN_IDS entry).
+    ctraderSymbols: e.CTRADER_SYMBOLS === undefined ? CTRADER_DEFAULT : e.CTRADER_SYMBOLS.trim().toLowerCase() === 'none' ? [] : e.CTRADER_SYMBOLS.split(',').map((x) => x.trim()).filter(Boolean),
+    ctraderDataToken: (e.CTRADER_DATA_TOKEN || '').trim(),
+    ctraderDataUser: Number.isInteger(Number(e.CTRADER_DATA_USER)) && Number(e.CTRADER_DATA_USER) !== 0 ? Number(e.CTRADER_DATA_USER) : 0,
+    ctraderDataAccount: (e.CTRADER_DATA_ACCOUNT || '').trim(),                              // ctidTraderAccountId of the account that supplies prices (default: the first account of the login)
+    ctraderDataEnv: (e.CTRADER_DATA_ENV || '').trim().toLowerCase() === 'live' ? 'live' : 'demo',
+    ctraderSymbolMap: Object.fromEntries((e.CTRADER_SYMBOL_MAP || '').split(',').map((x) => x.split('=').map((y) => y.trim())).filter((x) => x.length === 2 && x[0] && x[1])),   // V20s=Volatility 20 (1s) Index
     smcPinned: (e.SMC_SYMBOLS || '').split(',').map((x) => x.trim()).filter(Boolean),    // symbol ids (V75, V100s ...) that are always watched, even with nobody on the chart
   };
 }

@@ -14,6 +14,13 @@ export const WANTED = [
   'High Frequency Vol 10 Index', 'High Frequency Vol 25 Index', 'High Frequency Vol 50 Index', 'High Frequency Vol 75 Index', 'High Frequency Vol 100 Index',
 ];
 
+// Symbols whose prices come from the cTrader price source instead of Deriv (ids as built by slug()). The SMC / SORK rules are the same for every source.
+// Override with CTRADER_SYMBOLS=V5,V20s,... (empty or "none" = every symbol stays on Deriv).
+export const CTRADER_DEFAULT = [
+  'V5', 'V5s', 'V20s', 'V30', 'V40s', 'V60s', 'V80s', 'V90', 'V120s', 'V150s', 'V250s',
+  'HF10', 'HF25', 'HF50', 'HF75', 'HF100',
+];
+
 export function slug(name) {
   const hf = /^High Frequency Vol (\d+) Index$/.exec(name);
   if (hf) return `HF${hf[1]}`;                      // High Frequency Vol 25 Index -> HF25

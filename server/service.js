@@ -155,7 +155,7 @@ export class Service {
     for (const s of this.symbols) {
       s.code = codes[norm(s.name)] || null;
       s.available = s.code !== null;
-      if (!s.available) this.log.warn('symbol not found on Deriv:', s.name);
+      if (!s.available) this.log.warn('symbol not found on its price source (Deriv or cTrader):', s.name);
     }
   }
 

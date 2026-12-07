@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { verifyInitData } from './auth.js';
 import { loadConfig } from './config.js';
 import { Deriv } from './deriv.js';
+import { CTraderData } from './ctraderdata.js';
+import { PriceSource } from './pricesource.js';
 import { DerivLink } from './derivlink.js';
 import { CopySocial } from './copysocial.js';
 import { CopyEngine } from './copyengine.js';
@@ -34,7 +36,7 @@ const sleep = (ms, signal) => new Promise((r) => { const t = setTimeout(r, ms); 
 
 const HELP = '<b>B-JEFF bot</b>\nOpen the B-Jeff terminal';
 
-export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ctrader, social, engine, ctEngine, log = console, background = true, ledger } = {}) {
+export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, link, ctrader, social, engine, ctEngine, log = console, background = true, ledger } = {}) {
   store ||= new Store(cfg.dbPath);
   svc ||= new Service(store, undefined, log);
   svc.smcAlerts = !!cfg.smcAlerts; svc.smcOnly = !!cfg.smcOnly; svc.smcParams = { swingLen: cfg.smcSwingLen || 3, internalLen: cfg.smcInternalLen || 2, earlySwingLen: cfg.smcEarlySwingLen };
@@ -42,6 +44,10 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
   bot ||= cfg.botToken ? new Bot(cfg.botToken) : null;
   link ||= new DerivLink({ clientId: cfg.derivOauthClientId, redirect: cfg.derivOauthRedirect, key: cfg.derivLinkKey, scope: cfg.derivOauthScope || 'trade' });
   ctrader ||= new CTraderLink({ clientId: cfg.ctraderClientId, clientSecret: cfg.ctraderClientSecret, redirect: cfg.ctraderRedirect, key: cfg.ctraderKey, scope: cfg.ctraderScope || 'accounts' });
+  // Price sources: most symbols come from Deriv, the ones in cfg.ctraderSymbols from cTrader (see pricesource.js). The SMC / SORK rules do not know the difference.
+  const dataUser = cfg.ctraderDataUser || (cfg.adminIds || [])[0] || 0;
+  prices ||= new PriceSource({ deriv, ids: cfg.ctraderSymbols || [], log, ct: new CTraderData({ clientId: cfg.ctraderClientId, clientSecret: cfg.ctraderClientSecret, accountId: cfg.ctraderDataAccount,
+    env: cfg.ctraderDataEnv, symbolMap: cfg.ctraderSymbolMap || {}, log, tokenFor: async () => cfg.ctraderDataToken || (dataUser ? ctrader.accessToken(dataUser) : null) }) });
   ledger ||= social && social.ledger ? social.ledger : new CopyLedger();
   social ||= new CopySocial({ ledger });
   social.ledger ||= ledger;
@@ -69,7 +75,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
 
   // SMC indicator: live market structure / BOS / CHoCH / inducement / sweeps from the Deriv WebSocket (see smcfeed.js). Off with SMC=0.
   const smc = cfg.smc ? new SmcFeed({
-    deriv, log, codeOf: (id) => { const s = svc.byId.get(id); return (s && s.code) || null; },
+    deriv: prices, log, codeOf: (id) => { const s = svc.byId.get(id); return (s && s.code) || null; },
     params: { swingLen: cfg.smcSwingLen || 3, internalLen: cfg.smcInternalLen || 2, earlySwingLen: cfg.smcEarlySwingLen },
     timeframes: (cfg.smcTimeframes || ['m5', 'h1', 'h4']).map((x) => SMC_TF[x]).filter(Boolean), pinned: cfg.smcPinned || [] }) : null;
   const sseClients = new Set();
@@ -113,7 +119,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
     if (liveBusy.has(id)) return liveBusy.get(id);
     if (Date.now() - (liveLast.get(id) || 0) < 1500) return;
     const job = (async () => {
-      try { for (const a of await svc.refresh(deriv, id)) { log.info('alert', a.key); await notify(a); } await checkPriceAlerts(id); await checkSniperFlows(id); }
+      try { for (const a of await svc.refresh(prices, id)) { log.info('alert', a.key); await notify(a); } await checkPriceAlerts(id); await checkSniperFlows(id); }
       catch (e) { log.warn('live refresh', id, 'failed:', e.message); }
       finally { liveLast.set(id, Date.now()); liveBusy.delete(id); }
     })();
@@ -559,11 +565,11 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
   async function feedLoop() {
     while (!abort.signal.aborted) {
       try {
-        if (!svc.symbols.some((s) => s.code)) svc.setCodes(await deriv.symbolCodes());
+        if (!svc.symbols.some((s) => s.code) || prices.needsRetry()) svc.setCodes(await prices.symbolCodes());   // retried while a cTrader symbol is not resolved yet
         for (const s of svc.symbols) {
           if (abort.signal.aborted) return;
           try {
-            for (const a of await svc.refresh(deriv, s.id)) { log.info('alert', a.key); await notify(a); }
+            for (const a of await svc.refresh(prices, s.id)) { log.info('alert', a.key); await notify(a); }
             await checkPriceAlerts(s.id);
             await checkSniperFlows(s.id);
           } catch (e) { log.warn('refresh', s.id, 'failed:', e.message); }
@@ -684,13 +690,13 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, bot, link, ct
     for (const r of sseClients) { try { r.end(); } catch { /* ignore */ } }
     bot?.stop();
     await backup?.flush();
-    deriv.close?.();
+    prices.close();                                                              // closes Deriv and cTrader price feeds
     await new Promise((r) => { server.close(r); server.closeAllConnections?.(); });
     await Promise.race([Promise.allSettled(tasks), sleep(2000)]);
     store.close?.();
   }
 
-  return { server, start, stop, svc, store, notify, checkPriceAlerts, checkSniperFlows, smc };
+  return { server, start, stop, svc, store, notify, checkPriceAlerts, checkSniperFlows, smc, prices };
 }
 
 // ------------------------------------------------------------ main
