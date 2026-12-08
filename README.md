@@ -266,6 +266,10 @@ Python with matplotlib, reportlab and Pillow: `python tools/make_figs2.py && pyt
 
 Set in the Copy tab. A rule does nothing until a person sets it, so a follow with nothing set copies exactly as before. The code is `server/copyrisk.js` (validation and maths) and `server/ctradercopy.js` (the engine).
 
+### Copy Ops screens
+
+The Copy tab inside Barracks is one question per screen (`web/copy.js`; the Barracks home with its three tiles is `renderBarracks` in `web/app.js`; styles are the `cs-` block in `web/style.css`). Every rule is saved by the same routes as before (`/api/copy/settings`, `/api/copy/guard`, `/api/copy/rules`, ...), so the server did not change. The 40 mockups are in `docs/mockups/`.
+
 **Per follow (Copy, Following, one master)**
 - Trade size: a fixed lot per symbol (`EURUSD=0.05, XAUUSD=0.01`), a max lot per trade, risk per trade as a % of balance (size comes from the stop loss distance), and what to do with a share below the smallest size (skip, or round up).
 - Exits: your own stop loss and take profit in pips, % or risk:reward (they fill in when the master has none, or replace theirs), a trailing stop (set on the position, cTrader trails it), break-even (with optional pips locked in), partial take profit, a time exit after N hours, copy the master's stop loss / take profit changes on or off, follow the master's partial closes on or off.
