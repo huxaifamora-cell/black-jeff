@@ -555,25 +555,25 @@ const BAR_TAB_ICON = {   // Posts = field radio mast (orders broadcast from comm
   posts: '<path d="M12 11v10M8 21h8"/><circle cx="12" cy="9" r="2"/><path d="M7.5 5.5a6.5 6.5 0 019 0M4.5 2.5a11 11 0 0115 0"/>',
   copy: '<path d="M5 8l7-5 7 5M5 14l7-5 7 5M5 20l7-5 7 5"/>',
 };
-let bSub = 'posts', bLinks = null;   // which part of Barracks is open, and the channel / group links (fetched once)
+let bSub = 'posts', bLinks = null;   // which part of Barracks is open (posts = the home with three tiles, copy = Copy Ops), and the channel / group links (fetched once)
+const BAR_COPY_ICON = '<path d="M5 8l7-5 7 5M5 14l7-5 7 5M5 20l7-5 7 5"/>';
 async function renderBarracks() {
   view.innerHTML = '<p class="mut">Loading...</p>';
-  if (!bLinks) { try { bLinks = (await api('/api/me')).links || {}; } catch { bLinks = {}; } }
-  const links = bLinks;
-  const head = `<h3 class="ctr" style="margin-top:0">Barracks</h3><div class="rtabs">${[['posts', 'Posts'], ['copy', 'Copy']].map(([k, n]) => `<button data-b="${k}" class="${bSub === k ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${BAR_TAB_ICON[k]}</svg><em>${n}</em></button>`).join('')}</div>`;
-  const tabs = () => view.querySelectorAll('.rtabs [data-b]').forEach(b => b.onclick = () => { bSub = b.dataset.b; renderBarracks(); });
-  if (bSub === 'copy') {                       // Copy trading lives inside Barracks (web/copy.js)
-    view.innerHTML = head + '<div id="bhost"></div>'; tabs(); CopyTab.mount(document.getElementById('bhost')); return;
+  if (bSub === 'copy') {                       // Copy Ops lives inside Barracks (web/copy.js); going back from its home returns here
+    view.innerHTML = '<div id="bhost"></div>';
+    CopyTab.mount(document.getElementById('bhost'), { onExit: () => { bSub = 'posts'; renderBarracks(); } }); return;
   }
-  const posts = [
-    ['channel', 'Command Post', 'Official channel', 'Live alerts and orders from HQ. Report here for the latest.', 'Report to the Command Post', links.channel],
-    ['group', 'Mess Hall', 'Community group', 'Fall in with the troops: talk setups, trade notes and ask questions.', 'Join the Mess Hall', links.group],
-  ].filter(x => x[5]);
-  view.innerHTML = head + (posts.length
-    ? posts.map(([k, name, tag, text, cta]) => `<button class="bpost" data-url="${esc(links[k])}"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${BARRACKS_ICON[k]}</svg><span><b>${name}</b><small>${tag}</small><span class="small">${text}</span><em>${cta} &rsaquo;</em></span></button>`).join('')
-    : '<p class="mut">The barracks are being set up. Check back soon.</p>');
-  tabs();
-  view.querySelectorAll('.bpost').forEach(b => b.onclick = () => { const u = b.dataset.url; tg && tg.openTelegramLink ? tg.openTelegramLink(u) : window.open(u, '_blank'); });
+  if (!bLinks) { try { bLinks = (await api('/api/me')).links || {}; } catch { bLinks = {}; } }
+  const links = bLinks, ico = (d) => `<svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  const tile = (k, icon, name, desc, badge = '') => `<button class="cs-tile" data-k="${k}"><span class="cs-ib"><span>${ico(icon)}</span></span><span class="cs-tx"><b>${name}</b><span>${desc}</span></span>${badge ? `<em class="cs-bdg" data-bdg="${k}">${badge}</em>` : ''}<svg class="cs-i cs-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`;
+  view.innerHTML = `<div class="cs-wrap"><div class="cs"><h2 class="cs-t1">Barracks</h2><p class="cs-t2">Where to, soldier?</p>
+    ${links.channel ? tile('channel', BARRACKS_ICON.channel, 'Command Post', 'Orders from HQ', 'LIVE') : ''}${links.group ? tile('group', BARRACKS_ICON.group, 'Mess Hall', 'Talk with the troops') : ''}${tile('copy', BAR_COPY_ICON, 'Copy Ops', 'Follow a master', '<span id="bcpy"></span>')}</div></div>`;
+  view.querySelectorAll('.cs-tile').forEach(b => b.onclick = () => {
+    const k = b.dataset.k;
+    if (k === 'copy') { bSub = 'copy'; renderBarracks(); return; }
+    const u = links[k]; tg && tg.openTelegramLink ? tg.openTelegramLink(u) : window.open(u, '_blank');
+  });
+  api('/api/copy/me').then(m => { const n = (m.following || []).filter(x => x.platform !== 'deriv').length, el = document.getElementById('bcpy'); if (el) el.parentNode.outerHTML = n ? `<em class="cs-bdg">${n} FOLLOWING</em>` : ''; }).catch(() => { const el = document.getElementById('bcpy'); if (el) el.parentNode.remove(); });
 }
 // ------------------------------------------------------------ study guide
 function renderGuide() {
