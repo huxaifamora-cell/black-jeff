@@ -266,6 +266,10 @@ Python with matplotlib, reportlab and Pillow: `python tools/make_figs2.py && pyt
 
 Set in the Copy tab. A rule does nothing until a person sets it, so a follow with nothing set copies exactly as before. The code is `server/copyrisk.js` (validation and maths) and `server/ctradercopy.js` (the engine).
 
+#### Passing on trades a master copies
+
+A person can be a master and a follower at once. By default a trade the app copies onto a master's own account is never shared with that master's followers. A master can switch **Copied trades** on (Me, Master page): those trades are then shared like their own, with the note "Copied from <name>", the follower's own rules, and the master's page limits. Closing follows the same way. Every copy remembers the masters it came through, and a trade is never passed back to one of them, so two masters who copy each other cannot loop. Code: `passOn` in `server/copyrisk.js`, `#passOn` in `server/ctradercopy.js`; tests at the end of `test/ctradercopy.test.js`.
+
 ### Copy Ops screens
 
 The Copy tab inside Barracks is one question per screen (`web/copy.js`; the Barracks home with its three tiles is `renderBarracks` in `web/app.js`; styles are the `cs-` block in `web/style.css`). Every rule is saved by the same routes as before (`/api/copy/settings`, `/api/copy/guard`, `/api/copy/rules`, ...), so the server did not change. The 40 mockups are in `docs/mockups/`.
