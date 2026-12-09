@@ -215,6 +215,7 @@ const CopyTab = (() => {
         ${d.headline ? `<p class="cs-sum">${esc(d.headline)}</p>` : ''}
         ${st && st.trades ? `<div class="cs-big ${pos ? 'up' : 'down'}">${money(st.profit)}<small>USD &middot; ${WINS.find((w) => w[0] === win)[1]}</small></div>${curve((d.curves || {})[win])}` : '<div class="cs-big mut">No trades<small>in this period</small></div>'}
         <div class="cs-rk"><span>RISK</span>${r ? `${meter(r.n)}<b class="${r.level === 'high' ? 'down' : r.level === 'low' ? 'up' : ''}">${r.n}/10 ${esc(r.level.toUpperCase())}</b>` : '<em>not enough closed trades</em>'}</div>
+        ${symParse(d.symbols).length ? row('Symbols he trades', esc(symShort(d.symbols, 4).toUpperCase()), `<b class="cs-val up">${symParse(d.symbols).length}</b>`, { go: 'p-symbols', p: { id: d.id }, chev: true }) : ''}
         ${row('Terms to follow', hasTerms ? 'Min balance, leverage, stop loss' : 'None set', '', { go: 'terms', p: { id: d.id }, chev: true })}
         ${hasPromise ? row('Promised vs delivered', 'Does he keep his word?', '', { go: 'promised', p: { id: d.id }, chev: true }) : ''}
         ${row('Results', 'Win rate, best, worst, recent trades', '', { go: 'results', p: { id: d.id }, chev: true })}
@@ -225,6 +226,12 @@ const CopyTab = (() => {
         root.querySelector('#pstar').onclick = async () => { if (await call('/api/copy/fav', { master: d.id, on: !d.fav })) render(); };
         root.querySelector('#pshare').onclick = () => share(d.shareUrl, d.name);
       } };
+  } };
+  S['p-symbols'] = { load: loadProf, draw(p, d) {
+    if (!d) return gone;
+    const list = symParse(d.symbols).sort(nat);
+    return { sect: 'COPY OPS · MASTER', title: 'Symbols he trades', sub: `${esc(d.name)} lists ${list.length}.`,
+      body: list.length ? `<div class="cs-chips">${list.map((x) => `<span class="cs-chip on">${esc(x)}</span>`).join('')}</div>` : '<p class="cs-empty">He has not listed any symbols.</p>' };
   } };
   S.terms = { load: loadProf, draw(p, d) {
     if (!d) return gone; const ru = d.rules || {};
@@ -750,7 +757,7 @@ const CopyTab = (() => {
       wire(root) { root.querySelector('#mon').onclick = async () => { if (await setRole('master', true, mfields(null))) render(); }; } };
     const ru = mm.rules || {};
     return { sect: 'COPY OPS · MASTER PAGE', title: 'Master page', sub: mm.sharingPaused ? '<span class="down">Sharing is paused</span>' : `${mm.followers} follower${mm.followers === 1 ? '' : 's'}`,
-      body: tile('m-page', {}, 'id', 'Your page', esc(mm.headline || 'Headline, about, style')) + tile('m-who', {}, 'users', 'Who can follow', `${mm.open ? 'Taking new followers' : 'Closed'}, ${mm.approval ? 'you approve each' : 'anyone'}`)
+      body: tile('m-page', {}, 'id', 'Your page', esc(mm.headline || 'Headline, about, style')) + tile('m-symbols', {}, 'scope', 'Symbols you trade', symParse(mm.symbols).length ? `${symParse(mm.symbols).length} on, followers see them` : 'Switch on the ones you trade') + tile('m-who', {}, 'users', 'Who can follow', `${mm.open ? 'Taking new followers' : 'Closed'}, ${mm.approval ? 'you approve each' : 'anyone'}`)
         + tile('m-sl', {}, 'shield', 'Safety terms', ru.requireSl === 'off' ? 'No stop loss rule' : ru.requireSl === 'block' ? 'Stop loss required' : 'Stop loss flagged') + tile('m-promise', {}, 'flag', 'Your promise', ru.declaredDdPct ? `Drawdown up to ${ru.declaredDdPct}%` : 'Drawdown, open trades, lot size')
         + tile('m-pass', {}, 'link', 'Copied trades', ru.passOn ? 'Shared with my followers' : 'Kept to myself') + tile('m-requests', {}, 'bell', 'Follow requests', mm.requests.length ? `${mm.requests.length} waiting` : 'None waiting', mm.requests.length ? String(mm.requests.length) : '') + tile('m-notes', {}, 'pulse', 'Trade notes', 'Tell followers why'),
       foot: btn(`${ico('share')}Share my page`, { id: 'mshare', cls: 'ghost' }) + lnk('Switch off the master role', 'moff'),
@@ -759,28 +766,31 @@ const CopyTab = (() => {
         root.querySelector('#moff').onclick = () => ask('Switch off the master role? Followers stay linked but nothing is copied from you.', async () => { if (await setRole('master', false)) { stack = [{ name: 'home', params: {} }, { name: 'me', params: {} }]; render(); } });
       } };
   } };
-  S['m-page'] = { load: () => api('/api/copy/symbols').catch(() => null), draw(p, d) {
+  S['m-page'] = { draw() {
     const mm = me.master; if (!mm) return gone;
-    const have = !!(d && d.symbols && d.symbols.length), nOn = symParse(mm.symbols).length;
-    const symField = have
-      ? `${lab('Symbols you trade')}<button type="button" class="cs-r cs-go" id="symdd" aria-expanded="false" style="width:100%;text-align:left"><span class="cs-tx"><b>Choose symbols</b><span>Open the list and switch on the ones you trade</span></span><b class="cs-val ${nOn ? 'up' : 'mut'}" id="symdn">${nOn} on</b><svg class="cs-i cs-ch" id="symdc" viewBox="0 0 24 24" aria-hidden="true">${IC.chev}</svg></button><div id="symdrop" hidden>${symPickerHtml(d)}</div>`
-      : `${lab('Symbols you trade')}<input class="cs-in" data-f="symbols" maxlength="${SYMMAX}" placeholder="e.g. XAUUSD EURUSD US30" value="${esc(mm.symbols)}">${d ? '' : note('The cTrader symbol list could not be loaded. Link cTrader under Accounts to pick from the full list. You can type symbols here meanwhile.')}`;
     return { sect: 'MASTER PAGE', title: 'Your page', sub: 'What others see first.',
       body: `${lab('Headline')}<input class="cs-in" data-f="headline" maxlength="80" placeholder="e.g. gold scalper, tight stops" value="${esc(mm.headline)}">${lab('About your trading')}<textarea class="cs-in" data-f="bio" maxlength="200" rows="3" placeholder="Strategy, hours, risk habits">${esc(mm.bio)}</textarea>`
-        + lab('Style') + seg('style', [['', 'Not set'], ...Object.entries(STYLES)], mm.style, { wrap: true }) + symField,
+        + lab('Style') + seg('style', [['', 'Not set'], ...Object.entries(STYLES)], mm.style, { wrap: true }),
+      foot: btn('Save', { id: 'msave' }), wire(root) { root.querySelector('#msave').onclick = async () => { const v = collect(root); if (await setRole('master', true, mfields(mm, { headline: v.headline, bio: v.bio, style: v.style }))) { msg = 'Saved.'; popTo('m-hub'); } }; } };
+  } };
+  // The symbols a master trades: his own sub menu. Every symbol cTrader offers, same layout as Profile > Symbols; the ones switched on show on his page for followers.
+  S['m-symbols'] = { load: () => api('/api/copy/symbols').catch(() => null), draw(p, d) {
+    const mm = me.master; if (!mm) return gone;
+    const have = !!(d && d.symbols && d.symbols.length), n = symParse(mm.symbols).length;
+    return { sect: 'MASTER PAGE', title: 'Symbols you trade', sub: 'Followers see these on your page.',
+      body: `<div class="cs-big ${n ? 'up' : 'mut'}" id="symbig">${n}<small>SYMBOL${n === 1 ? '' : 'S'} ON &middot; SHOWN TO FOLLOWERS</small></div>`
+        + (have ? symPickerHtml(d) : `${d ? '' : note('The cTrader symbol list could not be loaded. Link cTrader under Accounts to pick from the full list. You can type symbols here meanwhile.')}<input class="cs-in" data-f="symbols" maxlength="${SYMMAX}" placeholder="e.g. XAUUSD EURUSD US30" value="${esc(mm.symbols)}">`),
       foot: btn('Save', { id: 'msave' }),
       wire(root) {
-        let sel = null;
+        let sel = null; const big = root.querySelector('#symbig');
         if (have) {
-          const dd = root.querySelector('#symdd'), drop = root.querySelector('#symdrop'), chv = root.querySelector('#symdc'), dn = root.querySelector('#symdn');
           sel = symPicker(root, d, mm.symbols, () => {});
-          const count = () => { dn.textContent = `${sel.size} on`; dn.className = `cs-val ${sel.size ? 'up' : 'mut'}`; };
-          drop.addEventListener('click', () => setTimeout(count, 0)); root.querySelector('#symon').addEventListener('click', () => setTimeout(count, 0));
-          dd.onclick = () => { const o = drop.hidden; drop.hidden = !o; dd.setAttribute('aria-expanded', o ? 'true' : 'false'); chv.style.transform = o ? 'rotate(90deg)' : ''; };
+          const count = () => { big.className = `cs-big ${sel.size ? 'up' : 'mut'}`; big.innerHTML = `${sel.size}<small>SYMBOL${sel.size === 1 ? '' : 'S'} ON &middot; SHOWN TO FOLLOWERS</small>`; };
+          root.addEventListener('click', () => setTimeout(count, 0));
         }
         root.querySelector('#msave').onclick = async () => {
-          const v = collect(root), symbols = sel ? [...sel].join(' ') : v.symbols;
-          if (await setRole('master', true, mfields(mm, { headline: v.headline, bio: v.bio, style: v.style, symbols }))) { msg = 'Saved.'; popTo('m-hub'); }
+          const symbols = sel ? [...sel].join(' ') : collect(root).symbols;
+          if (await setRole('master', true, mfields(mm, { symbols }))) { msg = 'Saved.'; popTo('m-hub'); }
         };
       } };
   } };
