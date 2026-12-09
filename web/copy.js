@@ -293,13 +293,15 @@ const CopyTab = (() => {
   S.fconfirm = { load: loadProfM, draw(p, d) {
     if (!d) return gone; const K = KITS[p.kit] || KITS.balanced;
     return { sect: 'FOLLOW', title: 'Ready?', sub: 'Check and go.', step: '3/3',
-      body: `<div class="cs-sumr"><span>Master</span><b>${esc(d.name)}</b></div><div class="cs-sumr"><span>Kit</span><b>${K.name}</b></div><div class="cs-sumr"><span>Account</span><b>${p.account === 'live' ? 'Live' : 'Demo'}</b></div><div class="cs-sumr"><span>Mode</span><b>You tap Copy</b></div>`
+      body: `<div class="cs-sumr"><span>Master</span><b>${esc(d.name)}</b></div><div class="cs-sumr"><span>Kit</span><b>${K.name}</b></div><div class="cs-sumr"><span>Account</span><b>${p.account === 'live' ? 'Live' : 'Demo'}</b></div><div class="cs-sumr"><span>Mode</span><b>${canAuto() ? 'Automatic' : 'You tap Copy'}</b></div>`
+        + (canAuto() ? '' : '<p class="cs-hint">Link cTrader with the trading permission (Profile, Accounts) to copy automatically. Until then each trade is offered to you to tap Copy.</p>')
         + (d.approval ? '<p class="cs-hint">This master approves each follower. You will get a message when they answer.</p>' : ''),
       foot: btn(`${ico('check')}${d.approval ? 'Ask to follow' : 'Start following'}`, { id: 'fgo' }) + lnk('Change something', 'fchange'),
       wire(root) { root.querySelector('#fchange').onclick = back; root.querySelector('#fgo').onclick = (e) => { e.target.disabled = true; startFollow(p.m, p.kit, p.account); }; } };
   } };
+  const canAuto = () => !!(me && me.ctLinked && me.ctScope === 'trading');
   async function applyKit(m, kit, account) {
-    const K = KITS[kit] || KITS.balanced, patch = { account: account === 'live' ? 'live' : 'demo', mode: 'manual' };
+    const K = KITS[kit] || KITS.balanced, patch = { account: account === 'live' ? 'live' : 'demo', mode: canAuto() ? 'auto' : 'manual' };      // automatic by default, manual until cTrader is linked with the trading permission
     if (K.risk) patch.risk = K.risk;
     await call('/api/copy/settings', { master: m, ...patch });
     const g = G(), gp = {}; for (const [k, v] of Object.entries(K.guard || {})) if (!g[k]) gp[k] = v;     // only fill protection that is still off
