@@ -166,7 +166,7 @@ test('routes: roles, discover, follow, settings, unfollow, for two signed in peo
     assert.equal((await bob('/api/copy/role', { role: 'boss' })).status, 400);
     assert.equal((await fetch(`${base}/static/copy.js`)).status, 200);
     const home = await (await fetch(`${base}/`)).text();
-    assert.ok(home.includes('data-tab="copy"') && home.includes('Copy Ops') && !home.includes('Field guide') && home.includes('/static/copy.js'));            // Copy Ops is a nav button (it replaced the Field guide one)
+    assert.ok(home.includes('data-tab="copy"') && home.includes('>Terminal<') && !home.includes('Field guide') && home.includes('/static/copy.js'));            // Copy Ops is the Terminal nav button (it replaced the Field guide one)
   } finally { await app.stop(); }
 });
 
