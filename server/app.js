@@ -451,7 +451,11 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     if (!['/api/copy/follow', '/api/copy/unfollow', '/api/copy/settings'].includes(path)) return json(res, 404, { error: 'not found' });
     const m = id(b.master);
     if (m === null) return bad('Pick a master.');
-    if (path === '/api/copy/follow') { const r = social.follow(user.id, m); return r.ok ? json(res, 200, { ...social.me(user.id), pending: !!r.pending }) : bad(r.reason); }
+    if (path === '/api/copy/follow') {
+      const r = social.follow(user.id, m);
+      // New follows start automatic. Someone who cannot place trades yet (cTrader not linked with the trading permission) starts on manual, so offers still reach them instead of failing.
+      if (r.ok && !r.pending && !(social.platformOf(m) === 'ctrader' ? ctrader.canTrade(user.id) : linked())) social.setSettings(user.id, m, { mode: 'manual' });
+      return r.ok ? json(res, 200, { ...social.me(user.id), pending: !!r.pending }) : bad(r.reason); }
     if (path === '/api/copy/unfollow') return json(res, 200, { ok: social.unfollow(user.id, m), ...social.me(user.id) });
     if (path === '/api/copy/settings') {
       if (b.mode === 'auto' && social.platformOf(m) === 'ctrader' && !ctrader.canTrade(user.id)) return bad('Link cTrader with the trading permission first (Barracks, Copy, Profile) to use automatic copying.');

@@ -97,7 +97,7 @@ export class CopySocial {
       if (!this.requests.has(k)) { this.requests.set(k, { follower: f, master: m, at: this.now() }); this.#changed(); this.#tell(m, 'master', `${fp.name} asked to copy you. Open the Copy tab (Profile) to approve or decline.`); }
       return { ok: true, pending: true };
     }
-    const fo = { follower: f, master: m, mode: 'manual', stake: DEFAULTS.stake, account: 'demo', maxOpen: DEFAULTS.maxOpen, sizing: DEFAULTS.sizing, scale: DEFAULTS.scale, paused: false, symbolMode: 'all', symbols: [], skipAbove: 0, reverse: false, stopTotal: 0, risk: normRisk().risk, since: this.now() };   // safest defaults: ask each time, demo account, every optional risk rule off
+    const fo = { follower: f, master: m, mode: 'auto', stake: DEFAULTS.stake, account: 'demo', maxOpen: DEFAULTS.maxOpen, sizing: DEFAULTS.sizing, scale: DEFAULTS.scale, paused: false, symbolMode: 'all', symbols: [], skipAbove: 0, reverse: false, stopTotal: 0, risk: normRisk().risk, since: this.now() };   // defaults: automatic copying, but on the demo account with every optional risk rule off (app.js drops to manual when the follower cannot trade yet)
     this.follows.set(k, fo);
     if (!this.byMaster.has(m)) this.byMaster.set(m, new Set());
     if (!this.byFollower.has(f)) this.byFollower.set(f, new Set());
