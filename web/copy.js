@@ -805,8 +805,13 @@ const CopyTab = (() => {
   S['m-sl'] = { draw() {
     const mm = me.master; if (!mm) return gone; const ru = mm.rules;
     return { sect: 'MASTER PAGE', title: 'Stop loss rule', sub: 'Followers need to know their risk.', step: '1/2',
-      body: row('Mandatory stop loss', 'The app waits a few seconds after a trade opens, because the stop is often set just after', sw('on', ru.requireSl !== 'off'), { star: true }) + opt('mode', 'block', 'Not shared', 'Trades without a stop loss are not copied', ru.requireSl !== 'flag') + opt('mode', 'flag', 'Flagged', 'Shared, but followers are told there is no stop loss', ru.requireSl === 'flag'),
-      foot: btn(`Next ${ico('chev')}`, { id: 'mnext' }), wire(root) { root.querySelector('#mnext').onclick = async () => { const v = collect(root); if (await saveRules({ requireSl: v.on ? v.mode || 'block' : 'off' })) go('m-terms'); }; } };
+      body: row('Mandatory stop loss', 'The app waits a few seconds after a trade opens, because the stop is often set just after', sw('on', ru.requireSl !== 'off'), { star: true }) + opt('mode', 'block', 'Not shared', 'Trades without a stop loss are not copied', ru.requireSl === 'block') + opt('mode', 'flag', 'Flagged', 'Shared, but followers are told there is no stop loss', ru.requireSl !== 'block'),
+      foot: btn(`Next ${ico('chev')}`, { id: 'mnext' }),
+      wire(root) {
+        const swOn = root.querySelector('[data-f="on"]');      // choosing Not shared or Flagged means the rule is wanted, so the switch goes on with it
+        root.querySelectorAll('.cs-op').forEach((o) => o.addEventListener('click', () => { if (swOn && !swOn.classList.contains('on')) { swOn.classList.add('on'); swOn.setAttribute('aria-checked', 'true'); } }));
+        root.querySelector('#mnext').onclick = async () => { const v = collect(root); if (await saveRules({ requireSl: v.on ? v.mode || 'flag' : 'off' })) go('m-terms'); };
+      } };
   } };
   S['m-terms'] = { draw() {
     const mm = me.master; if (!mm) return gone; const ru = mm.rules;
