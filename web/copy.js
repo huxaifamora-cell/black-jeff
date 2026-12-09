@@ -360,6 +360,7 @@ const CopyTab = (() => {
   // Symbol chips: the symbols this master traded lately plus the ones he lists on his page, as tappable chips (used by Which symbols and Lot per symbol).
   const symNorm = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9_.]/g, '');
   const symParse = (v) => [...new Set((Array.isArray(v) ? v : String(v ?? '').split(/[\s,;]+/)).map(symNorm).filter((x) => x.length >= 2 && x.length <= 15))];
+  const nat = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;       // A to Z, and 2 before 10 (US30 before US500, Volatility 10 before Volatility 100)
   const symChip = (s, on) => `<button type="button" class="cs-chip${on ? ' on' : ''}" data-chip="${esc(s)}" aria-pressed="${on ? 'true' : 'false'}">${esc(s)}</button>`;
   const symBox = (d, chosen) => {           // d = the master's page data (may be missing if it did not load); chosen = symbols already switched on
     const list = symParse([...((d && d.recent) || []).map((t) => t.symbol), ...symParse(d && d.symbols), ...chosen]);      // recent trades first, then his page, then anything already on
@@ -671,15 +672,15 @@ const CopyTab = (() => {
           const bulk = (id) => `<div class="cs-chips" style="padding-left:18px"><button type="button" class="cs-chip" data-bon="${id}">All on</button><button type="button" class="cs-chip" data-boff="${id}">All off</button></div>`;
           const add = key.length >= 2 && !known.has(key) && !sel.has(key) ? `<div class="cs-r"><span class="cs-tx"><b>${esc(key)}</b><span>Not in the cTrader list. Add it anyway</span></span><button type="button" class="cs-btn ghost sm" id="symadd">${ico('plus')}Add</button></div>` : '';
           let html = '', gi = 0;
-          for (const [gn, subs] of [...t].sort((a, b) => (a[0] === OTHER) - (b[0] === OTHER) || a[0].localeCompare(b[0]))) {
+          for (const [gn, subs] of [...t].sort((a, b) => (a[0] === OTHER) - (b[0] === OTHER) || nat(a[0], b[0]))) {
             const gid = 'g' + gi++, gAll = [...subs.values()].flat(), gHit = gAll.filter(hit); if (!gHit.length) continue;
             const gOpen = open.has(gid) || filtering; ids[gid] = gHit; matches.push(...gHit);
             html += head(gid, gn, gAll, 0);
             if (!gOpen) continue;
             let si = 0, flat = !(subs.size > 1 || [...subs.keys()][0]);
             html += bulk(gid);
-            for (const [sn, ks] of [...subs].sort((a, b) => a[0].localeCompare(b[0]))) {
-              const sid = gid + 's' + si++, sHit = ks.filter(hit); if (!sHit.length) continue; ids[sid] = sHit;
+            for (const [sn, ks] of [...subs].sort((a, b) => nat(a[0], b[0]))) {
+              const sid = gid + 's' + si++, sHit = ks.filter(hit).sort((a, b) => nat((known.get(a) || { name: a }).name, (known.get(b) || { name: b }).name)); if (!sHit.length) continue; ids[sid] = sHit;
               const sub = !!sn || subs.size > 1;
               if (sub) { html += head(sid, sn || OTHER, ks, 1); if (!(open.has(sid) || filtering)) continue; html += bulk(sid); }
               html += sHit.slice(0, MAX).map(rowFor).join('') + (sHit.length > MAX ? `<p class="cs-hint">Showing the first ${MAX} of ${sHit.length}. Search to narrow it down.</p>` : '');
