@@ -386,7 +386,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     if (path === '/api/copy/me' && get) return json(res, 200, { ...social.me(user.id), id: user.id, admin: isAdmin(user.id), demoFirst: { need: Number(cfg.copyDemoFirst) || 0, done: ledger.closedCopies(user.id, 'demo'), exempt: isAdmin(user.id) }, linked: !!linked(), ctLinked: ctrader.enabled && ctrader.status(user.id).linked, ctScope: ctrader.enabled ? ctrader.status(user.id).scope : null, engine: engine.mode, pendingOffers: activity(user.id).offers.length, balance: ctEngine.fbal.get(user.id) ?? null });
     if (path === '/api/copy/symbols' && get) {                     // every symbol cTrader offers, for the Symbols settings page
       if (!ctrader.enabled) return json(res, 503, { error: 'cTrader linking is not set up on this server yet.' });
-      if (!ctrader.status(user.id).linked) return bad('Link your cTrader account first (Copy, Me, Accounts).');
+      if (!ctrader.status(user.id).linked) return bad('Link your cTrader account first (Copy, Profile, Accounts).');
       const r = await ctrader.allSymbols(user.id); return r.ok ? json(res, 200, { symbols: r.symbols }) : json(res, 502, { error: r.reason });
     }
     if (path === '/api/copy/masters' && get) {
@@ -454,8 +454,8 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     if (path === '/api/copy/follow') { const r = social.follow(user.id, m); return r.ok ? json(res, 200, { ...social.me(user.id), pending: !!r.pending }) : bad(r.reason); }
     if (path === '/api/copy/unfollow') return json(res, 200, { ok: social.unfollow(user.id, m), ...social.me(user.id) });
     if (path === '/api/copy/settings') {
-      if (b.mode === 'auto' && social.platformOf(m) === 'ctrader' && !ctrader.canTrade(user.id)) return bad('Link cTrader with the trading permission first (Barracks, Copy, Me) to use automatic copying.');
-      if (b.mode === 'auto' && social.platformOf(m) !== 'ctrader' && !linked()) return bad('Link your Deriv account first (Barracks, Copy, Me) to use automatic copying.');
+      if (b.mode === 'auto' && social.platformOf(m) === 'ctrader' && !ctrader.canTrade(user.id)) return bad('Link cTrader with the trading permission first (Barracks, Copy, Profile) to use automatic copying.');
+      if (b.mode === 'auto' && social.platformOf(m) !== 'ctrader' && !linked()) return bad('Link your Deriv account first (Barracks, Copy, Profile) to use automatic copying.');
       const r = social.setSettings(user.id, m, { mode: b.mode, stake: b.stake, account: b.account, maxOpen: b.maxOpen, sizing: b.sizing, scale: b.scale, paused: b.paused, symbolMode: b.symbolMode, symbols: b.symbols, skipAbove: b.skipAbove, reverse: b.reverse, stopTotal: b.stopTotal, risk: b.risk });
       return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
     }

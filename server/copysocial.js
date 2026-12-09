@@ -94,7 +94,7 @@ export class CopySocial {
     if (mm.open === false && !fromRequest) return fail('This master is not taking new followers right now.');
     if (mm.maxFollowers > 0 && this.#followerCount(m) >= mm.maxFollowers) return fail('This master has reached their follower limit.');
     if (mm.approval && !fromRequest) {
-      if (!this.requests.has(k)) { this.requests.set(k, { follower: f, master: m, at: this.now() }); this.#changed(); this.#tell(m, 'master', `${fp.name} asked to copy you. Open the Copy tab (Me) to approve or decline.`); }
+      if (!this.requests.has(k)) { this.requests.set(k, { follower: f, master: m, at: this.now() }); this.#changed(); this.#tell(m, 'master', `${fp.name} asked to copy you. Open the Copy tab (Profile) to approve or decline.`); }
       return { ok: true, pending: true };
     }
     const fo = { follower: f, master: m, mode: 'manual', stake: DEFAULTS.stake, account: 'demo', maxOpen: DEFAULTS.maxOpen, sizing: DEFAULTS.sizing, scale: DEFAULTS.scale, paused: false, symbolMode: 'all', symbols: [], skipAbove: 0, reverse: false, stopTotal: 0, risk: normRisk().risk, since: this.now() };   // safest defaults: ask each time, demo account, every optional risk rule off

@@ -176,7 +176,7 @@ export class CTraderCopyEngine {
     if (!r || r.ddPct < rules.autoPauseDdPct) return;
     const why = `their balance is ${r.ddPct}% below its peak, which reached their limit of ${rules.autoPauseDdPct}%`;
     this.social.setSharing(m, true, why);
-    this.#say(m, `Your trades are no longer shared: ${why}. Open the Copy tab (Me) and resume sharing when you are ready.`, 'master');
+    this.#say(m, `Your trades are no longer shared: ${why}. Open the Copy tab (Profile) and resume sharing when you are ready.`, 'master');
     for (const f of this.social.followerIds(m)) this.#say(f, `${this.social.nameOf(m)} paused sharing trades: ${why}. Copies already open stay open.`, 'master');
   }
 
@@ -255,7 +255,7 @@ export class CTraderCopyEngine {
   #blocked(t, feed) {
     if (this.mode === 'off') return 'Copying is switched off on this server.';
     if (!this.ctrader.status(t.follower).linked) return 'Your cTrader account is not linked.';
-    if (!this.ctrader.canTrade(t.follower)) return 'Your cTrader link is read-only. Link cTrader again with the trading permission (Copy, Me).';
+    if (!this.ctrader.canTrade(t.follower)) return 'Your cTrader link is read-only. Link cTrader again with the trading permission (Copy, Profile).';
     if (t.account === 'live' && this.mode !== 'live') return 'Live copying is not switched on yet. Use your demo account.';
     if (t.account === 'live' && feed !== 'live') return 'This master is sharing demo trades, which are not copied to a live account.';
     return null;
