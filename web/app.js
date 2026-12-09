@@ -24,7 +24,7 @@ function setTab(t) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   if (tg) tg.BackButton.hide();
   Radar.unmount();
-  ({ symbols: renderSymbols, alerts: renderAlerts, guide: renderGuide, barracks: renderBarracks, rank: renderRank })[t]();
+  ({ symbols: renderSymbols, alerts: renderAlerts, guide: renderGuide, copy: renderCopyOps, barracks: renderBarracks, rank: renderRank })[t]();
 }
 
 // ------------------------------------------------------------ symbols
@@ -557,6 +557,11 @@ const BAR_TAB_ICON = {   // Posts = field radio mast (orders broadcast from comm
 };
 let bSub = 'posts', bLinks = null;   // which part of Barracks is open (posts = the home with three tiles, copy = Copy Ops), and the channel / group links (fetched once)
 const BAR_COPY_ICON = '<path d="M5 8l7-5 7 5M5 14l7-5 7 5M5 20l7-5 7 5"/>';
+// Copy Ops has its own tab in the main menu (web/copy.js). Going back from its home returns to Radar. The Field guide has no menu button now: it opens from the Rank page.
+function renderCopyOps() {
+  view.innerHTML = '<div id="chost"></div>';
+  CopyTab.mount(document.getElementById('chost'), { onExit: () => setTab('symbols') });
+}
 async function renderBarracks() {
   view.innerHTML = '<p class="mut">Loading...</p>';
   if (bSub === 'copy') {                       // Copy Ops lives inside Barracks (web/copy.js); going back from its home returns here
@@ -591,9 +596,9 @@ function renderGuide() {
 // group or channel); the old forms "?sym=V10" and a bare "V10" still work.
 const link = new URLSearchParams(location.search).get('p') || new URLSearchParams(location.search).get('sym') || (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
 const [q, lc] = link.split('_');
-// A shared master link (?copy=12 or the Telegram start parameter copy_12) opens that master's page in Barracks > Copy.
+// A shared master link (?copy=12 or the Telegram start parameter copy_12) opens that master's page in the Copy Ops tab.
 const copyLink = new URLSearchParams(location.search).get('copy') || (/^copy_(\d+)$/.exec(link) || [])[1];
-if (copyLink && Number.isInteger(Number(copyLink))) { bSub = 'copy'; CopyTab.openMaster(Number(copyLink)); setTab('barracks'); }
+if (copyLink && Number.isInteger(Number(copyLink))) { CopyTab.openMaster(Number(copyLink)); setTab('copy'); }
 else if (q) {
   if (lc === 'QML' || lc === 'ADV') { symConcept = 'K'; kSub = lc; } else if (['S', 'O', 'R', 'K'].includes(lc)) symConcept = lc;
   openSymbol(q);
