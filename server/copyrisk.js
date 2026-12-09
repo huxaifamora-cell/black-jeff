@@ -45,7 +45,7 @@ export const GUARD_DEFAULTS = Object.freeze({
   newsTimes: [], newsBufferMin: 15, newsClose: false,    // 'YYYY-MM-DD HH:MM' (UTC): no new copies within the buffer; with newsClose, open copies close when the buffer starts
 });
 export const MASTER_RULES_DEFAULTS = Object.freeze({
-  requireSl: 'off',                    // 'off' | 'flag' (copied, but followers are told there is no stop loss) | 'block' (not shared)
+  requireSl: 'flag',                   // 'off' | 'flag' (copied, but followers are told there is no stop loss) | 'block' (not shared)
   minBalance: 0, recLeverage: 0,       // shown on the master's page: smallest follower balance and the leverage they suggest (1:N)
   autoPauseDdPct: 0,                   // stop sharing when the master's balance falls this % from its peak, 0 = off
   maxOpen: 0, maxLot: 0,               // trades beyond these are not shared, 0 = off
