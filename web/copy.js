@@ -1,7 +1,7 @@
 // Copy Ops (Barracks > Copy Ops): one question per screen. Every screen shows two to four things; the details sit one tap deeper.
 // Uses api(), esc() and tg from app.js (called later, so load order does not matter). Everything user-written goes through esc().
 // Screens: home, discover (+ filter), master page (+ terms, promised vs delivered, results, recent, reviews), follow in 3 steps (kit, account, confirm),
-// my follows, rules per master (trade size, exits, extras, mode and account), account protection, live ops, Me (accounts, symbols, roles, alerts, master page).
+// my follows, rules per master (trade size, exits, extras, mode and account), account protection, live ops, Profile (accounts, symbols, roles, alerts, master page).
 const CopyTab = (() => {
   let host = null, onExit = null, me = null, stack = [], pollT = null, pending = null, msg = '', seq = 0, win = 'd30';
   const F = { q: '', sort: 'followers', days: 30, risk: '', style: '', fav: false, verified: false };      // Discover filters
@@ -147,7 +147,7 @@ const CopyTab = (() => {
     const off = me.engine === 'live' ? '' : note(me.engine === 'demo' ? 'Copying is in demo-only mode: copies are placed on demo accounts only.' : 'Trade copying is not switched on yet. You can follow masters and choose your rules now, and nothing is traded for you.');
     return { title: 'Copy Ops', sub: 'Follow a trader. Keep your own rules.',
       body: tile('discover', {}, 'scope', 'Find a master', 'See who is worth following') + tile('follows', {}, 'users', 'My follows', nf ? `${nf} following` : 'Nobody yet')
-        + tile('ops', {}, 'pulse', 'Live ops', 'Offers and open copies', me.pendingOffers ? String(me.pendingOffers) : '') + tile('me', {}, 'id', 'Me', 'Accounts, roles, alerts') + off };
+        + tile('ops', {}, 'pulse', 'Live ops', 'Offers and open copies', me.pendingOffers ? String(me.pendingOffers) : '') + tile('me', {}, 'id', 'Profile', 'Accounts, roles, alerts') + off };
   } };
 
   function mcard(m) {
@@ -632,7 +632,7 @@ const CopyTab = (() => {
   // ---------------------------------------------------------------- Me
   S.me = { draw() {
     const mm = me.master, req = mm ? mm.requests.length : 0;
-    return { sect: 'COPY OPS · ME', title: 'Me', sub: 'Your setup.',
+    return { sect: 'COPY OPS · PROFILE', title: 'Profile', sub: 'Your setup.',
       body: tile('accounts', {}, 'link', 'Accounts', me.ctLinked ? (me.ctScope === 'trading' ? 'cTrader linked, can trade' : 'cTrader linked, read-only') : 'Link cTrader')
         + tile('symbols', {}, 'scope', 'Symbols', G().symbolsOnly ? `${(G().symbols || []).length} switched on` : 'All symbols are copied')
         + tile('roles', {}, 'users', 'Roles', `Follower ${me.follower ? 'on' : 'off'}, master ${mm ? 'on' : 'off'}`) + tile('alerts', {}, 'bell', 'Alerts', 'Telegram messages')
@@ -642,7 +642,7 @@ const CopyTab = (() => {
   // a master's trade on any other symbol is skipped (for every master you follow).
   S.symbols = { load: () => api('/api/copy/symbols'), draw(p, d) {
     const g = G(), on = !!g.symbolsOnly;
-    return { sect: 'COPY OPS · ME', title: 'Symbols', sub: 'Which symbols your account copies.',
+    return { sect: 'COPY OPS · PROFILE', title: 'Symbols', sub: 'Which symbols your account copies.',
       body: row('Copy only these symbols', 'Off: every symbol a master trades is copied', sw('only', on))
         + '<div id="symbody">' + (d ? '' : note('The list of cTrader symbols could not be loaded. Link cTrader under Accounts, then open this page again. You can still type a symbol in the box.'))
         + '<input class="cs-in" id="symq" type="search" placeholder="Search, or type a symbol" autocomplete="off" autocapitalize="characters" spellcheck="false">'
@@ -712,13 +712,13 @@ const CopyTab = (() => {
       } };
   } };
   S.accounts = { draw() {
-    return { sect: 'COPY OPS · ME', title: 'Accounts', sub: 'Where trades are placed.', body: '<div id="ctacct"></div><div id="dacct"></div>',
+    return { sect: 'COPY OPS · PROFILE', title: 'Accounts', sub: 'Where trades are placed.', body: '<div id="ctacct"></div><div id="dacct"></div>',
       wire(root) { CTraderAcct.mount(root.querySelector('#ctacct')); DerivAcct.mount(root.querySelector('#dacct'));
         setTimeout(() => { const a = root.querySelector('#ctacct'), d = root.querySelector('#dacct'); if (a && d && !a.children.length && !d.children.length) a.innerHTML = note('Linking accounts is not switched on for this app yet. The owner sets it up in the server settings.'); }, 2500); } };
   } };
   S.roles = { draw() {
     const mm = me.master;
-    return { sect: 'COPY OPS · ME', title: 'Roles', sub: 'What do you want to do?',
+    return { sect: 'COPY OPS · PROFILE', title: 'Roles', sub: 'What do you want to do?',
       body: row('Follower', 'Copy masters', sw('fol', me.follower)) + row('Master', 'Let others copy you', sw('mas', !!mm)) + note('Trades the app copies for you stay with you, unless you switch on Copied trades under Master page.', 'ok'),
       wire(root) {
         root.querySelector('[data-f="fol"]').addEventListener('click', (e) => { const on = e.currentTarget.classList.contains('on');
@@ -729,14 +729,14 @@ const CopyTab = (() => {
   } };
   const NOTES = [['opened', 'Copies opened'], ['closed', 'Copies closed'], ['skipped', 'Skipped trades'], ['errors', 'Problems'], ['notes', 'Master notes'], ['master', 'Followers and requests']];
   S.alerts = { draw() {
-    return { sect: 'COPY OPS · ME', title: 'Alerts', sub: 'Telegram messages.', body: NOTES.map(([k, n]) => row(n, '', sw('n:' + k, me.notify[k]))).join(''),
+    return { sect: 'COPY OPS · PROFILE', title: 'Alerts', sub: 'Telegram messages.', body: NOTES.map(([k, n]) => row(n, '', sw('n:' + k, me.notify[k]))).join(''),
       wire(root) { root.querySelectorAll('.cs-sw').forEach((b) => b.addEventListener('click', async () => { const k = b.dataset.f.slice(2), on = b.classList.contains('on'); if (await call('/api/copy/notify', { [k]: on })) await loadMe(); else render(); })); } };
   } };
 
   // ---------------------------------------------------------------- my master page
   S['m-hub'] = { draw() {
     const mm = me.master;
-    if (!mm) return { sect: 'COPY OPS · ME', title: 'Master page', sub: 'Let others copy your trades.', body: note('Switch the master role on first. Others can then find and follow you.'), foot: btn('Switch on the master role', { id: 'mon' }),
+    if (!mm) return { sect: 'COPY OPS · PROFILE', title: 'Master page', sub: 'Let others copy your trades.', body: note('Switch the master role on first. Others can then find and follow you.'), foot: btn('Switch on the master role', { id: 'mon' }),
       wire(root) { root.querySelector('#mon').onclick = async () => { if (await setRole('master', true, mfields(null))) render(); }; } };
     const ru = mm.rules || {};
     return { sect: 'COPY OPS · MASTER PAGE', title: 'Master page', sub: mm.sharingPaused ? '<span class="down">Sharing is paused</span>' : `${mm.followers} follower${mm.followers === 1 ? '' : 's'}`,
