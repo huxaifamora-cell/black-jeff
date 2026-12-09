@@ -49,6 +49,7 @@ export const MASTER_RULES_DEFAULTS = Object.freeze({
   autoPauseDdPct: 0,                   // stop sharing when the master's balance falls this % from its peak, 0 = off
   maxOpen: 0, maxLot: 0,               // trades beyond these are not shared, 0 = off
   declaredDdPct: 0,                    // the drawdown the master promises to stay within, shown next to what really happened
+  passOn: false,                       // trades this master copies from OTHER masters are shared with their own followers too (off: only their own trades are shared)
 });
 export const SESSIONS = { sydney: [21, 6], tokyo: [0, 9], london: [7, 16], newyork: [12, 21] };   // UTC hours [from, to); from > to wraps past midnight (the clock changes are ignored)
 export const SESSION_NAMES = { sydney: 'Sydney', tokyo: 'Tokyo', london: 'London', newyork: 'New York' };
@@ -162,6 +163,7 @@ export function normRules(patch = {}, base = MASTER_RULES_DEFAULTS) {
     ['requireSl', pickEnum(p, 'requireSl', ['off', 'flag', 'block'], 'Stop loss rule')], ['minBalance', ranged(p, 'minBalance', 'Minimum follower balance', 0, L.balanceMax, 0)],
     ['recLeverage', ranged(p, 'recLeverage', 'Recommended leverage', 0, L.recLeverageMax, 0)], ['autoPauseDdPct', ranged(p, 'autoPauseDdPct', 'Auto-pause drawdown (%)', 0, L.ddMax, 1)],
     ['maxOpen', ranged(p, 'maxOpen', 'Max open trades', 0, L.masterOpenMax, 0)], ['maxLot', ranged(p, 'maxLot', 'Max lot', 0, L.lotMax, 3)], ['declaredDdPct', ranged(p, 'declaredDdPct', 'Declared drawdown target (%)', 0, L.ddMax, 1)],
+    ['passOn', pickBool(p, 'passOn')],
   ]);
   return bad || { ok: true, rules: r };
 }

@@ -30,8 +30,8 @@ const quoteOf = (events, id) => { let bid = 0, ask = 0; for (const e of events) 
 export const COPY_LABEL = 'bjeff-copy';   // every order this engine places carries it, and cTrader echoes it back in the position's tradeData: that is how a copy is told apart from the person's own trade
 
 export class CTraderCopyEngine {
-  constructor({ social, ctrader, mode = 'off', notify = async () => {}, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console, settleMs = 6000, ledger = null, slGraceMs = 3000, equityEveryMs = 30_000 } = {}) {
-    Object.assign(this, { social, ctrader, mode: ['demo', 'live'].includes(mode) ? mode : 'off', notify, now, sleep, log, settleMs, slGraceMs, equityEveryMs });
+  constructor({ social, ctrader, mode = 'off', notify = async () => {}, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console, settleMs = 6000, ledger = null, slGraceMs = 3000, equityEveryMs = 30_000, originWaitMs = 3000 } = {}) {
+    Object.assign(this, { social, ctrader, mode: ['demo', 'live'].includes(mode) ? mode : 'off', notify, now, sleep, log, settleMs, slGraceMs, equityEveryMs, originWaitMs });
     this.ledger = ledger || social.ledger || new CopyLedger({ now });
     this.errors = [];            // the last problems (failed copies, closes that would not go through), for the admin page
     this.fbal = new Map();       // follower id -> the balance seen when their last copy was placed (for the size preview)
@@ -138,7 +138,10 @@ export class CTraderCopyEngine {
       if (w.open.has(id)) return;                                                // already known (also protects against a repeated event)
       const info = { symbolId: td.symbolId, symbol: w.symbols.get(String(td.symbolId)) || String(td.symbolId), side: sideNum(td.tradeSide), volume: num(td.volume), price: num(pos.price), stopLoss: num(pos.stopLoss), takeProfit: num(pos.takeProfit), seenAt: this.now() };
       w.open.set(id, info);
-      if (td.label === COPY_LABEL) return;                                       // a copy this engine placed on a person who is also a master: never copied on to their followers
+      if (td.label === COPY_LABEL) {                                             // a copy this engine placed on a person who is also a master: shared with their followers only if they switched that on
+        if (this.social.rulesOf(m).passOn) this.#passOn(m, id, info).catch((e) => this.log.warn?.('ctrader copy: pass-on failed:', e.message));
+        return;
+      }
       this.ledger.masterOpened(m, { id, symbol: info.symbol, side: info.side === 1 ? 'BUY' : 'SELL', size: (info.volume || 0) / 100, base: w.balance, platform: 'ctrader', at: this.now() });
       return void this.#fanOut(m, id, info).catch((e) => this.log.warn?.('ctrader copy: fan-out failed:', e.message));
     }
@@ -177,9 +180,26 @@ export class CTraderCopyEngine {
     for (const f of this.social.followerIds(m)) this.#say(f, `${this.social.nameOf(m)} paused sharing trades: ${why}. Copies already open stay open.`, 'master');
   }
 
+  // ---- a master's own copy of someone else's trade, passed on to the master's followers (the master turned "pass on" on)
+  // chain = every master this trade has already passed through. A follower who is already in the chain is skipped, so two masters who copy each other can never loop.
+  async #passOn(m, id, info) {
+    let origin = null;
+    for (let i = 0, n = Math.ceil(this.originWaitMs / 50); i <= n; i++) {                     // the copy records its position id a moment after the fill: wait for it
+      origin = [...this.copies.values()].find((c) => c.follower === m && c.followerPosition === id);
+      if (origin || i === n) break; await this.sleep(50);
+    }
+    if (!origin) return void this.log.warn?.('ctrader copy: could not tell which master the copy on', m, 'came from, so it was not passed on');
+    const chain = [...(origin.chain || []), origin.master];
+    const w = this.watchers.get(m); if (!w || !w.open.has(id)) return;                      // closed again already
+    this.ledger.masterOpened(m, { id, symbol: info.symbol, side: info.side === 1 ? 'BUY' : 'SELL', size: (info.volume || 0) / 100, base: w.balance, platform: 'ctrader', at: this.now() });
+    this.ledger.setNote(m, id, `Copied from ${this.social.nameOf(origin.master)}`);
+    return this.#fanOut(m, id, info, chain);
+  }
+
   // ---- a master opened a position
-  async #fanOut(m, id, info) {
-    const w = this.watchers.get(m), feed = this.social.feedOf(m), rules = this.social.rulesOf(m), targets = this.social.copyTargets(m);
+  async #fanOut(m, id, info, chain = []) {
+    const w = this.watchers.get(m), feed = this.social.feedOf(m), rules = this.social.rulesOf(m);
+    const targets = this.social.copyTargets(m).filter((t) => !chain.includes(t.follower)).map((t) => (chain.length ? { ...t, chain } : t));
     const mBal = (await this.#balanceOf(w.ses, w.account)) ?? w.balance; if (mBal !== null) { w.balance = mBal; if (mBal > 0) this.social.noteMasterBalance(m, mBal); }
     const tr = this.ledger.tradeOf(m, id); if (tr && w.balance > 0 && !tr.base) tr.base = w.balance;
     // A stop loss is usually added a moment after the fill, so only wait for it when a rule needs it.
@@ -247,7 +267,7 @@ export class CTraderCopyEngine {
     const why = this.#risk(t);
     if (why) return this.#record(t.follower, { state: 'skipped', reason: why, symbol: info.symbol, master: m });
     const oid = 'ct-' + randomBytes(6).toString('hex');
-    this.offers.set(oid, { id: oid, platform: 'ctrader', follower: t.follower, master: m, masterPosition: id, state: 'pending', createdAt: this.now(), expiresAt: this.now() + OFFER_MS, info: { ...info }, mBal });
+    this.offers.set(oid, { id: oid, platform: 'ctrader', follower: t.follower, master: m, masterPosition: id, state: 'pending', createdAt: this.now(), expiresAt: this.now() + OFFER_MS, info: { ...info }, mBal, chain: t.chain || [] });
     this.#say(t.follower, `${this.social.nameOf(m)} opened ${info.side === 1 ? 'BUY' : 'SELL'} ${info.symbol}. Open the Copy tab to copy it or skip. The offer ends in 60 seconds.`);
   }
   async acceptOffer(follower, id) {
@@ -261,7 +281,7 @@ export class CTraderCopyEngine {
     if (!t) { o.state = 'expired'; return { ok: false, reason: 'You no longer follow this master.' }; }
     const why = this.#blocked(t, this.social.feedOf(o.master)) || this.#guardReason(t, live); if (why) return { ok: false, reason: why };
     o.state = 'accepted';
-    return this.#place(o.master, o.masterPosition, live, t, w.balance ?? o.mBal, 'manual');
+    return this.#place(o.master, o.masterPosition, live, o.chain && o.chain.length ? { ...t, chain: o.chain } : t, w.balance ?? o.mBal, 'manual');
   }
   skipOffer(follower, id) { const o = this.offers.get(id); if (!o || o.follower !== follower || o.state !== 'pending') return false; o.state = 'skipped'; return true; }
 
@@ -327,7 +347,7 @@ export class CTraderCopyEngine {
     if (why) { this.#record(t.follower, { state: 'skipped', reason: why, symbol: info.symbol, master: m }); return { ok: false, reason: why }; }
     const env = t.account === 'live' ? 'live' : 'demo', g = t.guard || {}, risk = t.risk || RISK_DEFAULTS;
     const side = t.reverse ? (info.side === 1 ? 2 : 1) : info.side, lagMs = via === 'auto' && info.seenAt ? Math.max(0, this.now() - info.seenAt) : null;
-    const copy = { key, platform: 'ctrader', follower: t.follower, master: m, masterPosition: masterPos, account: env, symbol: info.symbol, side, reversed: !!t.reverse, lagMs, volume: 0, state: 'opening', openedAt: this.now(), via, failures: 0 };
+    const copy = { key, platform: 'ctrader', follower: t.follower, master: m, masterPosition: masterPos, account: env, symbol: info.symbol, side, reversed: !!t.reverse, lagMs, volume: 0, state: 'opening', openedAt: this.now(), via, failures: 0, ...(t.chain && t.chain.length ? { chain: [...t.chain] } : {}) };
     this.copies.set(key, copy);                                                  // reserved at once so a repeat cannot double copy
     const day = this.#today(t.follower); day.placed++;
     let f = null;
