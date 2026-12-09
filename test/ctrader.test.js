@@ -442,6 +442,16 @@ test('symbol search: read-only, demo account only, filters by name or descriptio
   const none = fakeCtOrder({ noDemo: true }); assert.match((await (await linked(none)).symbols(5, 'x')).steps.at(-1).detail, /no demo account/);
 });
 
+test('all symbols: the whole demo list, sorted, read-only, kept for an hour and asked for once at a time', async () => {
+  const fake = fakeCtOrder({ scope: 'SCOPE_VIEW' }), l = await linked(fake);
+  const [a, b] = await Promise.all([l.allSymbols(5), l.allSymbols(5)]);
+  assert.equal(a.ok, true); const names = a.symbols.map((x) => x.name); assert.deepEqual(names, [...names].sort((x, y) => x.localeCompare(y))); assert.ok(names.includes('EURUSD') && names.includes('VOL10'));
+  assert.equal(a.symbols.length, 5); assert.deepEqual(b, a); assert.equal(fake.of(PT.SYMBOLS_REQ).length, 1);
+  await l.allSymbols(5); assert.equal(fake.of(PT.SYMBOLS_REQ).length, 1);                                    // from the cache
+  const types = new Set(fake.log.requests.map((q) => q.payloadType)); assert.ok(!types.has(PT.NEW_ORDER_REQ) && !types.has(PT.CLOSE_POSITION_REQ));
+  assert.equal((await mk().allSymbols(9)).ok, false);
+});
+
 test('routes: symbol search needs a login and a linked account, is throttled, and the order test takes a symbol', async () => {
   const fake = fakeCtOrder(), ct = await linked(fake);
   const cfg = { botToken: TOKEN, webappUrl: '', port: 0, dbPath: ':memory:', requireAuth: true, pollSeconds: 60, derivUrls: [], derivAppId: '1', probeSettleMs: 400 };
@@ -453,6 +463,8 @@ test('routes: symbol search needs a login and a linked account, is throttled, an
     assert.equal((await fetch(`${base}/api/ctrader/symbols?q=vol`, { headers: hdr(99) })).status, 400);
     const ok = await fetch(`${base}/api/ctrader/symbols?q=volatility%2075`, { headers: hdr(5) }); assert.equal(ok.status, 200); assert.equal((await ok.json()).matches.length, 2);
     assert.equal((await fetch(`${base}/api/ctrader/symbols?q=vol`, { headers: hdr(5) })).status, 429);
+    assert.equal((await fetch(`${base}/api/copy/symbols`)).status, 401); assert.equal((await fetch(`${base}/api/copy/symbols`, { headers: hdr(99) })).status, 400);
+    const all = await fetch(`${base}/api/copy/symbols`, { headers: hdr(5) }); assert.equal(all.status, 200); assert.equal((await all.json()).symbols.length, 5);
     const t = await fetch(`${base}/api/ctrader/order-test`, { method: 'POST', headers: hdr(5), body: JSON.stringify({ symbol: 'VOL10' }) });
     assert.equal(t.status, 200); assert.equal(fake.of(PT.NEW_ORDER_REQ)[0].payload.symbolId, 303);
   } finally { await app.stop(); }

@@ -7,7 +7,7 @@ import { PT } from '../server/ctraderws.js';
 import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
 import { createHmac } from 'node:crypto';
-import { RISK_DEFAULTS, GUARD_DEFAULTS, MASTER_RULES_DEFAULTS, normRisk, normGuard, normRules, parseFixedLots, pipSize, effectiveExits, riskVolume, capVolume, inSessions, weekendClosed, weekendCloseAt, newsState, parseNewsTime, trailStart, breakEvenStop, improvesStop, profitPips } from '../server/copyrisk.js';
+import { symbolOff, RISK_DEFAULTS, GUARD_DEFAULTS, MASTER_RULES_DEFAULTS, normRisk, normGuard, normRules, parseFixedLots, pipSize, effectiveExits, riskVolume, capVolume, inSessions, weekendClosed, weekendCloseAt, newsState, parseNewsTime, trailStart, breakEvenStop, improvesStop, profitPips } from '../server/copyrisk.js';
 
 // Optional risk rules for copy trading. Part 1: the pure rules. Part 2: the engine against a pretend cTrader (same pretend network as ctradercopy.test.js, plus prices, margins and floating results).
 const quiet = { info() {}, warn() {}, error() {} };
@@ -347,6 +347,20 @@ test('engine: trading hours and weekends', async () => {
   a.clock.t = Date.UTC(2027, 0, 15, 9, 0); mopen(a.net); await settle(); assert.equal(ordersBy(a.net, 2).length, 1);
   const b = await W(); b.social.setGuard(2, { skipWeekends: true }); b.clock.t = Date.UTC(2027, 0, 16, 12, 0); mopen(b.net); await settle();
   assert.equal(ordersBy(b.net, 2).length, 0); assert.match(lastRecent(b.engine).reason, /closed for the weekend/);
+});
+test('symbols settings: the list is cleaned up, off by default, and only applies when switched on', () => {
+  assert.deepEqual([normGuard().guard.symbolsOnly, normGuard().guard.symbols], [false, []]);
+  assert.deepEqual(normGuard({ symbolsOnly: true, symbols: 'eurusd, XAU/USD;eurusd x' }).guard.symbols, ['EURUSD', 'XAUUSD']);
+  assert.equal(symbolOff(normGuard({ symbols: ['EURUSD'] }).guard, 'GBPUSD'), false);                       // list saved but the switch is off: everything is copied
+  const g = normGuard({ symbolsOnly: true, symbols: ['EURUSD'] }).guard;
+  assert.deepEqual([symbolOff(g, 'eurusd'), symbolOff(g, 'GBPUSD')], [false, true]);
+  assert.equal(symbolOff(normGuard({ symbolsOnly: true }).guard, 'EURUSD'), true);                           // on with nothing picked copies nothing
+  assert.match(normGuard({ symbols: Array.from({ length: 5001 }, (_, i) => 'S' + i) }).reason, /At most 5000/);
+});
+test('engine: a symbol that is switched off in Symbols settings is skipped, one that is on is copied', async () => {
+  const a = await W(); a.social.setGuard(2, { symbolsOnly: true, symbols: ['GBPUSD'] }); mopen(a.net); await settle();
+  assert.equal(ordersBy(a.net, 2).length, 0); assert.match(lastRecent(a.engine).reason, /not switched on in your Symbols settings/);
+  const b = await W(); b.social.setGuard(2, { symbolsOnly: true, symbols: ['EURUSD'] }); mopen(b.net); await settle(); assert.equal(ordersBy(b.net, 2).length, 1);
 });
 test('engine: entry-price guard and spread filter read the price before copying', async () => {
   const a = await W(); a.social.setGuard(2, { maxSlipPips: 5 }); a.net.prices[1] = { bid: 1.1020, ask: 1.1022 }; mopen(a.net); await settle(150);
