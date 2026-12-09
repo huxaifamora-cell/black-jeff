@@ -191,7 +191,7 @@ export class CTraderLink {
           const ac = await ses.ask(PT.ASSET_CLASS_LIST_REQ, { ctidTraderAccountId: acct.ctidTraderAccountId }, 5000); if (!isError(ac)) for (const x of ac.payload.assetClass || []) cls.set(String(x.id), String(x.name || ''));
           const sc = await ses.ask(PT.SYMBOL_CATEGORY_REQ, { ctidTraderAccountId: acct.ctidTraderAccountId }, 5000); if (!isError(sc)) for (const x of sc.payload.symbolCategory || []) cat.set(String(x.id), { sub: String(x.name || ''), group: cls.get(String(x.assetClassId)) || '' });
         } catch { /* ungrouped */ }
-        const list = symbolList(res).filter((x) => x.name).map((x) => { const c = cat.get(String(x.categoryId)) || {}; return { name: x.name, description: x.description, group: c.group || '', sub: c.sub || '' }; }).sort((a, b) => a.name.localeCompare(b.name));
+        const list = symbolList(res).filter((x) => x.name).map((x) => { const c = cat.get(String(x.categoryId)) || {}; return { name: x.name, description: x.description, group: c.group || '', sub: c.sub || '' }; }).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
         this.symCache.set(tgId, { at: this.now(), list }); return { ok: true, symbols: list };
       } catch (e) { return { ok: false, reason: e.message }; } finally { ses.close(); }
     })().finally(() => this.symBusy.delete(tgId));
