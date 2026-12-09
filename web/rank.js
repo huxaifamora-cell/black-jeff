@@ -2,7 +2,7 @@
 // (CloudStorage), with the browser's localStorage as a fallback, so no database is needed on the server.
 // There is no leaderboard and nothing here rates trades or gives advice.
 // Recruit is the only rank every person shares. After the Field guide the person chooses a service (Army, Navy or Air Force) and climbs that service's own
-// ranks (BRANCHES below) up to 10,000 XP, the final rank. Activity XP stops at 449; above that XP and rank come from the live balance only. [name, XP].
+// ranks (BRANCHES below) up to 10,000 XP, the final rank. Activity XP stops at 549; the 550 XP rank and above come from the live balance only. [name, XP].
 const BASE_RANKS = [['Recruit', 0]];
 const CHAPTERS = ['The SORK framework', 'S: Market Structure', 'O: Order Flow', 'R: Reclamation', 'K: Key Level', 'QML: the inverse key level', 'Advanced key level and bjeff zone', 'Trade checklist'];
 // Military line icons for the missions and medals (24x24, stroke only)
@@ -194,9 +194,9 @@ function rankOf(s) {
 }
 // XP stops counting at the promotion line: while the mission that leads out of the held rank is not done, XP cannot go past the XP of the next rank.
 // The ladder ends at the last rank's XP (10,000). Returns true when XP was cut.
-// From ACTIVITY_XP_MAX (449 XP) up, XP and rank move through the verified live account balance ONLY: roll call, drills, exams and analyses stop paying.
-// Above 449, XP can never be higher than the balance floor (s.bal, set by the server from the live balance and never lowered).
-const ACTIVITY_XP_MAX = RANK_XP[3] - 1;   // 449: one XP short of rank 4 (450), which only the live balance can reach
+// From ACTIVITY_XP_MAX (549 XP, just under the 550 XP rank) up, XP and rank move through the verified live account balance ONLY: roll call, drills, exams and analyses stop paying.
+// Above 549, XP can never be higher than the balance floor (s.bal, set by the server from the live balance and never lowered).
+const ACTIVITY_XP_MAX = RANK_XP[4] - 1;   // 549: one XP short of the 550 XP rank, which only the live balance can reach
 const balanceOnly = s => s.xp >= ACTIVITY_XP_MAX;
 function capXp(s) {
   const L = ladder(s), held = rankOf(s), g = GATES[held];
@@ -695,7 +695,7 @@ async function renderRank() {
         <p class="small"><b>Chart reading drill:</b> 10 XP per pass (the first ${DAILY_CAP.drill} a day pay XP, every pass counts). Required for rank 3: ${DRILLS_REQ} passes. At rank 2 you may miss at most ${DRILL_MISS_MAX}; the next miss restarts the drills from 0.</p>
         <p class="small"><b>Proficiency Exam:</b> 20 XP the first time a chapter is passed. Required for rank 4: pass all ${CHAPTERS.length} chapters with every answer right. More than 30% wrong restarts the exam from chapter 1.</p>
         <p class="small"><b>Intercept Analysis:</b> ${ALERT_XP} XP each time you open a new alert that is still active on the radar, from its Open chart button in the Telegram channel. Required for rank 5: ${ANALYSES_REQ} analyses.</p>
-        <p class="small"><b>Choose a service:</b> after the Field guide. It unlocks ${SERVICE_PERKS.join(' and ').toLowerCase()}. From 449 XP on, only your verified live balance promotes you, to the top rank at 10,000 XP.</p></div>`;
+        <p class="small"><b>Choose a service:</b> after the Field guide. It unlocks ${SERVICE_PERKS.join(' and ').toLowerCase()}. From 550 XP on, only your verified live balance promotes you, to the top rank at 10,000 XP.</p></div>`;
   const ldPage = () => {
     if (ld === 'base') return `<h4 class="svch">Recruit &middot; every service starts here</h4>${BASE_RANKS.map((r, k) => lrow(r, k, null, k <= i, '')).join('')}
       <p class="small">Recruit is the only shared rank. Finish the Field guide, then choose the Army, the Navy or the Air Force and climb that service's own 19 ranks. All three end at ${RANK_XP[RANK_XP.length - 1].toLocaleString('en-US')} XP. Open a service above to see its ladder.</p>
@@ -743,7 +743,7 @@ async function renderRank() {
     rank: `<h3 class="ctr" style="margin-top:0">Service record</h3>
       <div class="card prof">${insignia(i, 56, s.branch)}<div style="flex:1"><div class="small">RANK AND CALLSIGN</div><div class="rname">${rankName(i, s)}</div><div class="callsign">${esc(name)}</div>${br ? `<div class="svc">${ico(br.ico)}${br.name}</div>` : ''}</div></div>
       ${xpGauge(pct, s.xp, rankName(i, s))}
-      <div class="small xpl">${nx ? (s.xp >= ACTIVITY_XP_MAX && balNext(s) >= 0 ? `Next Rank: through live balance only, ${usdTag(BAL_STEPS[balNext(s)].xp)} next (XP now moves with live balance only)` : `Next Rank: ${nxName} at ${nx[1]} XP${usdTag(nx[1]) ? ` or ${usdTag(nx[1])} live balance` : ''}`) : `Highest rank &middot; ${cur.toLocaleString('en-US')} XP`}</div>${xpCareer(s, i, pct)}${gate ? `<div class="card req tap" id="reqgo" role="button" tabindex="0" aria-label="Open the promotion requirement: ${esc(gate.short)}"><small>PROMOTION REQUIREMENT${held ? ' &middot; XP STOPPED AT THE PROMOTION LINE' : ''}</small>${esc(gate.text(s))}${held ? `<br>Your XP has stopped counting at ${s.xp}. Finish this to be promoted.` : ''}<span class="reqgo">${s.ch.length >= CHAPTERS.length && !s.branch ? 'Tap to choose your service' : 'Tap to open this mission'} &rsaquo;</span></div>` : ''}`,
+      <div class="small xpl">${nx ? (nx[1] > ACTIVITY_XP_MAX && usdTag(nx[1]) ? `Next Rank: ${nxName} at ${usdTag(nx[1])} live balance (cannot be reached through XP alone)` : `Next Rank: ${nxName} at ${nx[1]} XP${usdTag(nx[1]) ? ` or ${usdTag(nx[1])} live balance` : ''}`) : `Highest rank &middot; ${cur.toLocaleString('en-US')} XP`}</div>${xpCareer(s, i, pct)}${gate ? `<div class="card req tap" id="reqgo" role="button" tabindex="0" aria-label="Open the promotion requirement: ${esc(gate.short)}"><small>PROMOTION REQUIREMENT${held ? ' &middot; XP STOPPED AT THE PROMOTION LINE' : ''}</small>${esc(gate.text(s))}${held ? `<br>Your XP has stopped counting at ${s.xp}. Finish this to be promoted.` : ''}<span class="reqgo">${s.ch.length >= CHAPTERS.length && !s.branch ? 'Tap to choose your service' : 'Tap to open this mission'} &rsaquo;</span></div>` : ''}`,
     missions: balPage ? balPageHtml() : `<h3 class="ctr" style="margin-top:0">Missions</h3>
       <div class="plan"><div><small>ROLL CALL STREAK</small><span class="px">${s.streak} d</span></div><div><small>CHAPTERS</small><span class="px">${s.ch.length}/${CHAPTERS.length}</span></div><div><small>EXAMS</small><span class="px">${examsPassed}/${CHAPTERS.length}</span></div></div>
       ${m('Roll Call', 'Report in once a day. 7, 30 and 90 days earn a medal and bonus XP.', `best ${s.best} d`, null, null, 'roll', (() => { const nx = [7, 30, 90].find(x => s.streak < x); return nx ? s.streak / nx : 1; })())}
