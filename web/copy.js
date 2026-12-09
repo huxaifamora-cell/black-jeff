@@ -86,7 +86,7 @@ const CopyTab = (() => {
 
   function frame(o) {
     const right = o.right || (o.step ? `<span class="cs-step">${o.step}</span>` : '');
-    return `<div class="cs"><div class="cs-top"><button class="cs-back" id="cback" aria-label="Back">${ico('back')}</button><span class="cs-sect">${o.sect || 'COPY OPS'}</span><span class="cs-right">${right}</span></div>
+    return `<div class="cs"><div class="cs-top"><button class="cs-back" id="cback" aria-label="Back">${ico('back')}</button><span class="cs-sect">${o.sect || 'COPY TRADING'}</span><span class="cs-right">${right}</span></div>
       ${o.title ? `<h2 class="cs-t1">${o.title}</h2>` : ''}${o.sub ? `<p class="cs-t2">${o.sub}</p>` : ''}<p class="cs-msg" id="cmsg"${msg ? '' : ' style="display:none"'}>${esc(msg)}</p>
       <div class="cs-body" id="cbody">${o.body || ''}</div>${o.foot ? `<div class="cs-foot" id="cfoot">${o.foot}</div>` : ''}</div>`;
   }
@@ -145,9 +145,9 @@ const CopyTab = (() => {
   S.home = { draw() {
     const nf = fl().length;
     const off = me.engine === 'live' ? '' : note(me.engine === 'demo' ? 'Copying is in demo-only mode: copies are placed on demo accounts only.' : 'Trade copying is not switched on yet. You can follow masters and choose your rules now, and nothing is traded for you.');
-    return { title: 'Copy Ops', sub: 'Follow a trader. Keep your own rules.',
-      body: tile('discover', {}, 'scope', 'Find a master', 'See who is worth following')
-        + tile('ops', {}, 'pulse', 'Live ops', 'Offers and open copies', me.pendingOffers ? String(me.pendingOffers) : '') + tile('me', {}, 'id', 'Profile', 'Roles, profiles, follows, alerts, accounts') + off };
+    return { title: 'Copy Trading', sub: 'Follow a trader. Keep your own rules.',
+      body: tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following')
+        + tile('ops', {}, 'pulse', 'Open copies', 'Offers and open copies', me.pendingOffers ? String(me.pendingOffers) : '') + tile('me', {}, 'id', 'Profile', 'Roles, profiles, follows, alerts, accounts') + off };
   } };
 
   function mcard(m) {
@@ -163,7 +163,7 @@ const CopyTab = (() => {
     load: () => api('/api/copy/masters?' + new URLSearchParams({ q: F.q, sort: F.sort, days: F.days, risk: F.risk, style: F.style, fav: F.fav ? '1' : '0', verified: F.verified ? '1' : '0' })),
     draw(p, list) {
       const masters = ctOnly(list ? list.masters : []), nfil = [F.risk, F.style, F.fav, F.verified].filter(Boolean).length;
-      return { sect: 'COPY OPS · FIND', title: 'Find a master', sub: `Sorted by ${SORTS.find((x) => x[0] === F.sort)[1].toLowerCase()}`,
+      return { sect: 'COPY TRADING · FIND', title: 'Discover masters', sub: `Sorted by ${SORTS.find((x) => x[0] === F.sort)[1].toLowerCase()}`,
         body: `<div class="cs-search"><span class="cs-sq">${ico('search')}<input id="cq" type="search" placeholder="Search a master" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(F.q)}"></span><button class="cs-fb" data-go="filter" aria-label="Filters">${ico('filter')}${nfil ? `<b>${nfil}</b>` : ''}</button></div>`
           + (masters.length ? masters.map(mcard).join('') + (list.next ? '<p class="cs-hint">Showing the first 25. Search to narrow it down.</p>' : '') : '<p class="cs-empty">No masters match. Change the search or the filters.</p>'),
         wire(root) {
@@ -173,7 +173,7 @@ const CopyTab = (() => {
         } };
     } };
   S.filter = { draw() {
-    return { sect: 'COPY OPS · FILTER', title: 'Filter', sub: 'Narrow the list.',
+    return { sect: 'COPY TRADING · FILTER', title: 'Filter', sub: 'Narrow the list.',
       body: lab('Sort by') + seg('sort', SORTS, F.sort, { wrap: true }) + lab('Figures over') + seg('days', [[7, '7 days'], [30, '30 days'], [90, '90 days']], F.days, { wrap: true })
         + lab('Risk') + seg('risk', [['', 'Any'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], F.risk, { wrap: true }) + lab('Style') + seg('style', [['', 'Any'], ...Object.entries(STYLES)], F.style, { wrap: true })
         + row('Verified only', 'Every trade recorded by the app', sw('verified', F.verified)) + row('Starred only', 'Masters you starred', sw('fav', F.fav)),
@@ -209,13 +209,13 @@ const CopyTab = (() => {
     const st = d.stats ? d.stats[win] : null, i = d.info || {}, r = riskOf(d.risk), ru = d.rules || {};
     const hasTerms = ru.requireSl !== 'off' || ru.minBalance || ru.recLeverage || ru.sharingPaused || ru.passOn, hasPromise = ru.declaredDdPct || ru.maxOpen || ru.maxLot || ru.autoPauseDdPct;
     const pos = st && st.profit >= 0;
-    return { sect: 'COPY OPS · MASTER', title: '',
+    return { sect: 'COPY TRADING · MASTER', title: '',
       right: `<button class="cs-ico${d.fav ? ' on' : ''}" id="pstar" aria-label="Star">${ico('star')}</button><button class="cs-ico" id="pshare" aria-label="Share">${ico('share')}</button>`,
       body: `<div class="cs-hero"><div class="cs-plate">${avatar('lg')}<span><b>${esc(d.name)}</b><small>${i.verified ? '<i class="up">&#10003; VERIFIED</i> &nbsp;' : ''}${esc(((d.style ? STYLES[d.style] : '') + ' ' + symShort(d.symbols)).trim().toUpperCase())}</small></span></div></div>
         ${d.headline ? `<p class="cs-sum">${esc(d.headline)}</p>` : ''}
         ${st && st.trades ? `<div class="cs-big ${pos ? 'up' : 'down'}">${money(st.profit)}<small>USD &middot; ${WINS.find((w) => w[0] === win)[1]}</small></div>${curve((d.curves || {})[win])}` : '<div class="cs-big mut">No trades<small>in this period</small></div>'}
         <div class="cs-rk"><span>RISK</span>${r ? `${meter(r.n)}<b class="${r.level === 'high' ? 'down' : r.level === 'low' ? 'up' : ''}">${r.n}/10 ${esc(r.level.toUpperCase())}</b>` : '<em>not enough closed trades</em>'}</div>
-        ${symParse(d.symbols).length ? row('Symbols he trades', esc(symShort(d.symbols, 4).toUpperCase()), `<b class="cs-val up">${symParse(d.symbols).length}</b>`, { go: 'p-symbols', p: { id: d.id }, chev: true }) : ''}
+        ${symParse(d.symbols).length ? row('Instruments he trades', esc(symShort(d.symbols, 4).toUpperCase()), `<b class="cs-val up">${symParse(d.symbols).length}</b>`, { go: 'p-symbols', p: { id: d.id }, chev: true }) : ''}
         ${row('Terms to follow', hasTerms ? 'Min balance, leverage, stop loss' : 'None set', '', { go: 'terms', p: { id: d.id }, chev: true })}
         ${hasPromise ? row('Promised vs delivered', 'Does he keep his word?', '', { go: 'promised', p: { id: d.id }, chev: true }) : ''}
         ${row('Results', 'Win rate, best, worst, recent trades', '', { go: 'results', p: { id: d.id }, chev: true })}
@@ -230,13 +230,13 @@ const CopyTab = (() => {
   S['p-symbols'] = { load: loadProf, draw(p, d) {
     if (!d) return gone;
     const list = symParse(d.symbols).sort(nat);
-    return { sect: 'COPY OPS · MASTER', title: 'Symbols he trades', sub: `${esc(d.name)} lists ${list.length}.`,
+    return { sect: 'COPY TRADING · MASTER', title: 'Instruments he trades', sub: `${esc(d.name)} lists ${list.length}.`,
       body: list.length ? `<div class="cs-chips">${list.map((x) => `<span class="cs-chip on">${esc(x)}</span>`).join('')}</div>` : '<p class="cs-empty">He has not listed any symbols.</p>' };
   } };
   S.terms = { load: loadProf, draw(p, d) {
     if (!d) return gone; const ru = d.rules || {};
     const warn = ru.minBalance && me.balance && me.balance < ru.minBalance ? note(`Your balance is ${Math.round(me.balance)}. You can follow, but this master suggests at least ${ru.minBalance}.`) : '';
-    return { sect: 'COPY OPS · MASTER', title: 'Before you follow', sub: `${esc(d.name)} asks for:`,
+    return { sect: 'COPY TRADING · MASTER', title: 'Before you follow', sub: `${esc(d.name)} asks for:`,
       body: (ru.sharingPaused ? note(`Sharing is paused${ru.sharingWhy ? ': ' + esc(ru.sharingWhy) : ''}. New trades are not copied until they resume.`) : '')
         + row('Min balance', ru.minBalance ? 'Smaller accounts are not suited' : 'Not set', `<b class="cs-val gold">${ru.minBalance || '-'}</b>`) + row('Leverage', 'Recommended', `<b class="cs-val gold">${ru.recLeverage ? '1:' + ru.recLeverage : '-'}</b>`)
         + row('Stop loss', ru.requireSl === 'block' ? 'Trades without one are not shared' : ru.requireSl === 'flag' ? 'Trades without one are flagged' : 'Not required', `<b class="cs-val ${ru.requireSl === 'off' ? 'mut' : 'up'}">${ru.requireSl === 'block' ? 'ALWAYS' : ru.requireSl === 'flag' ? 'FLAGGED' : 'OFF'}</b>`)
@@ -246,7 +246,7 @@ const CopyTab = (() => {
   S.promised = { load: loadProf, draw(p, d) {
     if (!d) return gone; const ru = d.rules || {}, r = d.risk || {}, real = r.score ? r.drawdownPct : null;
     const dd = ru.declaredDdPct ? `<p class="cs-sub">Drawdown</p>${real === null ? `<p class="cs-hint">Promised up to ${ru.declaredDdPct}%. Not enough closed trades to say yet.</p>` : gauge((real / (Math.max(real, ru.declaredDdPct) * 1.25)) * 100, (ru.declaredDdPct / (Math.max(real, ru.declaredDdPct) * 1.25)) * 100, `so far ${real}%`, `promised ${ru.declaredDdPct}%`, real <= ru.declaredDdPct ? '<span class="up">&#10003; inside</span>' : '<span class="down">over it</span>')}` : '';
-    return { sect: 'COPY OPS · MASTER', title: 'Keeps his word?', sub: `What ${esc(d.name)} promised.`,
+    return { sect: 'COPY TRADING · MASTER', title: 'Keeps his word?', sub: `What ${esc(d.name)} promised.`,
       body: dd + (ru.maxOpen ? row('Open trades at once', 'Promised limit', `<b class="cs-val gold">${ru.maxOpen}</b>`) : '') + (ru.maxLot ? row('Biggest lot', 'Promised limit', `<b class="cs-val gold">${ru.maxLot}</b>`) : '')
         + (ru.autoPauseDdPct ? row('Auto-pause', `Stops sharing if the balance falls ${ru.autoPauseDdPct}% from its peak`, '') : ''),
       foot: btn('Back', { id: 'cdone', cls: 'ghost' }), wire(root) { root.querySelector('#cdone').onclick = back; } };
@@ -254,7 +254,7 @@ const CopyTab = (() => {
   S.results = { load: loadProf, draw(p, d) {
     if (!d) return gone; const st = d.stats ? d.stats[win] : null, pos = st && st.profit >= 0;
     const tile4 = (l, v, c = '') => `<div><small>${l}</small><b class="${c}">${v}</b></div>`;
-    return { sect: 'COPY OPS · MASTER', title: 'Results', sub: esc(d.name),
+    return { sect: 'COPY TRADING · MASTER', title: 'Results', sub: esc(d.name),
       body: seg('win', WINS, win) + (st && st.trades ? `<div class="cs-big ${pos ? 'up' : 'down'}">${money(st.profit)}<small>USD from ${st.trades} trade${st.trades === 1 ? '' : 's'}</small></div>${curve((d.curves || {})[win])}
         <div class="cs-sg">${tile4('Win rate', st.winRate + '%')}${tile4('Avg win / loss', `<span class="up">${st.avgWin === null ? '-' : money(st.avgWin)}</span> / <span class="down">${st.avgLoss === null ? '-' : money(st.avgLoss)}</span>`)}${tile4('Best / worst', `<span class="up">${money(st.best)}</span> / <span class="down">${money(st.worst)}</span>`)}${tile4('Dip / losing run', `${st.maxDrawdown.toFixed(2)} / ${st.losingStreak}`)}</div>` : '<p class="cs-empty">No closed trades in this period yet.</p>')
         + row('Recent trades', 'With the master\'s notes', '', { go: 'recent', p: { id: d.id }, chev: true }),
@@ -262,12 +262,12 @@ const CopyTab = (() => {
   } };
   S.recent = { load: loadProf, draw(p, d) {
     if (!d) return gone;
-    return { sect: 'COPY OPS · MASTER', title: 'Recent trades', sub: esc(d.name),
+    return { sect: 'COPY TRADING · MASTER', title: 'Recent trades', sub: esc(d.name),
       body: (d.recent || []).length ? d.recent.map((t) => row(`${esc(t.side)} ${esc(t.symbol)}${t.noSl ? ' <small class="down">no stop</small>' : ''}`, `${t.copies} cop${t.copies === 1 ? 'y' : 'ies'}${t.note ? ` &middot; <i>&ldquo;${esc(t.note)}&rdquo;</i>` : ''}`, t.open ? '<b class="cs-val mut">open</b>' : t.profit === null ? '' : `<b class="cs-val ${t.profit >= 0 ? 'up' : 'down'}">${money(t.profit)}</b>`)).join('') : '<p class="cs-empty">No trades recorded yet.</p>' };
   } };
   S.reviews = { load: loadProf, draw(p, d) {
     if (!d) return gone; const mine = d.myReview ? d.myReview.stars : 0;
-    return { sect: 'COPY OPS · MASTER', title: 'Reviews', sub: d.rating !== null && d.rating !== undefined ? `&#9733; ${Number(d.rating).toFixed(1)} from ${d.reviews}` : 'No reviews yet',
+    return { sect: 'COPY TRADING · MASTER', title: 'Reviews', sub: d.rating !== null && d.rating !== undefined ? `&#9733; ${Number(d.rating).toFixed(1)} from ${d.reviews}` : 'No reviews yet',
       body: (d.reviewList || []).slice(0, 6).map((v) => row(`&#9733; ${v.stars} ${esc(v.name)}`, v.text ? esc(v.text) : '')).join('')
         + (d.canReview ? `${lab('Your review')}${seg('stars', [1, 2, 3, 4, 5].map((n) => [n, n + '&#9733;']), mine)}<input class="cs-in" data-f="text" maxlength="200" placeholder="Say how it went (optional)" value="${esc(d.myReview ? d.myReview.text : '')}">` : '<p class="cs-hint">You can review a master after one of your copies of them has closed.</p>'),
       foot: d.canReview ? btn('Save my review', { id: 'rsave' }) : '',
@@ -293,8 +293,8 @@ const CopyTab = (() => {
   S.fconfirm = { load: loadProfM, draw(p, d) {
     if (!d) return gone; const K = KITS[p.kit] || KITS.balanced;
     return { sect: 'FOLLOW', title: 'Ready?', sub: 'Check and go.', step: '3/3',
-      body: `<div class="cs-sumr"><span>Master</span><b>${esc(d.name)}</b></div><div class="cs-sumr"><span>Kit</span><b>${K.name}</b></div><div class="cs-sumr"><span>Account</span><b>${p.account === 'live' ? 'Live' : 'Demo'}</b></div><div class="cs-sumr"><span>Mode</span><b>${canAuto() ? 'Automatic' : 'You tap Copy'}</b></div>`
-        + (canAuto() ? '' : '<p class="cs-hint">Link cTrader with the trading permission (Profile, Accounts) to copy automatically. Until then each trade is offered to you to tap Copy.</p>')
+      body: `<div class="cs-sumr"><span>Master</span><b>${esc(d.name)}</b></div><div class="cs-sumr"><span>Kit</span><b>${K.name}</b></div><div class="cs-sumr"><span>Account</span><b>${p.account === 'live' ? 'Live' : 'Demo'}</b></div><div class="cs-sumr"><span>Mode</span><b>${canAuto() ? 'Auto-copy' : 'Manual copy'}</b></div>`
+        + (canAuto() ? '' : '<p class="cs-hint">Link cTrader with the trading permission (Profile, Linked accounts) to use auto-copy. Until then each trade is offered to you to copy by hand.</p>')
         + (d.approval ? '<p class="cs-hint">This master approves each follower. You will get a message when they answer.</p>' : ''),
       foot: btn(`${ico('check')}${d.approval ? 'Ask to follow' : 'Start following'}`, { id: 'fgo' }) + lnk('Change something', 'fchange'),
       wire(root) { root.querySelector('#fchange').onclick = back; root.querySelector('#fgo').onclick = (e) => { e.target.disabled = true; startFollow(p.m, p.kit, p.account); }; } };
@@ -324,27 +324,27 @@ const CopyTab = (() => {
     const f = fl();
     const card = (x) => `<div class="cs-mc"><div class="cs-hd">${avatar()}<span class="cs-tx" data-go="profile" data-p="${P({ id: x.master })}"><b>${esc(x.name)}</b><span>${x.copied ? `net <i class="${x.net >= 0 ? 'up' : 'down'}">${money(x.net)} USD</i>` : 'No closed copies yet'}</span></span>
       <span class="cs-pw"><button type="button" class="cs-sw${x.paused ? '' : ' on'}" role="switch" data-pm="${x.master}"></button><small>${x.paused ? 'PAUSED' : 'COPYING'}</small></span></div>
-      <div class="cs-chips" role="group" aria-label="Copy mode"><button type="button" class="cs-chip${x.mode === 'auto' ? '' : ' on'}" data-md="manual" data-m="${x.master}" aria-pressed="${x.mode === 'auto' ? 'false' : 'true'}">You tap Copy</button><button type="button" class="cs-chip${x.mode === 'auto' ? ' on' : ''}" data-md="auto" data-m="${x.master}" aria-pressed="${x.mode === 'auto' ? 'true' : 'false'}">Automatic</button></div>
+      <div class="cs-chips" role="group" aria-label="Copy mode"><button type="button" class="cs-chip${x.mode === 'auto' ? '' : ' on'}" data-md="manual" data-m="${x.master}" aria-pressed="${x.mode === 'auto' ? 'false' : 'true'}">Manual copy</button><button type="button" class="cs-chip${x.mode === 'auto' ? ' on' : ''}" data-md="auto" data-m="${x.master}" aria-pressed="${x.mode === 'auto' ? 'true' : 'false'}">Auto-copy</button></div>
       <button class="cs-btn ghost" data-go="hub" data-p="${P({ m: x.master })}">Rules ${ico('chev')}</button></div>`;
-    const allBar = f.length > 1 ? `<p class="cs-lab">All masters</p><div class="cs-chips"><button type="button" class="cs-chip${f.every((x) => x.mode !== 'auto') ? ' on' : ''}" data-mall="manual">All: You tap Copy</button><button type="button" class="cs-chip${f.every((x) => x.mode === 'auto') ? ' on' : ''}" data-mall="auto">All: Automatic</button></div>` : '';
-    return { sect: 'COPY OPS · FOLLOWING', title: 'My follows', sub: f.length ? 'Switch manual or automatic any time. Tap Rules for the rest.' : 'Nobody yet.',
-      body: f.length ? allBar + f.map(card).join('') : `<p class="cs-empty">You are not following anyone yet.</p>${btn('Find a master', { id: 'ffind' })}`,
+    const allBar = f.length > 1 ? `<p class="cs-lab">All masters</p><div class="cs-chips"><button type="button" class="cs-chip${f.every((x) => x.mode !== 'auto') ? ' on' : ''}" data-mall="manual">All: Manual copy</button><button type="button" class="cs-chip${f.every((x) => x.mode === 'auto') ? ' on' : ''}" data-mall="auto">All: Auto-copy</button></div>` : '';
+    return { sect: 'COPY TRADING · FOLLOWING', title: 'Masters I copy', sub: f.length ? 'Switch between manual copy and auto-copy any time. Tap Rules for the rest.' : 'Nobody yet.',
+      body: f.length ? allBar + f.map(card).join('') : `<p class="cs-empty">You are not following anyone yet.</p>${btn('Discover masters', { id: 'ffind' })}`,
       foot: f.length ? btn(f.every((x) => x.paused) ? 'Resume all' : 'Pause all', { id: 'fpall', cls: 'ghost' }) : '',
       wire(root) {
         const find = root.querySelector('#ffind'); if (find) find.onclick = () => go('discover');
         root.querySelectorAll('[data-pm]').forEach((b) => b.addEventListener('click', async () => { const on = b.classList.contains('on'); if (await call('/api/copy/pause', { master: Number(b.dataset.pm), paused: !on })) refresh(); else render(); }));
-        // Manual or automatic, switched right here (the same setting as Rules > Mode & account). Going automatic asks first, because trades are then placed without a tap.
-        const setMode = async (ms, mode) => { let ok = true; for (const m of ms) if (!(await saveFollow(m, { mode }))) ok = false; if (ok) msg = mode === 'auto' ? 'Automatic copying is on.' : 'Back to manual: you tap Copy.'; render(); };
+        // Manual or automatic, switched right here (the same setting as Rules > Copy mode). Going automatic asks first, because trades are then placed without a tap.
+        const setMode = async (ms, mode) => { let ok = true; for (const m of ms) if (!(await saveFollow(m, { mode }))) ok = false; if (ok) msg = mode === 'auto' ? 'Auto-copy is on.' : 'Back to manual copy.'; render(); };
         root.querySelectorAll('[data-md]').forEach((b) => b.addEventListener('click', () => {
           const m = Number(b.dataset.m), mode = b.dataset.md, cur = f.find((x) => x.master === m);
           if (!cur || cur.mode === mode) return;
-          if (mode === 'auto') return ask(`Automatic copying places ${cur.name}'s trades on your account without asking. Continue?`, () => setMode([m], 'auto'));
+          if (mode === 'auto') return ask(`Auto-copy places ${cur.name}'s trades on your account without asking. Continue?`, () => setMode([m], 'auto'));
           setMode([m], 'manual');
         }));
         root.querySelectorAll('[data-mall]').forEach((b) => b.addEventListener('click', () => {
           const mode = b.dataset.mall, todo = f.filter((x) => (x.mode === 'auto') !== (mode === 'auto')).map((x) => x.master);
           if (!todo.length) return;
-          if (mode === 'auto') return ask('Automatic copying places every master\'s trades on your account without asking. Continue?', () => setMode(todo, 'auto'));
+          if (mode === 'auto') return ask('Auto-copy places every master\'s trades on your account without asking. Continue?', () => setMode(todo, 'auto'));
           setMode(todo, 'manual');
         }));
         const pa = root.querySelector('#fpall'); if (pa) pa.onclick = async () => { if (await call('/api/copy/pause', { paused: !f.every((x) => x.paused) })) refresh(); };
@@ -357,20 +357,20 @@ const CopyTab = (() => {
   const guardSum = (g) => { const a = []; if (g.equityStopPct) a.push(`equity stop ${g.equityStopPct}%`); if (g.maxSlipPips) a.push(`slip ${g.maxSlipPips}p`); if (g.minMarginLevel) a.push(`margin ${g.minMarginLevel}%`); if (g.dailyLoss) a.push(`daily loss ${g.dailyLoss}`); if ((g.sessions || []).length) a.push('sessions'); return a.join(', ') || 'Nothing switched on'; };
   S.hub = { draw(p) {
     const f = folOf(p.m); if (!f) return { title: 'Rules', body: '<p class="cs-empty">You are not following this master.</p>' };
-    return { sect: 'COPY OPS · RULES', title: 'Rules', sub: esc(f.name),
+    return { sect: 'COPY TRADING · RULES', title: 'Rules', sub: esc(f.name),
       body: tile('s-method', { m: p.m }, 'scope', 'Trade size', esc(sizeSum(f))) + tile('x-list', { m: p.m }, 'flag', 'Exits', esc(exitSum(f))) + tile('p-list', { m: p.m }, 'shield', 'Protection', esc(guardSum(G())))
-        + tile('mode', { m: p.m }, 'id', 'Mode & account', `${f.mode === 'auto' ? 'Automatic' : 'Manual'}, ${f.account === 'live' ? 'Live' : 'Demo'}`) + tile('e-list', { m: p.m }, 'bolt', 'Extras', 'Symbols, reverse, limits'),
+        + tile('mode', { m: p.m }, 'id', 'Copy mode', `${f.mode === 'auto' ? 'Auto-copy' : 'Manual copy'}, ${f.account === 'live' ? 'Live' : 'Demo'}`) + tile('e-list', { m: p.m }, 'bolt', 'Extras', 'Symbols, reverse, limits'),
       foot: btn('Unfollow', { id: 'funf', cls: 'ghost' }),
       wire(root) { root.querySelector('#funf').onclick = () => ask('Unfollow this master?', async () => { if (await call('/api/copy/unfollow', { master: p.m })) { await loadMe(); stack = [{ name: 'home', params: {} }, { name: 'me', params: {} }, { name: 'f-hub', params: {} }, { name: 'follows', params: {} }]; render(); } }); } };
   } };
   S.mode = { draw(p) {
     const f = folOf(p.m); if (!f) return gone; const { locked, ok, dm } = liveState();
-    return { sect: 'RULES · MODE', title: 'Mode & account', sub: esc(f.name),
-      body: lab('Mode') + seg('mode', [['manual', 'You tap Copy'], ['auto', 'Automatic']], f.mode) + '<p class="cs-hint">Manual: you get each trade and choose whether to copy it. Automatic: copied by itself, needs cTrader linked with the trading permission.</p>'
+    return { sect: 'RULES · MODE', title: 'Copy mode', sub: esc(f.name),
+      body: lab('Mode') + seg('mode', [['manual', 'Manual copy'], ['auto', 'Auto-copy']], f.mode) + '<p class="cs-hint">Manual copy: you get each trade and choose whether to copy it. Auto-copy: copied by itself, needs cTrader linked with the trading permission.</p>'
         + lab('Account') + seg('account', [['demo', 'Demo'], ['live', 'Live', !ok]], f.account) + `<p class="cs-hint">${locked ? `Live unlocks after ${dm.need} closed copies on demo (you have ${dm.done}).` : me.engine === 'live' ? `This master shares ${esc(f.feed || 'demo')} trades.` : 'Live copying is not switched on yet, so copies go to your demo account.'}</p>`,
       foot: btn('Save', { id: 'msave' }),
       wire(root) { root.querySelector('#msave').onclick = () => { const v = collect(root), go2 = async () => { if (await saveFollow(p.m, { mode: v.mode, account: v.account })) popTo('hub', { m: p.m }); };
-        if (v.mode === 'auto' && f.mode !== 'auto') return ask('Automatic copying places this master\'s trades on your account without asking. Continue?', () => v.account === 'live' && f.account !== 'live' ? ask('Live uses real money. Switch this follow to your live account?', go2) : go2());
+        if (v.mode === 'auto' && f.mode !== 'auto') return ask('Auto-copy places this master\'s trades on your account without asking. Continue?', () => v.account === 'live' && f.account !== 'live' ? ask('Live uses real money. Switch this follow to your live account?', go2) : go2());
         if (v.account === 'live' && f.account !== 'live') return ask('Live uses real money. Switch this follow to your live account?', go2); go2(); }; } };
   } };
   S['e-list'] = { draw(p) {
@@ -623,7 +623,7 @@ const CopyTab = (() => {
   // ---------------------------------------------------------------- live ops
   const lagTxt = (ms) => (ms === null || ms === undefined ? '' : ` &middot; ${sec(ms)} after them`);
   S.ops = { draw() {
-    return { sect: 'COPY OPS · LIVE', title: 'Live ops', sub: 'Offers and open copies. Updates every few seconds.', body: '<div id="opsbody"><p class="cs-hint">Loading...</p></div>', foot: '<div id="opsfoot"></div>',
+    return { sect: 'COPY TRADING · LIVE', title: 'Open copies', sub: 'Offers and open copies. Updates every few seconds.', body: '<div id="opsbody"><p class="cs-hint">Loading...</p></div>', foot: '<div id="opsfoot"></div>',
       wire(root) {
         const body = root.querySelector('#opsbody'), foot = root.querySelector('#opsfoot');
         const paint = (a) => {
@@ -651,7 +651,7 @@ const CopyTab = (() => {
   } };
   S['ops-recent'] = { load: () => api('/api/copy/activity'), draw(p, a) {
     const rec = a ? a.recent : [];
-    return { sect: 'COPY OPS · LIVE', title: 'Recent results', sub: 'Copied, skipped or failed.',
+    return { sect: 'COPY TRADING · LIVE', title: 'Recent results', sub: 'Copied, skipped or failed.',
       body: rec.length ? rec.map((r) => r.state === 'closed' ? row(`${esc(r.masterName)} ${esc(r.symbol)}`, `${esc(r.account)} account${lagTxt(r.lagMs)}`, `<b class="cs-val ${r.profit !== null && r.profit < 0 ? 'down' : 'up'}">${r.profit === null ? 'closed' : money(r.profit)}</b>`)
         : row(`${r.state === 'failed' ? 'Could not copy' : 'Skipped'} ${esc(r.masterName)} ${esc(r.symbol || '')}`, esc(r.reason || ''))).join('') : '<p class="cs-empty">No results yet.</p>' };
   } };
@@ -659,30 +659,30 @@ const CopyTab = (() => {
   // ---------------------------------------------------------------- Me
   S.me = { draw() {
     const mm = me.master, req = mm ? mm.requests.length : 0, nf = fl().length;
-    return { sect: 'COPY OPS · PROFILE', title: 'Profile', sub: 'Your setup.',
+    return { sect: 'COPY TRADING · PROFILE', title: 'Profile', sub: 'Your setup.',
       body: tile('roles', {}, 'users', 'Roles', `Follower ${me.follower ? 'on' : 'off'}, master ${mm ? 'on' : 'off'}`)
         + tile('m-hub', {}, 'flag', 'Master profile', mm ? `${mm.followers} follower${mm.followers === 1 ? '' : 's'}` : 'Let others copy you', req ? String(req) : '')
         + tile('f-hub', {}, 'id', 'Follower profile', me.follower ? (nf ? `Following ${nf}` : 'Not following anyone yet') : 'Copy other masters')
-        + tile('symbols', {}, 'scope', 'Symbols', G().symbolsOnly ? `${(G().symbols || []).length} switched on` : 'All symbols are copied')
-        + tile('alerts', {}, 'bell', 'Alerts', 'Telegram messages')
-        + tile('accounts', {}, 'link', 'Accounts', me.ctLinked ? (me.ctScope === 'trading' ? 'cTrader linked, can trade' : 'cTrader linked, read-only') : 'Link cTrader')
+        + tile('symbols', {}, 'scope', 'Symbol filter', G().symbolsOnly ? `${(G().symbols || []).length} switched on` : 'All symbols are copied')
+        + tile('alerts', {}, 'bell', 'Notifications', 'Telegram messages')
+        + tile('accounts', {}, 'link', 'Linked accounts', me.ctLinked ? (me.ctScope === 'trading' ? 'cTrader linked, can trade' : 'cTrader linked, read-only') : 'Link cTrader')
         + (me.admin ? tile('admin', {}, 'shield', 'Admin', 'How the copy engine is doing') : '') };
   } };
-  // Follower profile: the follower's own corner of the Profile. My follows lives here.
+  // Follower profile: the follower's own corner of the Profile. Masters I copy lives here.
   S['f-hub'] = { draw() {
     const nf = fl().length, nOn = fl().filter((x) => x.mode === 'auto').length;
-    if (!me.follower) return { sect: 'COPY OPS · FOLLOWER PROFILE', title: 'Follower profile', sub: 'Copy the trades of masters you pick.', body: note('Switch the follower role on first. Then you can follow masters and set your own rules for each.'), foot: btn('Switch on the follower role', { id: 'fon' }),
+    if (!me.follower) return { sect: 'COPY TRADING · FOLLOWER PROFILE', title: 'Follower profile', sub: 'Copy the trades of masters you pick.', body: note('Switch the follower role on first. Then you can follow masters and set your own rules for each.'), foot: btn('Switch on the follower role', { id: 'fon' }),
       wire(root) { root.querySelector('#fon').onclick = async () => { if (await setRole('follower', true)) render(); }; } };
-    return { sect: 'COPY OPS · FOLLOWER PROFILE', title: 'Follower profile', sub: nf ? `Following ${nf} master${nf === 1 ? '' : 's'}` : 'Nobody yet.',
-      body: tile('follows', {}, 'users', 'My follows', nf ? `${nf} following, ${nOn} automatic` : 'Nobody yet')
-        + tile('discover', {}, 'scope', 'Find a master', 'See who is worth following')
-        + tile('symbols', {}, 'scope', 'Symbols I copy', G().symbolsOnly ? `${(G().symbols || []).length} switched on` : 'All symbols are copied') };
+    return { sect: 'COPY TRADING · FOLLOWER PROFILE', title: 'Follower profile', sub: nf ? `Following ${nf} master${nf === 1 ? '' : 's'}` : 'Nobody yet.',
+      body: tile('follows', {}, 'users', 'Masters I copy', nf ? `${nf} following, ${nOn} on auto-copy` : 'Nobody yet')
+        + tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following')
+        + tile('symbols', {}, 'scope', 'Symbol filter', G().symbolsOnly ? `${(G().symbols || []).length} switched on` : 'All symbols are copied') };
   } };
   // Symbols settings: every symbol cTrader offers, grouped by index (asset class) and sub-index (category), with how many are on in each. With "Copy only these symbols" on,
   // a master's trade on any other symbol is skipped (for every master you follow).
   // Shared symbol picker: every symbol cTrader offers, grouped by index and sub-index, each with an on/off switch. Used by Profile > Symbols and by Master profile > Your page.
   // onPick() runs when the person switches something on. Returns the Set of symbols that are on.
-  const symPickerHtml = (d) => '<div id="symbody">' + (d ? '' : note('The list of cTrader symbols could not be loaded. Link cTrader under Accounts, then open this page again. You can still type a symbol in the box.'))
+  const symPickerHtml = (d) => '<div id="symbody">' + (d ? '' : note('The list of cTrader symbols could not be loaded. Link cTrader under Linked accounts, then open this page again. You can still type a symbol in the box.'))
     + '<input class="cs-in" id="symq" type="search" placeholder="Search, or type a symbol" autocomplete="off" autocapitalize="characters" spellcheck="false">'
     + '<div class="cs-chips"><button type="button" class="cs-chip" id="symon">Only those on</button><button type="button" class="cs-chip" id="symall">Turn these on</button><button type="button" class="cs-chip" id="symclr">Turn all off</button></div>'
     + '<p class="cs-hint" id="symcount"></p><div id="symlist"></div></div>';
@@ -743,7 +743,7 @@ const CopyTab = (() => {
   };
   S.symbols = { load: () => api('/api/copy/symbols'), draw(p, d) {
     const g = G(), on = !!g.symbolsOnly;
-    return { sect: 'COPY OPS · PROFILE', title: 'Symbols', sub: 'Which symbols your account copies.',
+    return { sect: 'COPY TRADING · PROFILE', title: 'Symbol filter', sub: 'Which symbols your account copies.',
       body: row('Copy only these symbols', 'Off: every symbol a master trades is copied', sw('only', on))
         + symPickerHtml(d),
       foot: btn('Save', { id: 'symsave' }),
@@ -760,13 +760,13 @@ const CopyTab = (() => {
       } };
   } };
   S.accounts = { draw() {
-    return { sect: 'COPY OPS · PROFILE', title: 'Accounts', sub: 'Where trades are placed.', body: '<div id="ctacct"></div><div id="dacct"></div>',
+    return { sect: 'COPY TRADING · PROFILE', title: 'Linked accounts', sub: 'Where trades are placed.', body: '<div id="ctacct"></div><div id="dacct"></div>',
       wire(root) { CTraderAcct.mount(root.querySelector('#ctacct')); DerivAcct.mount(root.querySelector('#dacct'));
         setTimeout(() => { const a = root.querySelector('#ctacct'), d = root.querySelector('#dacct'); if (a && d && !a.children.length && !d.children.length) a.innerHTML = note('Linking accounts is not switched on for this app yet. The owner sets it up in the server settings.'); }, 2500); } };
   } };
   S.roles = { draw() {
     const mm = me.master;
-    return { sect: 'COPY OPS · PROFILE', title: 'Roles', sub: 'What do you want to do?',
+    return { sect: 'COPY TRADING · PROFILE', title: 'Roles', sub: 'What do you want to do?',
       body: row('Follower', 'Copy masters', sw('fol', me.follower)) + row('Master', 'Let others copy you', sw('mas', !!mm)) + note('Trades the app copies for you stay with you, unless you switch on Copied trades under Master profile.', 'ok'),
       wire(root) {
         root.querySelector('[data-f="fol"]').addEventListener('click', (e) => { const on = e.currentTarget.classList.contains('on');
@@ -777,20 +777,20 @@ const CopyTab = (() => {
   } };
   const NOTES = [['opened', 'Copies opened'], ['closed', 'Copies closed'], ['skipped', 'Skipped trades'], ['errors', 'Problems'], ['notes', 'Master notes'], ['master', 'Followers and requests']];
   S.alerts = { draw() {
-    return { sect: 'COPY OPS · PROFILE', title: 'Alerts', sub: 'Telegram messages.', body: NOTES.map(([k, n]) => row(n, '', sw('n:' + k, me.notify[k]))).join(''),
+    return { sect: 'COPY TRADING · PROFILE', title: 'Notifications', sub: 'Telegram messages.', body: NOTES.map(([k, n]) => row(n, '', sw('n:' + k, me.notify[k]))).join(''),
       wire(root) { root.querySelectorAll('.cs-sw').forEach((b) => b.addEventListener('click', async () => { const k = b.dataset.f.slice(2), on = b.classList.contains('on'); if (await call('/api/copy/notify', { [k]: on })) await loadMe(); else render(); })); } };
   } };
 
   // ---------------------------------------------------------------- my master page
   S['m-hub'] = { draw() {
     const mm = me.master;
-    if (!mm) return { sect: 'COPY OPS · PROFILE', title: 'Master profile', sub: 'Let others copy your trades.', body: note('Switch the master role on first. Others can then find and follow you.'), foot: btn('Switch on the master role', { id: 'mon' }),
+    if (!mm) return { sect: 'COPY TRADING · PROFILE', title: 'Master profile', sub: 'Let others copy your trades.', body: note('Switch the master role on first. Others can then find and follow you.'), foot: btn('Switch on the master role', { id: 'mon' }),
       wire(root) { root.querySelector('#mon').onclick = async () => { if (await setRole('master', true, mfields(null))) render(); }; } };
     const ru = mm.rules || {};
-    return { sect: 'COPY OPS · MASTER PROFILE', title: 'Master profile', sub: mm.sharingPaused ? '<span class="down">Sharing is paused</span>' : `${mm.followers} follower${mm.followers === 1 ? '' : 's'}`,
-      body: tile('m-page', {}, 'id', 'Your page', esc(mm.headline || 'Headline, about, style')) + tile('m-symbols', {}, 'scope', 'Symbols you trade', symParse(mm.symbols).length ? `${symParse(mm.symbols).length} on, followers see them` : 'Switch on the ones you trade') + tile('m-who', {}, 'users', 'Who can follow', `${mm.open ? 'Taking new followers' : 'Closed'}, ${mm.approval ? 'you approve each' : 'anyone'}`)
-        + tile('m-sl', {}, 'shield', 'Safety terms', ru.requireSl === 'off' ? 'No stop loss rule' : ru.requireSl === 'block' ? 'Stop loss required' : 'Stop loss flagged') + tile('m-promise', {}, 'flag', 'Your promise', ru.declaredDdPct ? `Drawdown up to ${ru.declaredDdPct}%` : 'Drawdown, open trades, lot size')
-        + tile('m-pass', {}, 'link', 'Copied trades', ru.passOn ? 'Shared with my followers' : 'Kept to myself') + tile('m-requests', {}, 'bell', 'Follow requests', mm.requests.length ? `${mm.requests.length} waiting` : 'None waiting', mm.requests.length ? String(mm.requests.length) : '') + tile('m-notes', {}, 'pulse', 'Trade notes', 'Tell followers why'),
+    return { sect: 'COPY TRADING · MASTER PROFILE', title: 'Master profile', sub: mm.sharingPaused ? '<span class="down">Sharing is paused</span>' : `${mm.followers} follower${mm.followers === 1 ? '' : 's'}`,
+      body: tile('m-page', {}, 'id', 'Your page', esc(mm.headline || 'Headline, about, style')) + tile('m-symbols', {}, 'scope', 'Instruments I trade', symParse(mm.symbols).length ? `${symParse(mm.symbols).length} on, followers see them` : 'Switch on the ones you trade') + tile('m-who', {}, 'users', 'Who can follow', `${mm.open ? 'Taking new followers' : 'Closed'}, ${mm.approval ? 'you approve each' : 'anyone'}`)
+        + tile('m-sl', {}, 'shield', 'Safety terms', ru.requireSl === 'off' ? 'No stop loss rule' : ru.requireSl === 'block' ? 'Stop loss required' : 'Stop loss flagged') + tile('m-promise', {}, 'flag', 'Risk limits', ru.declaredDdPct ? `Drawdown up to ${ru.declaredDdPct}%` : 'Drawdown, open trades, lot size')
+        + tile('m-pass', {}, 'link', 'Copied trades', ru.passOn ? 'Shared with my followers' : 'Kept to myself') + tile('m-requests', {}, 'bell', 'Follow requests', mm.requests.length ? `${mm.requests.length} waiting` : 'None waiting', mm.requests.length ? String(mm.requests.length) : '') + tile('m-notes', {}, 'pulse', 'Trade comments', 'Tell followers why'),
       foot: btn(`${ico('share')}Share my page`, { id: 'mshare', cls: 'ghost' }) + lnk('Switch off the master role', 'moff'),
       wire(root) {
         root.querySelector('#mshare').onclick = async () => { try { const p = await api('/api/copy/master?id=' + me.id); share(p.shareUrl, me.name); } catch (e) { flash(e.message); } };
@@ -808,9 +808,9 @@ const CopyTab = (() => {
   S['m-symbols'] = { load: () => api('/api/copy/symbols').catch(() => null), draw(p, d) {
     const mm = me.master; if (!mm) return gone;
     const have = !!(d && d.symbols && d.symbols.length), n = symParse(mm.symbols).length;
-    return { sect: 'MASTER PROFILE', title: 'Symbols you trade', sub: 'Followers see these on your page.',
+    return { sect: 'MASTER PROFILE', title: 'Instruments I trade', sub: 'Followers see these on your page.',
       body: `<div class="cs-big ${n ? 'up' : 'mut'}" id="symbig">${n}<small>SYMBOL${n === 1 ? '' : 'S'} ON &middot; SHOWN TO FOLLOWERS</small></div>`
-        + (have ? symPickerHtml(d) : `${d ? '' : note('The cTrader symbol list could not be loaded. Link cTrader under Accounts to pick from the full list. You can type symbols here meanwhile.')}<input class="cs-in" data-f="symbols" maxlength="${SYMMAX}" placeholder="e.g. XAUUSD EURUSD US30" value="${esc(mm.symbols)}">`),
+        + (have ? symPickerHtml(d) : `${d ? '' : note('The cTrader symbol list could not be loaded. Link cTrader under Linked accounts to pick from the full list. You can type symbols here meanwhile.')}<input class="cs-in" data-f="symbols" maxlength="${SYMMAX}" placeholder="e.g. XAUUSD EURUSD US30" value="${esc(mm.symbols)}">`),
       foot: btn('Save', { id: 'msave' }),
       wire(root) {
         let sel = null; const big = root.querySelector('#symbig');
@@ -852,7 +852,7 @@ const CopyTab = (() => {
   } };
   S['m-promise'] = { draw() {
     const mm = me.master; if (!mm) return gone; const ru = mm.rules;
-    return { sect: 'MASTER PROFILE', title: 'Your promise', sub: 'Followers see it beside your real numbers.', step: '1/2',
+    return { sect: 'MASTER PROFILE', title: 'Risk limits', sub: 'Followers see it beside your real numbers.', step: '1/2',
       body: row('Drawdown target', 'The deepest dip you promise to stay within. 0 = not shown', stp('declaredDdPct', ru.declaredDdPct, { step: 0.5, dp: 1, max: 100, unit: '%', label: 'Drawdown target' })) + row('Max open trades', 'Trades past this are not shared. 0 = no limit', stp('maxOpen', ru.maxOpen, { max: 200, label: 'Max open trades' }))
         + row('Max lot per trade', 'Bigger trades are not shared. 0 = no limit', stp('maxLot', ru.maxLot, { step: 0.05, dp: 3, max: 1000, label: 'Max lot' })),
       foot: btn(`Next ${ico('chev')}`, { id: 'msave' }), wire(root) { root.querySelector('#msave').onclick = async () => { if (await saveRules(collect(root))) go('m-pause'); }; } };
@@ -886,17 +886,17 @@ const CopyTab = (() => {
   } };
   S['m-notes'] = { load: () => api('/api/copy/master?id=' + me.id), draw(p, d) {
     const tr = d ? (d.recent || []).slice(0, 5) : [];
-    return { sect: 'MASTER PROFILE', title: 'Trade notes', sub: 'Tell followers why you took a trade. People copying it are sent your note.',
+    return { sect: 'MASTER PROFILE', title: 'Trade comments', sub: 'Tell followers why you took a trade. People copying it are sent your note.',
       body: tr.length ? tr.map((t) => `<div class="cs-mc">${row(`${esc(t.side)} ${esc(t.symbol)}`, t.open ? 'open' : t.profit === null ? '' : money(t.profit))}<div class="cs-add"><input class="cs-in" data-note="${esc(t.id)}" maxlength="140" placeholder="Why this trade?" value="${esc(t.note)}"><button class="cs-btn ghost sm" data-savenote="${esc(t.id)}">Post</button></div></div>`).join('') : '<p class="cs-empty">Your trades appear here once the app has seen you place one.</p>',
       wire(root) { root.querySelectorAll('[data-savenote]').forEach((b) => b.onclick = async () => { const i = root.querySelector(`[data-note="${b.dataset.savenote}"]`); if (await call('/api/copy/note', { trade: b.dataset.savenote, text: i.value })) flash('Note posted.'); }); } };
   } };
 
   // ---------------------------------------------------------------- admin (owner only)
   S.admin = { load: () => api('/api/copy/admin'), draw(p, a) {
-    if (!a) return { sect: 'COPY OPS · ADMIN', title: 'Admin', body: '<p class="cs-empty">Not available.</p>' };
+    if (!a) return { sect: 'COPY TRADING · ADMIN', title: 'Admin', body: '<p class="cs-empty">Not available.</p>' };
     const side = (n, v) => row(n, `${esc(v.mode)}, watching ${v.watchers.length} master${v.watchers.length === 1 ? '' : 's'} (${v.watchers.map((w) => `${esc(w.name)} ${w.connected ? 'connected' : 'NOT connected'}, ${w.open} open`).join('; ') || 'none'}), ${v.open.length} open cop${v.open.length === 1 ? 'y' : 'ies'}, ${v.pendingOffers} offer(s) waiting`);
     const errs = [...a.ctrader.errors, ...a.deriv.errors].sort((x, y) => y.at - x.at).slice(0, 8);
-    return { sect: 'COPY OPS · ADMIN', title: 'Admin', sub: `${a.masters} master${a.masters === 1 ? '' : 's'}, ${a.followers} follower${a.followers === 1 ? '' : 's'}, ${a.follows} follow${a.follows === 1 ? '' : 's'} (${a.pausedFollows} paused). Avg lag ${a.avgLagMs === null ? 'unknown' : sec(a.avgLagMs)}.`,
+    return { sect: 'COPY TRADING · ADMIN', title: 'Admin', sub: `${a.masters} master${a.masters === 1 ? '' : 's'}, ${a.followers} follower${a.followers === 1 ? '' : 's'}, ${a.follows} follow${a.follows === 1 ? '' : 's'} (${a.pausedFollows} paused). Avg lag ${a.avgLagMs === null ? 'unknown' : sec(a.avgLagMs)}.`,
       body: side('cTrader', a.ctrader) + lab('Recent problems') + (errs.length ? errs.map((e) => row(`${new Date(e.at).toLocaleTimeString()} ${esc(e.symbol || '')}`, esc(e.reason || ''))).join('') : '<p class="cs-hint">None.</p>'),
       foot: btn('Refresh', { id: 'admr', cls: 'ghost' }), wire(root) { root.querySelector('#admr').onclick = () => render(); } };
   } };
