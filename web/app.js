@@ -62,7 +62,7 @@ async function renderSymbols() {
     const foundHtml = () => { if (!wlQuery.trim()) return ''; const hit = found(); return `<p class="small wlcount">${hit.length} of ${symbols.length} symbols match</p>` + (hit.length ? hit.map(row).join('') : `<p class="mut">No symbol matches "${esc(wlQuery.trim())}".</p>`); };
     const symPh = `Search all ${symbols.length} symbols (e.g. V75, 100 1s)`;
     const map = `<div class="scope"><canvas id="radar" tabindex="0" role="img" aria-label="Live radar: ${ready.length} symbol(s) ready to trade"></canvas>
-      <div class="scopeinfo"><span id="rdBrg">BRG 000&deg;</span><span>TARGETS <b id="rdN">${ready.length}</b></span><span id="rdClk"></span></div></div>`;
+      <div class="scopeinfo"><span id="rdBrg">BRG 000&deg;</span><span class="blink">TARGETS <b id="rdN">${ready.length}</b></span><span id="rdClk"></span></div></div>`;
     const subs = `<div class="subtabs" role="tablist">${RADAR_SUBS.map(([k, t, ic]) => `<button role="tab" data-rs="${k}" class="${k === radarSub ? 'on' : ''}" aria-selected="${k === radarSub}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${t}</button>`).join('')}</div>`;
     if (radarSub === 'radar') {
       view.innerHTML = subs + `<h3 class="ctr" style="margin-top:0">Tactical radar</h3>${searchBox('rdSearch', wlQuery, symPh)}<div id="rdList">${foundHtml()}</div>${map}
@@ -91,7 +91,10 @@ async function renderSymbols() {
     view.querySelectorAll('.rrow').forEach(b => b.onclick = () => openSymbol(b.dataset.id));
     if (radarSub !== 'radar') return;
     const brg = document.getElementById('rdBrg'), clk = document.getElementById('rdClk');
-    Radar.mount(document.getElementById('radar'), b => { brg.textContent = 'BRG ' + String(Math.round(b * 180 / Math.PI) % 360).padStart(3, '0') + '\u00B0'; clk.textContent = new Date().toISOString().slice(11, 19) + 'Z'; }, symbols, openSymbol);
+    // clock shows the user's own local time (24h), formatted like 09:19:24Z
+    const two = n => String(n).padStart(2, '0');
+    const localClock = () => { const d = new Date(); return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + 'Z'; };
+    Radar.mount(document.getElementById('radar'), b => { brg.textContent = 'BRG ' + String(Math.round(b * 180 / Math.PI) % 360).padStart(3, '0') + '\u00B0'; clk.textContent = localClock(); }, symbols, openSymbol);
   } catch (e) { view.innerHTML = `<p class="down">${esc(e.message)}</p>`; }
 }
 

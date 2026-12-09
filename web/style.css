@@ -176,6 +176,8 @@ main{max-width:760px;margin:0 auto}
 .scope canvas{display:block;margin:0 auto;width:auto;max-width:100%;border:0;background:none;cursor:crosshair}
 .scopeinfo{display:flex;justify-content:space-between;gap:8px;padding:6px 2px 8px;font:500 10px var(--mono);color:#fff;letter-spacing:.5px}
 .scopeinfo b{color:#fff}
+.scopeinfo .blink{animation:lv 1.1s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.scopeinfo .blink{animation:none}}
 @media (prefers-reduced-motion:reduce){.scope canvas{cursor:pointer}}
 
 .livedot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#5CC8E6;margin-right:6px;box-shadow:0 0 6px #5CC8E6;animation:lv 1.4s infinite}
