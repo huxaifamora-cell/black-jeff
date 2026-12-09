@@ -39,7 +39,7 @@ export function matchSymbols(list, text) {
   for (const t of tiers) for (const x of list) if (!seen.has(x.id) && t(x)) { seen.add(x.id); found.push(x); }
   return { pick: found[0] || null, others: found.slice(1, 9) };
 }
-const symbolList = (res) => ((res && res.payload && res.payload.symbol) || []).map((x) => ({ id: Number(x.symbolId), name: String(x.symbolName || ''), description: String(x.description || '') }));
+const symbolList = (res) => ((res && res.payload && res.payload.symbol) || []).map((x) => ({ id: Number(x.symbolId), name: String(x.symbolName || ''), description: String(x.description || ''), ...(x.symbolCategoryId ? { categoryId: Number(x.symbolCategoryId) } : {}) }));
 
 export class CTraderLink {
   constructor({ clientId = '', clientSecret = '', redirect = '', key = '', scope = 'accounts', now = () => Date.now(), fetchImpl = (...a) => fetch(...a), wsImpl = globalThis.WebSocket,
@@ -185,7 +185,13 @@ export class CTraderLink {
         const acct = (l.payload.ctidTraderAccount || []).find((x) => !x.isLive); if (!acct) return { ok: false, reason: 'This login has no demo account to read the symbols from.' };
         const au = await ses.ask(PT.ACCOUNT_AUTH_REQ, { ctidTraderAccountId: acct.ctidTraderAccountId, accessToken: token }); if (isError(au)) return { ok: false, reason: errorText(au) };
         const res = await ses.ask(PT.SYMBOLS_REQ, { ctidTraderAccountId: acct.ctidTraderAccountId }); if (isError(res)) return { ok: false, reason: errorText(res) };
-        const list = symbolList(res).filter((x) => x.name).map((x) => ({ name: x.name, description: x.description })).sort((a, b) => a.name.localeCompare(b.name));
+        // The groups: cTrader's asset class (Forex, Indices, ...) is the index, its symbol category (Majors, US indices, ...) the sub-index. Not essential: without them everything is listed ungrouped.
+        const cls = new Map(), cat = new Map();
+        try {
+          const ac = await ses.ask(PT.ASSET_CLASS_LIST_REQ, { ctidTraderAccountId: acct.ctidTraderAccountId }, 5000); if (!isError(ac)) for (const x of ac.payload.assetClass || []) cls.set(String(x.id), String(x.name || ''));
+          const sc = await ses.ask(PT.SYMBOL_CATEGORY_REQ, { ctidTraderAccountId: acct.ctidTraderAccountId }, 5000); if (!isError(sc)) for (const x of sc.payload.symbolCategory || []) cat.set(String(x.id), { sub: String(x.name || ''), group: cls.get(String(x.assetClassId)) || '' });
+        } catch { /* ungrouped */ }
+        const list = symbolList(res).filter((x) => x.name).map((x) => { const c = cat.get(String(x.categoryId)) || {}; return { name: x.name, description: x.description, group: c.group || '', sub: c.sub || '' }; }).sort((a, b) => a.name.localeCompare(b.name));
         this.symCache.set(tgId, { at: this.now(), list }); return { ok: true, symbols: list };
       } catch (e) { return { ok: false, reason: e.message }; } finally { ses.close(); }
     })().finally(() => this.symBusy.delete(tgId));

@@ -1,7 +1,7 @@
 // cTrader Open API over WebSocket in JSON mode (wss://live.ctraderapi.com:5036 or demo.ctraderapi.com:5036, see help.ctrader.com/open-api).
 // Every message is { clientMsgId, payloadType, payload }. ask() sends one and resolves with the reply that carries the same clientMsgId;
 // anything else (execution events, heartbeats from the server) goes to onEvent. A heartbeat (payloadType 51) is sent every 10 seconds, as the API asks.
-export const PT = { HEARTBEAT: 51, APP_AUTH_REQ: 2100, APP_AUTH_RES: 2101, ACCOUNT_AUTH_REQ: 2102, ACCOUNT_AUTH_RES: 2103, NEW_ORDER_REQ: 2106, SYMBOLS_REQ: 2114, SYMBOLS_RES: 2115, SYMBOL_BY_ID_REQ: 2116, SYMBOL_BY_ID_RES: 2117, AMEND_POSITION_SLTP_REQ: 2110, CLOSE_POSITION_REQ: 2111,
+export const PT = { HEARTBEAT: 51, APP_AUTH_REQ: 2100, APP_AUTH_RES: 2101, ACCOUNT_AUTH_REQ: 2102, ACCOUNT_AUTH_RES: 2103, NEW_ORDER_REQ: 2106, SYMBOLS_REQ: 2114, SYMBOLS_RES: 2115, ASSET_CLASS_LIST_REQ: 2153, ASSET_CLASS_LIST_RES: 2154, SYMBOL_CATEGORY_REQ: 2160, SYMBOL_CATEGORY_RES: 2161, SYMBOL_BY_ID_REQ: 2116, SYMBOL_BY_ID_RES: 2117, AMEND_POSITION_SLTP_REQ: 2110, CLOSE_POSITION_REQ: 2111,
   TRADER_REQ: 2121, TRADER_RES: 2122, RECONCILE_REQ: 2124, RECONCILE_RES: 2125, EXECUTION_EVENT: 2126, ERROR_RES: 2142, ACCOUNTS_BY_TOKEN_REQ: 2149, ACCOUNTS_BY_TOKEN_RES: 2150,
   // Added for the copy risk rules (price guard, break-even, partial take profit, equity). Not used by any earlier code, and not yet run against the live API: see the status file.
   SUBSCRIBE_SPOTS_REQ: 2127, SUBSCRIBE_SPOTS_RES: 2128, UNSUBSCRIBE_SPOTS_REQ: 2129, UNSUBSCRIBE_SPOTS_RES: 2130, SPOT_EVENT: 2131, GET_POSITION_UNREALIZED_PNL_REQ: 2187, GET_POSITION_UNREALIZED_PNL_RES: 2188,
