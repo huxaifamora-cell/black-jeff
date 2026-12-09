@@ -262,7 +262,15 @@ export class CTraderLink {
           const au = await ses.ask(PT.ACCOUNT_AUTH_REQ, { ctidTraderAccountId: a.ctidTraderAccountId, accessToken: token });
           if (isError(au)) { row.error = 'Could not open this account.'; continue; }
           const tr = await ses.ask(PT.TRADER_REQ, { ctidTraderAccountId: a.ctidTraderAccountId });
-          if (!isError(tr) && tr.payload.trader) { const t = tr.payload.trader; row.balance = Number(t.balance) / 10 ** (Number(t.moneyDigits) || 2); row.hedged = t.accountType === 0 || t.accountType === 'HEDGED'; }
+          if (!isError(tr) && tr.payload.trader) {
+            const t = tr.payload.trader; row.balance = Number(t.balance) / 10 ** (Number(t.moneyDigits) || 2); row.hedged = t.accountType === 0 || t.accountType === 'HEDGED';
+            try {      // the account's currency = the name of its deposit asset (needed by the rank by live balance, whose targets are in USD)
+              if (t.depositAssetId !== undefined && t.depositAssetId !== null) {
+                const al = await ses.ask(PT.ASSET_LIST_REQ, { ctidTraderAccountId: a.ctidTraderAccountId }, 5000);
+                if (!isError(al)) { const as = (al.payload.asset || []).find((x) => String(x.assetId) === String(t.depositAssetId)); if (as && as.name) row.currency = String(as.name).toUpperCase(); }
+              }
+            } catch { /* no currency: shown without one */ }
+          }
         }
       } catch { out.error = 'Could not reach cTrader right now.'; }
       finally { ses.close(); }

@@ -12,6 +12,13 @@ export function balanceXp(usd) {
   return xp;
 }
 
+// The same for cTrader: the row has `live` (true/false) and `currency` (read from the account's deposit asset). An account whose currency is unknown does not count.
+export function ctLiveUsd(accounts) {
+  let t = 0;
+  for (const a of Array.isArray(accounts) ? accounts : []) if (a && a.live === true && String(a.currency || '').toUpperCase() === 'USD' && Number.isFinite(a.balance)) t += a.balance;
+  return t;
+}
+
 // Total of the person's LIVE accounts held in USD (demo accounts and other currencies do not count: the targets are in dollars).
 export function liveUsd(accounts) {
   let t = 0;

@@ -25,7 +25,7 @@ import { SmcFeed, TF_SECONDS as SMC_TF } from './smcfeed.js';
 import { alertParam, alertId, checkParam, isAlertId, xpStatusText } from './alertlink.js';
 import { alertStatus } from './alertstatus.js';
 import { rankTag } from './ranks.js';
-import { liveUsd } from './balancerank.js';
+import { liveUsd, ctLiveUsd } from './balancerank.js';
 import { PRIVATE_TYPES, GENERAL_TYPES, PRIVATE_ONLY_KINDS, NOT_GENERAL_KINDS, privateTypesOf } from './privatealerts.js';
 import { ALL_CONCEPTS, MAX_PRICE_ALERTS, MAX_SNIPER_FLOWS, Store } from './store.js';
 
@@ -270,7 +270,11 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
       if (!ctrader.enabled) return json(res, 503, { error: 'cTrader linking is not set up on this server yet.' });
       return json(res, 200, { url: `${new URL(ctrader.redirect).origin}/ctrader/go?n=${ctrader.start(user.id, url.searchParams.get('scope')).nonce}` });   // ?scope=accounts (read-only, for a master) or trading (for a follower)
     }
-    if (path === '/api/ctrader/balances' && req.method === 'GET') return json(res, 200, ctrader.enabled ? await ctrader.accounts(user.id) : { enabled: false });   // the card in Copy, Me
+    if (path === '/api/ctrader/balances' && req.method === 'GET') {                                  // the card in Copy, Me, and in the rank page
+      const r = ctrader.enabled ? await ctrader.accounts(user.id) : { enabled: false };
+      if (r.linked && !r.error) store.balanceFloorBump(user.id, await liveBalanceUsd(user.id));       // a new live-balance target may have been reached
+      return json(res, 200, r);
+    }
     if (path === '/api/ctrader/accounts' && req.method === 'GET') return json(res, 200, ctrader.enabled ? await ctrader.report(user.id) : { enabled: false });
     if (path === '/api/ctrader/symbols' && req.method === 'GET') {
       if (!ctrader.enabled) return json(res, 503, { error: 'cTrader linking is not set up on this server yet.' });
@@ -290,12 +294,12 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     }
     if (path === '/api/link/balances' && req.method === 'GET') {                                  // the Barracks card
       const r = link.enabled ? await link.balances(user.id) : { enabled: false };
-      if (r.linked && !r.error) store.balanceFloorBump(user.id, liveUsd(r.accounts));            // a new live-balance target may have been reached
+      if (r.linked && !r.error) store.balanceFloorBump(user.id, await liveBalanceUsd(user.id));    // a new live-balance target may have been reached
       return json(res, 200, r);
     }
     if (path === '/api/rank/floor' && req.method === 'GET') {                                      // XP floor earned by the live balance (0 when not linked); only ever goes up
-      let usd = null;                                                                          // the live USD balance right now, for the progress bars (null when not linked)
-      if (link.enabled && link.status(user.id).linked) { const r = await link.balances(user.id); if (r.linked && !r.error) { usd = liveUsd(r.accounts); store.balanceFloorBump(user.id, usd); } }
+      const usd = await liveBalanceUsd(user.id);                                               // the live USD balance right now, for the progress bars (null when nothing is linked)
+      if (usd !== null) store.balanceFloorBump(user.id, usd);
       return json(res, 200, { xp: store.balanceFloorGet(user.id), usd });
     }
     if ((path === '/api/link/engine-test' || path === '/api/link/engine-watch') && req.method === 'POST') return engineRun(res, user, path.endsWith('test') ? 'test' : 'watch', await readJson(req));
@@ -309,6 +313,15 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
       return json(res, 200, { me: store.updateSettings(user.id, { subscribed: b.subscribed, muted: b.muted, concepts: b.concepts, private_alerts: b.private_alerts, private_symbols_off: b.private_symbols_off }) });
     }
     return json(res, 404, { error: 'not found' });
+  }
+
+  // Rank by live balance counts the person's LIVE USD accounts on every platform they linked (Deriv, cTrader): one is enough, both are added together.
+  // null when nothing is linked or no platform could be read right now (never a made-up zero).
+  async function liveBalanceUsd(uid) {
+    let usd = null;
+    if (link.enabled && link.status(uid).linked) { try { const r = await link.balances(uid); if (r.linked && !r.error) usd = (usd || 0) + liveUsd(r.accounts); } catch { /* Deriv not reachable: the other platform still counts */ } }
+    if (ctrader.enabled && ctrader.status(uid).linked) { try { const r = await ctrader.accounts(uid); if (r.linked && !r.error) usd = (usd || 0) + ctLiveUsd(r.accounts); } catch { /* same */ } }
+    return usd;
   }
 
   // ---- cTrader login. The cookie ties the login to the browser that started it (cTrader's page may not hand a state value back).
