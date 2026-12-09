@@ -430,3 +430,34 @@ test('notes, preview and admin view: copiers of a trade are known, the typical c
   const v = a.engine.adminView(); assert.equal(v.watchers[0].master, 1); assert.equal(v.open[0].followerName, 'Bob'); assert.ok(Array.isArray(v.errors));
   assert.equal((await world()).engine.preview(2, 1).known, false);                                           // no trade seen yet
 });
+
+// ---- "pass on": a master who copies someone can choose to share those trades with their own followers
+test('pass on: with the switch on, a trade a master copies from another master reaches their followers; the note says where it came from', async () => {
+  const { net, social, engine } = await both();
+  assert.equal(social.rulesOf(2).passOn, false);                                                                       // off to start
+  assert.ok(social.setRules(2, { passOn: true }).ok); assert.equal(social.rulesOf(2).passOn, true); assert.equal(social.me(2).master.rules.passOn, true);
+  const id1 = net.open(1, { volume: 500 }); await settle(500);                                                         // master 1 trades, 2 copies it, and 2's copy is passed on to 4
+  assert.equal(ordersBy(net, 2).length, 1); assert.equal(ordersBy(net, 4).length, 1); assert.equal(ordersBy(net, 4)[0].payload.label, 'bjeff-copy');
+  assert.equal(engine.view(4).open.length, 1); assert.match(engine.view(4).open[0].note, /Copied from Alice/);
+  net.close(1, id1); await settle(700);                                                                                // 1 closes: 2's copy closes, and so does 4's
+  assert.equal(engine.view(2).open.length, 0); assert.equal(engine.view(4).open.length, 0);
+  assert.ok(net.requests(PT.CLOSE_POSITION_REQ).filter((r) => r.person === 4).length >= 1);
+});
+test('pass on: switched back off, copies are not passed on again; the switch is refused for non-masters and kept in a saved state', async () => {
+  const { net, social } = await both();
+  social.setRules(2, { passOn: true }); social.setRules(2, { passOn: false });
+  net.open(1, { volume: 500 }); await settle(400); assert.equal(ordersBy(net, 2).length, 1); assert.equal(ordersBy(net, 4).length, 0);
+  assert.equal(social.setRules(4, { passOn: true }).ok, false);                                                        // 4 is not a master
+  social.setRules(2, { passOn: true }); const s2 = JSON.parse(JSON.stringify(social.exportState())); const again = new CopySocial({}); again.importState(s2); assert.equal(again.rulesOf(2).passOn, true);
+});
+test('pass on: two masters who copy each other with the switch on never loop, and a trade is never passed back to a master it came through', async () => {
+  const { net, link, social, engine } = await both();
+  net.scopes.set(1, 'SCOPE_TRADE'); await link.finish({ nonce: link.start(1, 'trading').nonce, code: 'c1' });
+  social.activate(1, 'follower'); social.follow(1, 2); social.setSettings(1, 2, { mode: 'auto' });                      // 1 follows 2, and 2 follows 1
+  social.setRules(2, { passOn: true }); social.setRules(1, { passOn: true });
+  await engine.sync(); await settle(60);
+  net.open(1, { volume: 500 }); await settle(800);
+  assert.equal(ordersBy(net, 2).length, 1); assert.equal(ordersBy(net, 4).length, 1);                                   // onto 2, then on to 4
+  assert.equal(ordersBy(net, 1).length, 0);                                                                           // never back onto 1
+  assert.equal(net.requests(PT.NEW_ORDER_REQ).length, 2);
+});
