@@ -66,8 +66,10 @@ test('XP stops counting at the promotion line until the mission is done, then th
   assert.equal(T.rankOf(s), 1);
   s.drillOk = 33; await T.award(1000, 'test'); assert.equal(T.rankOf(s), 2); assert.equal(s.xp, 250);   // held at the next line (exam)
   T.CHAPTERS.forEach((_, i) => { s.qz[i] = T.EXAM_PASS; }); await T.award(1000, 'test'); assert.equal(T.rankOf(s), 3); assert.equal(s.xp, 450);   // held (intercepts)
-  s.anTotal = 33; await T.award(10, 'test'); assert.equal(T.rankOf(s), 4); assert.equal(s.xp, 460);
-  await T.award(100000, 'test'); assert.equal(s.xp, 10000); assert.equal(T.rankOf(s), 19);                // the ladder ends at 10,000 XP
+  s.anTotal = 33; await T.award(10, 'test'); assert.equal(T.rankOf(s), 4); assert.equal(s.xp, 450);   // from 450 XP activity no longer pays
+  await T.award(100000, 'test'); assert.equal(s.xp, 450); assert.equal(T.rankOf(s), 4);                  // roll call, drills, exams, analyses: nothing moves
+  s.bal = 550; s.xp = 550; await T.award(100000, 'test'); assert.equal(s.xp, 550); assert.equal(T.rankOf(s), 5);   // only the live balance floor lifts XP and rank
+  s.bal = 10000; s.xp = 10000; await T.award(100000, 'test'); assert.equal(s.xp, 10000); assert.equal(T.rankOf(s), 19);   // the ladder ends at 10,000 XP
 });
 
 test('Intercept Analysis: the first open of an active Telegram alert counts once and pays 3 XP', async () => {
