@@ -3,7 +3,7 @@
 // This module places NO trades. The trade engine (later) only asks copyTargets(master) who should copy a master's trade.
 // State is small and lives in memory; exportState/importState save it in the Telegram backup file (no database).
 import { RISK_DEFAULTS, GUARD_DEFAULTS, MASTER_RULES_DEFAULTS, normRisk, normGuard, normRules } from './copyrisk.js';
-export const LIMITS = { follows: 100, page: 25, headline: 80, name: 30, stakeMin: 1, stakeMax: 1000, openMin: 1, openMax: 20, scaleMin: 0.01, scaleMax: 10, bio: 200, symbols: 60, followersMax: 10000, symbolList: 30, skipMax: 1e9, totalLossMax: 1e6, review: 200 };
+export const LIMITS = { follows: 100, page: 25, headline: 80, name: 30, stakeMin: 1, stakeMax: 1000, openMin: 1, openMax: 20, scaleMin: 0.01, scaleMax: 10, bio: 200, symbols: 2000, followersMax: 10000, symbolList: 30, skipMax: 1e9, totalLossMax: 1e6, review: 200 };
 export const DEFAULTS = { stake: 1, maxOpen: 3, sizing: 'proportional', scale: 1, paused: false, symbolMode: 'all', skipAbove: 0, reverse: false, stopTotal: 0 };   // safe starting points for every new follow
 const ROLES = ['follower', 'master'], MODES = ['manual', 'auto'], ACCOUNTS = ['demo', 'live'], FEEDS = ['demo', 'live'], PLATFORMS = ['ctrader', 'deriv'], SIZINGS = ['proportional', 'multiple'], STYLES = ['scalping', 'day', 'swing', 'position'], SYMMODES = ['all', 'only', 'skip'];
 export const NOTIFY_KINDS = ['opened', 'closed', 'skipped', 'errors', 'notes', 'master'];   // what a person can mute (all on to start)
