@@ -20,11 +20,11 @@ const CopyTab = (() => {
   };
   const ico = (k, c = '') => `<svg class="cs-i ${c}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
   const STYLES = { scalping: 'Scalping', day: 'Day trading', swing: 'Swing', position: 'Position' };
-  const SORTS = [['followers', 'Followers'], ['profit', 'Profit'], ['winrate', 'Win rate'], ['risk', 'Calmest'], ['rating', 'Rating'], ['new', 'Newest']];
+  const SORTS = [['followers', 'Followers'], ['profit', 'Profit'], ['winrate', 'Win rate'], ['risk', 'Lowest risk'], ['rating', 'Rating'], ['new', 'Newest']];
   const SESS = [['sydney', 'Sydney'], ['tokyo', 'Tokyo'], ['london', 'London'], ['newyork', 'New York']];
   // Starter kits for a new follow. Only the figures below are set; everything else stays off. The account protection part only fills rules that are still off.
   const KITS = {
-    safe: { name: 'Safe', desc: 'Max 0.10 lot, own stop 30 pips, equity stop 10%', risk: { maxLot: 0.1, ownSl: { mode: 'pips', value: 30, override: false }, beAt: 15 }, guard: { equityStopPct: 10, maxSlipPips: 3 } },
+    safe: { name: 'Conservative', desc: 'Max 0.10 lot, own stop 30 pips, equity stop 10%', risk: { maxLot: 0.1, ownSl: { mode: 'pips', value: 30, override: false }, beAt: 15 }, guard: { equityStopPct: 10, maxSlipPips: 3 } },
     balanced: { name: 'Balanced', desc: 'Max 0.50 lot, own stop 25 pips, equity stop 15%', risk: { maxLot: 0.5, ownSl: { mode: 'pips', value: 25, override: false }, beAt: 10 }, guard: { equityStopPct: 15 } },
     custom: { name: 'Custom', desc: 'Start with nothing on and set every rule yourself', risk: null, guard: null },
   };
@@ -147,7 +147,7 @@ const CopyTab = (() => {
     const off = me.engine === 'live' ? '' : note(me.engine === 'demo' ? 'Copying is in demo-only mode: copies are placed on demo accounts only.' : 'Trade copying is not switched on yet. You can follow masters and choose your rules now, and nothing is traded for you.');
     return { title: 'Copy Trading', sub: 'Follow a trader. Keep your own rules.',
       body: tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following')
-        + tile('ops', {}, 'pulse', 'Open copies', 'Offers and open copies', me.pendingOffers ? String(me.pendingOffers) : '') + tile('me', {}, 'id', 'Profile', 'Roles, profiles, follows, alerts, accounts') + off };
+        + tile('ops', {}, 'pulse', 'Open copies', 'Copy offers and open copies', me.pendingOffers ? String(me.pendingOffers) : '') + tile('me', {}, 'id', 'Profile', 'Roles, profiles, follows, alerts, accounts') + off };
   } };
 
   function mcard(m) {
@@ -174,10 +174,10 @@ const CopyTab = (() => {
     } };
   S.filter = { draw() {
     return { sect: 'COPY TRADING · FILTER', title: 'Filter', sub: 'Narrow the list.',
-      body: lab('Sort by') + seg('sort', SORTS, F.sort, { wrap: true }) + lab('Figures over') + seg('days', [[7, '7 days'], [30, '30 days'], [90, '90 days']], F.days, { wrap: true })
+      body: lab('Sort by') + seg('sort', SORTS, F.sort, { wrap: true }) + lab('Period') + seg('days', [[7, '7 days'], [30, '30 days'], [90, '90 days']], F.days, { wrap: true })
         + lab('Risk') + seg('risk', [['', 'Any'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], F.risk, { wrap: true }) + lab('Style') + seg('style', [['', 'Any'], ...Object.entries(STYLES)], F.style, { wrap: true })
-        + row('Verified only', 'Every trade recorded by the app', sw('verified', F.verified)) + row('Starred only', 'Masters you starred', sw('fav', F.fav)),
-      foot: btn('Show masters', { id: 'fapply' }) + lnk('Reset', 'freset'),
+        + row('Verified only', 'Every trade recorded by the app', sw('verified', F.verified)) + row('Favourites only', 'Masters you added to favourites', sw('fav', F.fav)),
+      foot: btn('Show results', { id: 'fapply' }) + lnk('Reset', 'freset'),
       wire(root) {
         root.querySelector('#fapply').onclick = () => { const v = collect(root); Object.assign(F, { sort: v.sort || 'followers', days: num(v.days, 30), risk: v.risk || '', style: v.style || '', verified: !!v.verified, fav: !!v.fav }); win = 'd' + F.days; back(); };
         root.querySelector('#freset').onclick = () => { Object.assign(F, { sort: 'followers', days: 30, risk: '', style: '', verified: false, fav: false }); back(); };
@@ -210,7 +210,7 @@ const CopyTab = (() => {
     const hasTerms = ru.requireSl !== 'off' || ru.minBalance || ru.recLeverage || ru.sharingPaused || ru.passOn, hasPromise = ru.declaredDdPct || ru.maxOpen || ru.maxLot || ru.autoPauseDdPct;
     const pos = st && st.profit >= 0;
     return { sect: 'COPY TRADING · MASTER', title: '',
-      right: `<button class="cs-ico${d.fav ? ' on' : ''}" id="pstar" aria-label="Star">${ico('star')}</button><button class="cs-ico" id="pshare" aria-label="Share">${ico('share')}</button>`,
+      right: `<button class="cs-ico${d.fav ? ' on' : ''}" id="pstar" aria-label="Favourite">${ico('star')}</button><button class="cs-ico" id="pshare" aria-label="Share">${ico('share')}</button>`,
       body: `<div class="cs-hero"><div class="cs-plate">${avatar('lg')}<span><b>${esc(d.name)}</b><small>${i.verified ? '<i class="up">&#10003; VERIFIED</i> &nbsp;' : ''}${esc(((d.style ? STYLES[d.style] : '') + ' ' + symShort(d.symbols)).trim().toUpperCase())}</small></span></div></div>
         ${d.headline ? `<p class="cs-sum">${esc(d.headline)}</p>` : ''}
         ${st && st.trades ? `<div class="cs-big ${pos ? 'up' : 'down'}">${money(st.profit)}<small>USD &middot; ${WINS.find((w) => w[0] === win)[1]}</small></div>${curve((d.curves || {})[win])}` : '<div class="cs-big mut">No trades<small>in this period</small></div>'}
@@ -236,17 +236,17 @@ const CopyTab = (() => {
   S.terms = { load: loadProf, draw(p, d) {
     if (!d) return gone; const ru = d.rules || {};
     const warn = ru.minBalance && me.balance && me.balance < ru.minBalance ? note(`Your balance is ${Math.round(me.balance)}. You can follow, but this master suggests at least ${ru.minBalance}.`) : '';
-    return { sect: 'COPY TRADING · MASTER', title: 'Before you follow', sub: `${esc(d.name)} asks for:`,
+    return { sect: 'COPY TRADING · MASTER', title: 'Terms to follow', sub: `${esc(d.name)} asks for:`,
       body: (ru.sharingPaused ? note(`Sharing is paused${ru.sharingWhy ? ': ' + esc(ru.sharingWhy) : ''}. New trades are not copied until they resume.`) : '')
         + row('Min balance', ru.minBalance ? 'Smaller accounts are not suited' : 'Not set', `<b class="cs-val gold">${ru.minBalance || '-'}</b>`) + row('Leverage', 'Recommended', `<b class="cs-val gold">${ru.recLeverage ? '1:' + ru.recLeverage : '-'}</b>`)
         + row('Stop loss', ru.requireSl === 'block' ? 'Trades without one are not shared' : ru.requireSl === 'flag' ? 'Trades without one are flagged' : 'Not required', `<b class="cs-val ${ru.requireSl === 'off' ? 'mut' : 'up'}">${ru.requireSl === 'block' ? 'ALWAYS' : ru.requireSl === 'flag' ? 'FLAGGED' : 'OFF'}</b>`)
-        + (ru.passOn ? row('Copied trades', 'Also shares trades he copies from other masters', '<b class="cs-val gold">YES</b>') : '') + warn,
+        + (ru.passOn ? row('Re-share copied trades', 'Also shares trades he copies from other masters', '<b class="cs-val gold">YES</b>') : '') + warn,
       foot: btn('Got it', { id: 'cdone' }), wire(root) { root.querySelector('#cdone').onclick = back; } };
   } };
   S.promised = { load: loadProf, draw(p, d) {
     if (!d) return gone; const ru = d.rules || {}, r = d.risk || {}, real = r.score ? r.drawdownPct : null;
     const dd = ru.declaredDdPct ? `<p class="cs-sub">Drawdown</p>${real === null ? `<p class="cs-hint">Promised up to ${ru.declaredDdPct}%. Not enough closed trades to say yet.</p>` : gauge((real / (Math.max(real, ru.declaredDdPct) * 1.25)) * 100, (ru.declaredDdPct / (Math.max(real, ru.declaredDdPct) * 1.25)) * 100, `so far ${real}%`, `promised ${ru.declaredDdPct}%`, real <= ru.declaredDdPct ? '<span class="up">&#10003; inside</span>' : '<span class="down">over it</span>')}` : '';
-    return { sect: 'COPY TRADING · MASTER', title: 'Keeps his word?', sub: `What ${esc(d.name)} promised.`,
+    return { sect: 'COPY TRADING · MASTER', title: 'Promised vs delivered', sub: `What ${esc(d.name)} promised.`,
       body: dd + (ru.maxOpen ? row('Open trades at once', 'Promised limit', `<b class="cs-val gold">${ru.maxOpen}</b>`) : '') + (ru.maxLot ? row('Biggest lot', 'Promised limit', `<b class="cs-val gold">${ru.maxLot}</b>`) : '')
         + (ru.autoPauseDdPct ? row('Auto-pause', `Stops sharing if the balance falls ${ru.autoPauseDdPct}% from its peak`, '') : ''),
       foot: btn('Back', { id: 'cdone', cls: 'ghost' }), wire(root) { root.querySelector('#cdone').onclick = back; } };
@@ -277,7 +277,7 @@ const CopyTab = (() => {
   // ---------------------------------------------------------------- following a master in three steps
   S.fkit = { load: loadProfM, draw(p) {
     const kit = p.kit || 'balanced';
-    return { sect: 'FOLLOW', title: 'Pick a starter kit', sub: 'You can change every rule later.', step: '1/3',
+    return { sect: 'FOLLOW', title: 'Pick a risk preset', sub: 'You can change every rule later.', step: '1/3',
       body: Object.entries(KITS).map(([k, K]) => opt('kit', k, K.name + (k === 'balanced' ? '<i class="cs-rec">Recommended</i>' : ''), K.desc, k === kit)).join(''),
       foot: btn(`Next ${ico('chev')}`, { id: 'fnext' }), wire(root) { root.querySelector('#fnext').onclick = () => go('facct', { m: p.m, kit: collect(root).kit || 'balanced' }); } };
   } };
@@ -292,8 +292,8 @@ const CopyTab = (() => {
   } };
   S.fconfirm = { load: loadProfM, draw(p, d) {
     if (!d) return gone; const K = KITS[p.kit] || KITS.balanced;
-    return { sect: 'FOLLOW', title: 'Ready?', sub: 'Check and go.', step: '3/3',
-      body: `<div class="cs-sumr"><span>Master</span><b>${esc(d.name)}</b></div><div class="cs-sumr"><span>Kit</span><b>${K.name}</b></div><div class="cs-sumr"><span>Account</span><b>${p.account === 'live' ? 'Live' : 'Demo'}</b></div><div class="cs-sumr"><span>Mode</span><b>${canAuto() ? 'Auto-copy' : 'Manual copy'}</b></div>`
+    return { sect: 'FOLLOW', title: 'Confirm follow', sub: 'Check and go.', step: '3/3',
+      body: `<div class="cs-sumr"><span>Master</span><b>${esc(d.name)}</b></div><div class="cs-sumr"><span>Risk preset</span><b>${K.name}</b></div><div class="cs-sumr"><span>Account</span><b>${p.account === 'live' ? 'Live' : 'Demo'}</b></div><div class="cs-sumr"><span>Mode</span><b>${canAuto() ? 'Auto-copy' : 'Manual copy'}</b></div>`
         + (canAuto() ? '' : '<p class="cs-hint">Link cTrader with the trading permission (Profile, Linked accounts) to use auto-copy. Until then each trade is offered to you to copy by hand.</p>')
         + (d.approval ? '<p class="cs-hint">This master approves each follower. You will get a message when they answer.</p>' : ''),
       foot: btn(`${ico('check')}${d.approval ? 'Ask to follow' : 'Start following'}`, { id: 'fgo' }) + lnk('Change something', 'fchange'),
@@ -359,7 +359,7 @@ const CopyTab = (() => {
     const f = folOf(p.m); if (!f) return { title: 'Rules', body: '<p class="cs-empty">You are not following this master.</p>' };
     return { sect: 'COPY TRADING · RULES', title: 'Rules', sub: esc(f.name),
       body: tile('s-method', { m: p.m }, 'scope', 'Trade size', esc(sizeSum(f))) + tile('x-list', { m: p.m }, 'flag', 'Exits', esc(exitSum(f))) + tile('p-list', { m: p.m }, 'shield', 'Protection', esc(guardSum(G())))
-        + tile('mode', { m: p.m }, 'id', 'Copy mode', `${f.mode === 'auto' ? 'Auto-copy' : 'Manual copy'}, ${f.account === 'live' ? 'Live' : 'Demo'}`) + tile('e-list', { m: p.m }, 'bolt', 'Extras', 'Symbols, reverse, limits'),
+        + tile('mode', { m: p.m }, 'id', 'Copy mode', `${f.mode === 'auto' ? 'Auto-copy' : 'Manual copy'}, ${f.account === 'live' ? 'Live' : 'Demo'}`) + tile('e-list', { m: p.m }, 'bolt', 'More options', 'Symbols, reverse, limits'),
       foot: btn('Unfollow', { id: 'funf', cls: 'ghost' }),
       wire(root) { root.querySelector('#funf').onclick = () => ask('Unfollow this master?', async () => { if (await call('/api/copy/unfollow', { master: p.m })) { await loadMe(); stack = [{ name: 'home', params: {} }, { name: 'me', params: {} }, { name: 'f-hub', params: {} }, { name: 'follows', params: {} }]; render(); } }); } };
   } };
@@ -375,14 +375,14 @@ const CopyTab = (() => {
   } };
   S['e-list'] = { draw(p) {
     const f = folOf(p.m); if (!f) return gone;
-    return { sect: 'RULES · EXTRAS', title: 'Extras', sub: esc(f.name),
-      body: row('Which symbols', f.symbolMode === 'all' ? 'All symbols' : `${f.symbolMode === 'only' ? 'Only' : 'Skip'}: ${esc((f.symbols || []).join(', ') || 'none listed')}`, '', { go: 'e-symbols', p: { m: p.m }, chev: true })
+    return { sect: 'RULES · MORE OPTIONS', title: 'More options', sub: esc(f.name),
+      body: row('Symbols for this master', f.symbolMode === 'all' ? 'All symbols' : `${f.symbolMode === 'only' ? 'Only' : 'Skip'}: ${esc((f.symbols || []).join(', ') || 'none listed')}`, '', { go: 'e-symbols', p: { m: p.m }, chev: true })
         + row('Limits', `Open ${f.maxOpen}${f.skipAbove ? `, skip above ${f.skipAbove}` : ''}${f.stopTotal ? `, stop at -${f.stopTotal}` : ''}`, '', { go: 'e-limits', p: { m: p.m }, chev: true })
         + row('Reverse copy', f.reverse ? 'You take the OPPOSITE side of every trade' : 'Off: same side as the master', sw('rev', f.reverse)),
       wire(root) { const b = root.querySelector('[data-f="rev"]'); b.addEventListener('click', () => { const on = b.classList.contains('on'), done = async () => { if (await saveFollow(p.m, { reverse: on })) render(); else render(); };
         if (on) ask('Reverse copy takes the OPPOSITE side of every trade this master makes. If they win you lose, and the other way round. Turn it on?', done); else done(); }); } };
   } };
-  // Symbol chips: the symbols this master traded lately plus the ones he lists on his page, as tappable chips (used by Which symbols and Lot per symbol).
+  // Symbol chips: the symbols this master traded lately plus the ones he lists on his page, as tappable chips (used by Symbols for this master and Lot per symbol).
   const symShort = (v, n = 6) => { const l = symParse(v); return l.length > n ? l.slice(0, n).join(' ') + ` +${l.length - n} more` : l.join(' '); };      // a master's page shows the first few symbols, not all of them
   const SYMMAX = 2000;       // keep in step with LIMITS.symbols in server/copysocial.js
   const symNorm = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9_.]/g, '');
@@ -399,7 +399,7 @@ const CopyTab = (() => {
   };
   S['e-symbols'] = { load: loadProfM, draw(p, d) {
     const f = folOf(p.m); if (!f) return gone;
-    return { sect: 'RULES · EXTRAS', title: 'Which symbols', sub: 'All, only some, or all but some.',
+    return { sect: 'RULES · MORE OPTIONS', title: 'Symbols for this master', sub: 'All, only some, or all but some.',
       body: seg('symbolMode', [['all', 'All'], ['only', 'Only these'], ['skip', 'Skip these']], f.symbolMode) + symBox(d, symParse(f.symbols)) + `<input class="cs-in" data-f="symbols" placeholder="Another symbol, e.g. EURUSD, XAUUSD" value="${esc((f.symbols || []).join(', '))}" autocapitalize="characters" spellcheck="false">`,
       foot: btn('Save', { id: 'ssave' }),
       wire(root) {
@@ -417,7 +417,7 @@ const CopyTab = (() => {
   } };
   S['e-limits'] = { draw(p) {
     const f = folOf(p.m); if (!f) return gone;
-    return { sect: 'RULES · EXTRAS', title: 'Limits', sub: 'Keep one master from taking over.',
+    return { sect: 'RULES · MORE OPTIONS', title: 'Limits', sub: 'Keep one master from taking over.',
       body: row('Most open copies', 'At the same time', stp('maxOpen', f.maxOpen, { min: 1, max: 20, label: 'Most open copies' })) + row('Skip big trades', 'Ignore trades above this size (units, 0 = off)', stp('skipAbove', f.skipAbove, { step: 1000, max: 1e9 }))
         + row('Stop at a total loss', 'Pause this follow when my net result falls to -USD (0 = off)', stp('stopTotal', f.stopTotal, { step: 10, dp: 2, max: 1e6 })),
       foot: btn('Save', { id: 'lsave' }), wire(root) { root.querySelector('#lsave').onclick = async () => { const v = collect(root); if (await saveFollow(p.m, { maxOpen: v.maxOpen, skipAbove: v.skipAbove, stopTotal: v.stopTotal })) popTo('e-list', { m: p.m }); }; } };
@@ -482,7 +482,7 @@ const CopyTab = (() => {
   } };
   S['s-small'] = { draw(p) {
     const f = folOf(p.m); if (!f) return gone;
-    return { sect: 'RULES · TRADE SIZE', title: 'Tiny trades', sub: 'When the size is below the broker\'s smallest size.', step: '5/5',
+    return { sect: 'RULES · TRADE SIZE', title: 'Minimum lot', sub: 'When the size is below the broker\'s smallest size.', step: '5/5',
       body: opt('smallShare', 'skip', 'Skip the trade', 'Do nothing', f.risk.smallShare !== 'min') + opt('smallShare', 'min', 'Round up', 'Use the smallest size', f.risk.smallShare === 'min'),
       foot: btn('Save', { id: 'ssave' }), wire(root) { root.querySelector('#ssave').onclick = async () => { if (await saveFollow(p.m, { risk: { smallShare: collect(root).smallShare || 'skip' } })) { msg = 'Trade size saved.'; toHub(p.m); } }; } };
   } };
@@ -493,8 +493,8 @@ const CopyTab = (() => {
     const own = r.ownSl.mode !== 'off' || r.ownTp.mode !== 'off', ownSum = [r.ownSl.mode !== 'off' ? `stop ${r.ownSl.value}${r.ownSl.mode === 'pct' ? '%' : ' pips'}` : '', r.ownTp.mode !== 'off' ? `target ${r.ownTp.value}${r.ownTp.mode === 'rr' ? 'R' : r.ownTp.mode === 'pct' ? '%' : ' pips'}` : ''].filter(Boolean).join(', ') || 'Not set';
     const R = (key, title, sub, on, to, star) => row(title, sub, sw(key, on), { go: to, p: { m: p.m }, star });
     return { sect: 'RULES · EXITS', title: 'Exits', sub: 'Switch on what you want.',
-      body: R('own', 'Own stop & target', ownSum, own, 'x-own', true) + R('trail', 'Trailing stop', r.trailPips ? `${r.trailPips} pips` : 'Off', r.trailPips > 0, 'x-trail', true) + R('be', 'Break-even', r.beAt ? `At +${r.beAt} pips` : 'Off', r.beAt > 0, 'x-trail', true)
-        + R('partial', 'Partial profit', r.partialPips ? `${r.partialPct}% at +${r.partialPips} pips` : 'Off', r.partialPips > 0, 'x-partial') + R('time', 'Time exit', r.closeAfterHours ? `After ${r.closeAfterHours} hours` : 'Off', r.closeAfterHours > 0, 'x-time') + R('master', 'Master changes', 'Copy their stop and target edits', r.copySlTp, 'x-master'),
+      body: R('own', 'My own SL / TP', ownSum, own, 'x-own', true) + R('trail', 'Trailing stop', r.trailPips ? `${r.trailPips} pips` : 'Off', r.trailPips > 0, 'x-trail', true) + R('be', 'Break-even', r.beAt ? `At +${r.beAt} pips` : 'Off', r.beAt > 0, 'x-trail', true)
+        + R('partial', 'Partial close', r.partialPips ? `${r.partialPct}% at +${r.partialPips} pips` : 'Off', r.partialPips > 0, 'x-partial') + R('time', 'Auto-close after', r.closeAfterHours ? `After ${r.closeAfterHours} hours` : 'Off', r.closeAfterHours > 0, 'x-time') + R('master', 'When the master edits a trade', 'Copy their stop and target edits', r.copySlTp, 'x-master'),
       wire(root) {
         const OFF = { own: { ownSl: { mode: 'off' }, ownTp: { mode: 'off' } }, trail: { trailPips: 0 }, be: { beAt: 0 }, partial: { partialPips: 0 }, time: { closeAfterHours: 0 } };
         const TO = { own: 'x-own', trail: 'x-trail', be: 'x-trail', partial: 'x-partial', time: 'x-time' };
@@ -508,7 +508,7 @@ const CopyTab = (() => {
   } };
   S['x-own'] = { draw(p) {
     const f = folOf(p.m); if (!f) return gone; const r = f.risk, own = r.ownSl.mode !== 'off' || r.ownTp.mode !== 'off' || p.on === 'own', ovr = r.ownSl.override || r.ownTp.override;
-    return { sect: 'RULES · EXITS', title: 'Own stop & target', sub: 'Use yours when the master has none.', step: '1/2',
+    return { sect: 'RULES · EXITS', title: 'My own SL / TP', sub: 'Use yours when the master has none.', step: '1/2',
       body: row('Use my own', 'Stop loss and take profit', sw('on', own), { star: true }) + opt('ovr', 'no', 'Only if master has none', 'Keep his if he sets one', !ovr) + opt('ovr', 'yes', 'Override master\'s', 'Always use mine', ovr),
       foot: btn(`Next ${ico('chev')}`, { id: 'xnext' }),
       wire(root) { root.querySelector('#xnext').onclick = async () => { const v = collect(root);
@@ -536,7 +536,7 @@ const CopyTab = (() => {
   } };
   S['x-trail'] = { draw(p) {
     const f = folOf(p.m); if (!f) return gone; const r = f.risk;
-    return { sect: 'RULES · EXITS', title: 'Lock in profit', sub: 'Two ways to protect a winning trade.',
+    return { sect: 'RULES · EXITS', title: 'Break-even & trailing stop', sub: 'Two ways to protect a winning trade.',
       body: gated('Trailing stop', 'The stop follows price. cTrader trails it on the position itself.', 'trOn', r.trailPips > 0 || p.on === 'trail', stp('trailPips', r.trailPips || DEF.trailPips, { step: 1, dp: 1, max: 10000, unit: 'pips', label: 'Trailing distance' }), { star: true })
         + gated('Break-even', 'Move the stop to entry once the trade is this far in profit.', 'beOn', r.beAt > 0 || p.on === 'be', stp('beAt', r.beAt || DEF.beAt, { step: 1, dp: 1, max: 10000, unit: 'pips', label: 'Break-even trigger' }), { star: true })
         + '<p class="cs-hint">While the trailing stop is on, the master\'s stop loss changes and break-even do not move your stop. Break-even needs a live price connection while the trade is open.</p>',
@@ -545,14 +545,14 @@ const CopyTab = (() => {
   } };
   S['x-partial'] = { draw(p) {
     const f = folOf(p.m); if (!f) return gone; const r = f.risk;
-    return { sect: 'RULES · EXITS', title: 'Take some early', sub: 'Close part, let the rest run.',
+    return { sect: 'RULES · EXITS', title: 'Partial close', sub: 'Close part, let the rest run.',
       body: gated('Partial take profit', 'If closing that share would leave less than the smallest size, nothing is closed.', 'paOn', r.partialPips > 0 || p.on === 'partial', l2('Close', stp('partialPct', r.partialPct || 50, { step: 5, min: 1, max: 99, unit: '%', label: 'Percent to close' })) + l2('At', stp('partialPips', r.partialPips || DEF.partialPips, { step: 1, dp: 1, max: 10000, unit: 'pips', label: 'Pips in profit' }))),
       foot: btn('Save', { id: 'xsave' }),
       wire(root) { root.querySelector('#xsave').onclick = async () => { const v = collect(root); if (await saveFollow(p.m, { risk: { partialPips: v.paOn ? v.partialPips : 0, partialPct: v.partialPct || 50 } })) { msg = 'Saved.'; popTo('x-list', { m: p.m }); } }; } };
   } };
   S['x-time'] = { draw(p) {
     const f = folOf(p.m); if (!f) return gone; const r = f.risk, g = G();
-    return { sect: 'RULES · EXITS', title: 'Time exit', sub: 'Do not hold forever.',
+    return { sect: 'RULES · EXITS', title: 'Auto-close after', sub: 'Do not hold forever.',
       body: gated('Close after', 'Longest a copy stays open', 'tiOn', r.closeAfterHours > 0 || p.on === 'time', stp('closeAfterHours', r.closeAfterHours || DEF.closeAfterHours, { step: 0.5, dp: 1, max: 720, unit: 'hours', label: 'Hours' }))
         + row('Before the weekend', 'Close my copies on Friday before the market closes', sw('wk', g.closeBeforeWeekend)) + row('Before news', 'Close ahead of the news times you list', sw('nw', g.newsClose))
         + `<input class="cs-in" id="newsin" data-f="newsTimes" placeholder="News times, UTC: 2027-01-15 13:30, 2027-02-05 13:30" value="${esc((g.newsTimes || []).join(', '))}" ${g.newsClose ? '' : 'style="display:none"'}>`,
@@ -565,7 +565,7 @@ const CopyTab = (() => {
   } };
   S['x-master'] = { draw(p) {
     const f = folOf(p.m); if (!f) return gone; const r = f.risk;
-    return { sect: 'RULES · EXITS', title: 'Master changes', sub: 'What to do when he edits a trade.',
+    return { sect: 'RULES · EXITS', title: 'When the master edits a trade', sub: 'What to do when he edits a trade.',
       body: row('Copy his stop & target edits', 'When he moves or adds a stop or a target', sw('cs', r.copySlTp)) + row('Mirror partial closes', 'Off: you only close when they close all of it', sw('mp', r.mirrorPartial)),
       foot: btn('Save', { id: 'xsave' }), wire(root) { root.querySelector('#xsave').onclick = async () => { const v = collect(root); if (await saveFollow(p.m, { risk: { copySlTp: !!v.cs, mirrorPartial: !!v.mp } })) popTo('x-list', { m: p.m }); }; } };
   } };
@@ -576,7 +576,7 @@ const CopyTab = (() => {
     const eq = g.equityStopPct ? `Pause at ${g.equityStopPct}% down` : 'Off', pre = [g.maxSlipPips ? `slip ${g.maxSlipPips}p` : '', g.maxSpreadPips ? `spread ${g.maxSpreadPips}p` : ''].filter(Boolean).join(', ') || 'Off',
       acc = [g.minMarginLevel ? `margin ${g.minMarginLevel}%` : '', g.maxLeverage ? `leverage ${g.maxLeverage}x` : ''].filter(Boolean).join(', ') || 'Off', day = [g.dailyLoss ? `loss -${g.dailyLoss}` : '', g.dailyProfit ? `profit +${g.dailyProfit}` : ''].filter(Boolean).join(', ') || 'Off',
       pace = [g.maxTradesDay ? `${g.maxTradesDay} a day` : '', g.cooldownLosses ? `rest after ${g.cooldownLosses} losses` : ''].filter(Boolean).join(', ') || 'Off', hrs = [(g.sessions || []).length ? g.sessions.map((s) => (SESS.find((x) => x[0] === s) || [0, s])[1]).join(' + ') : '', g.skipWeekends ? 'no weekends' : ''].filter(Boolean).join(', ') || 'Any time';
-    return { sect: 'RULES · PROTECTION', title: 'Protection', sub: 'For your whole account.', body: R('p-equity', 'Equity stop', eq, true) + R('p-trade', 'Before each trade', pre, true) + R('p-acct', 'Account safety', acc, true) + R('p-daily', 'Daily limits', day) + R('p-pace', 'Pace', pace) + R('p-hours', 'Trading hours', hrs) };
+    return { sect: 'RULES · PROTECTION', title: 'Protection', sub: 'For your whole account.', body: R('p-equity', 'Equity stop', eq, true) + R('p-trade', 'Trade filters', pre, true) + R('p-acct', 'Margin & leverage', acc, true) + R('p-daily', 'Daily limits', day) + R('p-pace', 'Loss streak pause', pace) + R('p-hours', 'Sessions', hrs) };
   } };
   const pback = (p) => popTo('p-list', p);
   S['p-equity'] = { draw(p) {
@@ -588,14 +588,14 @@ const CopyTab = (() => {
   } };
   S['p-trade'] = { draw(p) {
     const g = G();
-    return { sect: 'PROTECTION', title: 'Before each trade', sub: 'Skip a copy if the market is not right.',
+    return { sect: 'PROTECTION', title: 'Trade filters', sub: 'Skip a copy if the market is not right.',
       body: row('Max slippage', 'Skip if the market moved this far from the master\'s entry. 0 = off', stp('maxSlipPips', g.maxSlipPips, { step: 0.5, dp: 1, max: 10000, unit: 'pips', label: 'Max slippage' }), { star: true }) + row('Max spread', 'Skip when the spread is wider. 0 = off', stp('maxSpreadPips', g.maxSpreadPips, { step: 0.5, dp: 1, max: 10000, unit: 'pips', label: 'Max spread' }))
         + '<p class="cs-hint">Copies land a moment after the master. The slippage guard needs a price reading at that time; if none arrives the trade is skipped.</p>',
       foot: btn('Save', { id: 'psave' }), wire(root) { root.querySelector('#psave').onclick = async () => { if (await saveGuard(collect(root))) pback(p); }; } };
   } };
   S['p-acct'] = { draw(p) {
     const g = G();
-    return { sect: 'PROTECTION', title: 'Account safety', sub: 'Keep your margin and leverage in check.',
+    return { sect: 'PROTECTION', title: 'Margin & leverage', sub: 'Keep your margin and leverage in check.',
       body: row('Margin guard', 'Skip new copies when margin level is below this %. 0 = off', stp('minMarginLevel', g.minMarginLevel, { step: 10, max: 100000, unit: '%', label: 'Margin level' }), { star: true }) + row('Free margin', 'Skip when free margin is below this % of equity. 0 = off', stp('minFreeMarginPct', g.minFreeMarginPct, { step: 5, max: 100, unit: '%', label: 'Free margin' }))
         + row('Leverage cap', 'Skip once open positions reach this many times your equity. 0 = off', stp('maxLeverage', g.maxLeverage, { step: 1, dp: 1, max: 1000, unit: 'x', label: 'Leverage cap' })),
       foot: btn('Save', { id: 'psave' }), wire(root) { root.querySelector('#psave').onclick = async () => { if (await saveGuard(collect(root))) pback(p); }; } };
@@ -608,14 +608,14 @@ const CopyTab = (() => {
   } };
   S['p-pace'] = { draw(p) {
     const g = G();
-    return { sect: 'PROTECTION', title: 'Pace', sub: 'Slow down when it is not your day.',
+    return { sect: 'PROTECTION', title: 'Loss streak pause', sub: 'Slow down when it is not your day.',
       body: row('Copies per day', 'Most copies opened per day. 0 = off', stp('maxTradesDay', g.maxTradesDay, { max: 200, label: 'Copies per day' })) + row('Rest after losses', 'After this many losses in a row. 0 = off', stp('cooldownLosses', g.cooldownLosses, { max: 20, label: 'Losses in a row' }))
         + row('Rest length', 'No new copies for this long', stp('cooldownMin', g.cooldownMin || 60, { step: 10, min: 1, max: 1440, unit: 'min', label: 'Minutes' })),
       foot: btn('Save', { id: 'psave' }), wire(root) { root.querySelector('#psave').onclick = async () => { if (await saveGuard(collect(root))) pback(p); }; } };
   } };
   S['p-hours'] = { draw(p) {
     const g = G();
-    return { sect: 'PROTECTION', title: 'Trading hours', sub: 'Copy only in these sessions. None picked means any time (UTC).',
+    return { sect: 'PROTECTION', title: 'Sessions', sub: 'Copy only in these sessions. None picked means any time (UTC).',
       body: `<div class="cs-chips">${SESS.map(([k, n]) => `<button type="button" class="cs-chip${(g.sessions || []).includes(k) ? ' on' : ''}" data-ses="${k}">${n}</button>`).join('')}</div>` + row('Skip weekends', 'Nothing from Friday 21:00 to Sunday 22:00 UTC', sw('skipWeekends', g.skipWeekends)),
       foot: btn('Save', { id: 'psave' }), wire(root) { root.querySelector('#psave').onclick = async () => { const v = collect(root), ses = [...root.querySelectorAll('[data-ses].on')].map((c) => c.dataset.ses); if (await saveGuard({ sessions: ses, skipWeekends: !!v.skipWeekends })) pback(p); }; } };
   } };
@@ -623,7 +623,7 @@ const CopyTab = (() => {
   // ---------------------------------------------------------------- live ops
   const lagTxt = (ms) => (ms === null || ms === undefined ? '' : ` &middot; ${sec(ms)} after them`);
   S.ops = { draw() {
-    return { sect: 'COPY TRADING · LIVE', title: 'Open copies', sub: 'Offers and open copies. Updates every few seconds.', body: '<div id="opsbody"><p class="cs-hint">Loading...</p></div>', foot: '<div id="opsfoot"></div>',
+    return { sect: 'COPY TRADING · LIVE', title: 'Open copies', sub: 'Copy offers and open copies. Updates every few seconds.', body: '<div id="opsbody"><p class="cs-hint">Loading...</p></div>', foot: '<div id="opsfoot"></div>',
       wire(root) {
         const body = root.querySelector('#opsbody'), foot = root.querySelector('#opsfoot');
         const paint = (a) => {
@@ -633,8 +633,8 @@ const CopyTab = (() => {
             + open.map((c) => `<div class="cs-mc"><div class="cs-trade"><span class="cs-side ${String(c.type).toUpperCase() === 'BUY' ? 'b' : 's'}">${esc(c.type)}</span><b>${esc(c.symbol)}</b>${c.reversed ? '<small>reversed</small>' : ''}</div>
               <p class="cs-hint">${esc(c.masterName)} &middot; volume ${c.volume / 100} &middot; ${esc(c.account)}${lagTxt(c.lagMs)}${c.state === 'close_failed' ? ' &middot; <span class="down">could not close yet, retrying</span>' : ''}</p>
               ${c.note ? `<div class="cs-quote">&ldquo;${esc(c.note)}&rdquo;</div>` : ''}<button class="cs-btn ghost" data-close="${esc(c.key)}">Close now</button></div>`).join('')
-            + (offers.length || open.length ? '' : '<p class="cs-empty">Nothing right now. Offers from masters you follow in manual mode, and your open copies, show up here.</p>')
-            + `<p class="cs-hint">Today's losses on copies: ${a.lostToday.toFixed(2)} USD &middot; closed ${a.closed.demo} demo, ${a.closed.live} live</p>` + row('Recent results', 'What was copied, skipped or failed', '', { go: 'ops-recent', chev: true });
+            + (offers.length || open.length ? '' : '<p class="cs-empty">Nothing right now. Copy offers from masters you follow in manual mode, and your open copies, show up here.</p>')
+            + `<p class="cs-hint">Today's losses on copies: ${a.lostToday.toFixed(2)} USD &middot; closed ${a.closed.demo} demo, ${a.closed.live} live</p>` + row('Copy history', 'What was copied, skipped or failed', '', { go: 'ops-recent', chev: true });
           foot.innerHTML = offers.length || open.length ? btn(`${ico('x')}Close all copies`, { id: 'panic', cls: 'danger' }) + lnk('Close all and pause everything', 'panicp') : '';
           wire(body);
           body.querySelectorAll('[data-copy]').forEach((b) => b.onclick = async () => { b.disabled = true; await call('/api/copy/offer', { offer: b.dataset.copy }); tick(); });
@@ -651,7 +651,7 @@ const CopyTab = (() => {
   } };
   S['ops-recent'] = { load: () => api('/api/copy/activity'), draw(p, a) {
     const rec = a ? a.recent : [];
-    return { sect: 'COPY TRADING · LIVE', title: 'Recent results', sub: 'Copied, skipped or failed.',
+    return { sect: 'COPY TRADING · LIVE', title: 'Copy history', sub: 'Copied, skipped or failed.',
       body: rec.length ? rec.map((r) => r.state === 'closed' ? row(`${esc(r.masterName)} ${esc(r.symbol)}`, `${esc(r.account)} account${lagTxt(r.lagMs)}`, `<b class="cs-val ${r.profit !== null && r.profit < 0 ? 'down' : 'up'}">${r.profit === null ? 'closed' : money(r.profit)}</b>`)
         : row(`${r.state === 'failed' ? 'Could not copy' : 'Skipped'} ${esc(r.masterName)} ${esc(r.symbol || '')}`, esc(r.reason || ''))).join('') : '<p class="cs-empty">No results yet.</p>' };
   } };
@@ -680,7 +680,7 @@ const CopyTab = (() => {
   } };
   // Symbols settings: every symbol cTrader offers, grouped by index (asset class) and sub-index (category), with how many are on in each. With "Copy only these symbols" on,
   // a master's trade on any other symbol is skipped (for every master you follow).
-  // Shared symbol picker: every symbol cTrader offers, grouped by index and sub-index, each with an on/off switch. Used by Profile > Symbols and by Master profile > Your page.
+  // Shared symbol picker: every symbol cTrader offers, grouped by index and sub-index, each with an on/off switch. Used by Profile > Symbols and by Master profile > Public profile.
   // onPick() runs when the person switches something on. Returns the Set of symbols that are on.
   const symPickerHtml = (d) => '<div id="symbody">' + (d ? '' : note('The list of cTrader symbols could not be loaded. Link cTrader under Linked accounts, then open this page again. You can still type a symbol in the box.'))
     + '<input class="cs-in" id="symq" type="search" placeholder="Search, or type a symbol" autocomplete="off" autocapitalize="characters" spellcheck="false">'
@@ -767,7 +767,7 @@ const CopyTab = (() => {
   S.roles = { draw() {
     const mm = me.master;
     return { sect: 'COPY TRADING · PROFILE', title: 'Roles', sub: 'What do you want to do?',
-      body: row('Follower', 'Copy masters', sw('fol', me.follower)) + row('Master', 'Let others copy you', sw('mas', !!mm)) + note('Trades the app copies for you stay with you, unless you switch on Copied trades under Master profile.', 'ok'),
+      body: row('Follower', 'Copy masters', sw('fol', me.follower)) + row('Master', 'Let others copy you', sw('mas', !!mm)) + note('Trades the app copies for you stay with you, unless you switch on Re-share copied trades under Master profile.', 'ok'),
       wire(root) {
         root.querySelector('[data-f="fol"]').addEventListener('click', (e) => { const on = e.currentTarget.classList.contains('on');
           if (on) setRole('follower', true).then(render); else ask('Switch off the follower role? Your follows are kept but stop working.', async () => { await setRole('follower', false); render(); }); if (!on) render(); });
@@ -775,7 +775,7 @@ const CopyTab = (() => {
           if (on) setRole('master', true, mfields(null)).then(render); else ask('Switch off the master role? Followers stay linked but nothing is copied from you.', async () => { await setRole('master', false); render(); }); if (!on) render(); });
       } };
   } };
-  const NOTES = [['opened', 'Copies opened'], ['closed', 'Copies closed'], ['skipped', 'Skipped trades'], ['errors', 'Problems'], ['notes', 'Master notes'], ['master', 'Followers and requests']];
+  const NOTES = [['opened', 'Copies opened'], ['closed', 'Copies closed'], ['skipped', 'Skipped trades'], ['errors', 'Errors & failed copies'], ['notes', 'Trade comments'], ['master', 'Followers and requests']];
   S.alerts = { draw() {
     return { sect: 'COPY TRADING · PROFILE', title: 'Notifications', sub: 'Telegram messages.', body: NOTES.map(([k, n]) => row(n, '', sw('n:' + k, me.notify[k]))).join(''),
       wire(root) { root.querySelectorAll('.cs-sw').forEach((b) => b.addEventListener('click', async () => { const k = b.dataset.f.slice(2), on = b.classList.contains('on'); if (await call('/api/copy/notify', { [k]: on })) await loadMe(); else render(); })); } };
@@ -788,9 +788,9 @@ const CopyTab = (() => {
       wire(root) { root.querySelector('#mon').onclick = async () => { if (await setRole('master', true, mfields(null))) render(); }; } };
     const ru = mm.rules || {};
     return { sect: 'COPY TRADING · MASTER PROFILE', title: 'Master profile', sub: mm.sharingPaused ? '<span class="down">Sharing is paused</span>' : `${mm.followers} follower${mm.followers === 1 ? '' : 's'}`,
-      body: tile('m-page', {}, 'id', 'Your page', esc(mm.headline || 'Headline, about, style')) + tile('m-symbols', {}, 'scope', 'Instruments I trade', symParse(mm.symbols).length ? `${symParse(mm.symbols).length} on, followers see them` : 'Switch on the ones you trade') + tile('m-who', {}, 'users', 'Who can follow', `${mm.open ? 'Taking new followers' : 'Closed'}, ${mm.approval ? 'you approve each' : 'anyone'}`)
-        + tile('m-sl', {}, 'shield', 'Safety terms', ru.requireSl === 'off' ? 'No stop loss rule' : ru.requireSl === 'block' ? 'Stop loss required' : 'Stop loss flagged') + tile('m-promise', {}, 'flag', 'Risk limits', ru.declaredDdPct ? `Drawdown up to ${ru.declaredDdPct}%` : 'Drawdown, open trades, lot size')
-        + tile('m-pass', {}, 'link', 'Copied trades', ru.passOn ? 'Shared with my followers' : 'Kept to myself') + tile('m-requests', {}, 'bell', 'Follow requests', mm.requests.length ? `${mm.requests.length} waiting` : 'None waiting', mm.requests.length ? String(mm.requests.length) : '') + tile('m-notes', {}, 'pulse', 'Trade comments', 'Tell followers why'),
+      body: tile('m-page', {}, 'id', 'Public profile', esc(mm.headline || 'Headline, about, style')) + tile('m-symbols', {}, 'scope', 'Instruments I trade', symParse(mm.symbols).length ? `${symParse(mm.symbols).length} on, followers see them` : 'Switch on the ones you trade') + tile('m-who', {}, 'users', 'Follower settings', `${mm.open ? 'Taking new followers' : 'Closed'}, ${mm.approval ? 'you approve each' : 'anyone'}`)
+        + tile('m-sl', {}, 'shield', 'Follower protection', ru.requireSl === 'off' ? 'No stop loss rule' : ru.requireSl === 'block' ? 'Stop loss required' : 'Stop loss flagged') + tile('m-promise', {}, 'flag', 'Risk limits', ru.declaredDdPct ? `Drawdown up to ${ru.declaredDdPct}%` : 'Drawdown, open trades, lot size')
+        + tile('m-pass', {}, 'link', 'Re-share copied trades', ru.passOn ? 'Shared with my followers' : 'Kept to myself') + tile('m-requests', {}, 'bell', 'Pending followers', mm.requests.length ? `${mm.requests.length} waiting` : 'None waiting', mm.requests.length ? String(mm.requests.length) : '') + tile('m-notes', {}, 'pulse', 'Trade comments', 'Tell followers why'),
       foot: btn(`${ico('share')}Share my page`, { id: 'mshare', cls: 'ghost' }) + lnk('Switch off the master role', 'moff'),
       wire(root) {
         root.querySelector('#mshare').onclick = async () => { try { const p = await api('/api/copy/master?id=' + me.id); share(p.shareUrl, me.name); } catch (e) { flash(e.message); } };
@@ -799,7 +799,7 @@ const CopyTab = (() => {
   } };
   S['m-page'] = { draw() {
     const mm = me.master; if (!mm) return gone;
-    return { sect: 'MASTER PROFILE', title: 'Your page', sub: 'What others see first.',
+    return { sect: 'MASTER PROFILE', title: 'Public profile', sub: 'What others see first.',
       body: `${lab('Headline')}<input class="cs-in" data-f="headline" maxlength="80" placeholder="e.g. gold scalper, tight stops" value="${esc(mm.headline)}">${lab('About your trading')}<textarea class="cs-in" data-f="bio" maxlength="200" rows="3" placeholder="Strategy, hours, risk habits">${esc(mm.bio)}</textarea>`
         + lab('Style') + seg('style', [['', 'Not set'], ...Object.entries(STYLES)], mm.style, { wrap: true }),
       foot: btn('Save', { id: 'msave' }), wire(root) { root.querySelector('#msave').onclick = async () => { const v = collect(root); if (await setRole('master', true, mfields(mm, { headline: v.headline, bio: v.bio, style: v.style }))) { msg = 'Saved.'; popTo('m-hub'); } }; } };
@@ -827,7 +827,7 @@ const CopyTab = (() => {
   } };
   S['m-who'] = { draw() {
     const mm = me.master; if (!mm) return gone;
-    return { sect: 'MASTER PROFILE', title: 'Who can follow', sub: 'Shown on your page.',
+    return { sect: 'MASTER PROFILE', title: 'Follower settings', sub: 'Shown on your public profile.',
       body: lab('Followers copy your') + seg('feed', [['demo', 'Demo trades'], ['live', 'Live trades']], mm.feed) + row('Taking new followers', '', sw('open', mm.open)) + row('I approve each one', '', sw('approval', mm.approval)) + row('Follower limit', '0 = no limit', stp('maxFollowers', mm.maxFollowers, { step: 10, max: 10000, label: 'Follower limit' })),
       foot: btn('Save', { id: 'msave' }),
       wire(root) { root.querySelector('#msave').onclick = () => { const v = collect(root), go2 = async () => { if (await setRole('master', true, mfields(mm, { feed: v.feed, open: !!v.open, approval: !!v.approval, maxFollowers: v.maxFollowers }))) { msg = 'Saved.'; popTo('m-hub'); } };
@@ -846,7 +846,7 @@ const CopyTab = (() => {
   } };
   S['m-terms'] = { draw() {
     const mm = me.master; if (!mm) return gone; const ru = mm.rules;
-    return { sect: 'MASTER PROFILE', title: 'Who can follow', sub: 'Shown on your page. It does not block anyone.', step: '2/2',
+    return { sect: 'MASTER PROFILE', title: 'Follower requirements', sub: 'Shown on your public profile. It does not block anyone.', step: '2/2',
       body: row('Smallest follower balance', 'You recommend. 0 = not shown', stp('minBalance', ru.minBalance, { step: 50, max: 1e9, label: 'Smallest balance' }), { star: true }) + row('Leverage you recommend', '1:N. 0 = not shown', stp('recLeverage', ru.recLeverage, { step: 10, max: 3000, label: 'Leverage' }), { star: true }),
       foot: btn('Save', { id: 'msave' }), wire(root) { root.querySelector('#msave').onclick = async () => { if (await saveRules(collect(root))) { msg = 'Saved.'; popTo('m-hub'); } }; } };
   } };
@@ -870,14 +870,14 @@ const CopyTab = (() => {
   } };
   S['m-pass'] = { draw() {
     const mm = me.master; if (!mm) return gone; const ru = mm.rules;
-    return { sect: 'MASTER PROFILE', title: 'Copied trades', sub: 'Trades you copy from other masters.',
-      body: row('Share them with my followers', 'Followers copy them too, and see a note saying who you copied', sw('on', ru.passOn)) + '<p class="cs-hint">Your followers treat these like your own trades: their rules apply, and so do your page limits (stop loss rule, max lot, open trades, paused sharing). Closing works the same way. A trade is never passed back to a master it came through, so two masters who copy each other cannot loop. Off: only trades you make yourself are shared.</p>'
+    return { sect: 'MASTER PROFILE', title: 'Re-share copied trades', sub: 'Trades you copy from other masters.',
+      body: row('Share them with my followers', 'Followers copy them too, and see a note saying who you copied', sw('on', ru.passOn)) + '<p class="cs-hint">Your followers treat these like your own trades: their rules apply, and so do your public profile limits (stop loss rule, max lot, open trades, paused sharing). Closing works the same way. A trade is never passed back to a master it came through, so two masters who copy each other cannot loop. Off: only trades you make yourself are shared.</p>'
         + (me.follower ? '' : note('You are not following anyone yet. Switch on the follower role under Roles to copy other masters.')),
       foot: btn('Save', { id: 'msave' }), wire(root) { root.querySelector('#msave').onclick = async () => { if (await saveRules({ passOn: !!collect(root).on })) { msg = 'Saved.'; popTo('m-hub'); } }; } };
   } };
   S['m-requests'] = { draw() {
     const mm = me.master; if (!mm) return gone;
-    return { sect: 'MASTER PROFILE', title: 'Follow requests', sub: mm.approval ? 'People waiting for your answer.' : 'Only needed when you approve each follower.',
+    return { sect: 'MASTER PROFILE', title: 'Pending followers', sub: mm.approval ? 'People waiting for your answer.' : 'Only needed when you approve each follower.',
       body: mm.requests.length ? mm.requests.map((r) => `<div class="cs-mc"><div class="cs-hd">${avatar()}<span class="cs-tx"><b>${esc(r.name)}</b></span></div><div class="cs-two"><button class="cs-btn" data-approve="${r.follower}">Approve</button><button class="cs-btn ghost" data-decline="${r.follower}">Decline</button></div></div>`).join('') : '<p class="cs-empty">No requests waiting.</p>',
       wire(root) {
         root.querySelectorAll('[data-approve]').forEach((b) => b.onclick = async () => { if (await call('/api/copy/approve', { follower: Number(b.dataset.approve) })) refresh(); });
