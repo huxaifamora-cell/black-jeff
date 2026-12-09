@@ -324,13 +324,29 @@ const CopyTab = (() => {
     const f = fl();
     const card = (x) => `<div class="cs-mc"><div class="cs-hd">${avatar()}<span class="cs-tx" data-go="profile" data-p="${P({ id: x.master })}"><b>${esc(x.name)}</b><span>${x.copied ? `net <i class="${x.net >= 0 ? 'up' : 'down'}">${money(x.net)} USD</i>` : 'No closed copies yet'}</span></span>
       <span class="cs-pw"><button type="button" class="cs-sw${x.paused ? '' : ' on'}" role="switch" data-pm="${x.master}"></button><small>${x.paused ? 'PAUSED' : 'COPYING'}</small></span></div>
+      <div class="cs-chips" role="group" aria-label="Copy mode"><button type="button" class="cs-chip${x.mode === 'auto' ? '' : ' on'}" data-md="manual" data-m="${x.master}" aria-pressed="${x.mode === 'auto' ? 'false' : 'true'}">You tap Copy</button><button type="button" class="cs-chip${x.mode === 'auto' ? ' on' : ''}" data-md="auto" data-m="${x.master}" aria-pressed="${x.mode === 'auto' ? 'true' : 'false'}">Automatic</button></div>
       <button class="cs-btn ghost" data-go="hub" data-p="${P({ m: x.master })}">Rules ${ico('chev')}</button></div>`;
-    return { sect: 'COPY OPS · FOLLOWING', title: 'My follows', sub: f.length ? 'Tap Rules to change how you copy.' : 'Nobody yet.',
-      body: f.length ? f.map(card).join('') : `<p class="cs-empty">You are not following anyone yet.</p>${btn('Find a master', { id: 'ffind' })}`,
+    const allBar = f.length > 1 ? `<p class="cs-lab">All masters</p><div class="cs-chips"><button type="button" class="cs-chip${f.every((x) => x.mode !== 'auto') ? ' on' : ''}" data-mall="manual">All: You tap Copy</button><button type="button" class="cs-chip${f.every((x) => x.mode === 'auto') ? ' on' : ''}" data-mall="auto">All: Automatic</button></div>` : '';
+    return { sect: 'COPY OPS · FOLLOWING', title: 'My follows', sub: f.length ? 'Switch manual or automatic any time. Tap Rules for the rest.' : 'Nobody yet.',
+      body: f.length ? allBar + f.map(card).join('') : `<p class="cs-empty">You are not following anyone yet.</p>${btn('Find a master', { id: 'ffind' })}`,
       foot: f.length ? btn(f.every((x) => x.paused) ? 'Resume all' : 'Pause all', { id: 'fpall', cls: 'ghost' }) : '',
       wire(root) {
         const find = root.querySelector('#ffind'); if (find) find.onclick = () => go('discover');
         root.querySelectorAll('[data-pm]').forEach((b) => b.addEventListener('click', async () => { const on = b.classList.contains('on'); if (await call('/api/copy/pause', { master: Number(b.dataset.pm), paused: !on })) refresh(); else render(); }));
+        // Manual or automatic, switched right here (the same setting as Rules > Mode & account). Going automatic asks first, because trades are then placed without a tap.
+        const setMode = async (ms, mode) => { let ok = true; for (const m of ms) if (!(await saveFollow(m, { mode }))) ok = false; if (ok) msg = mode === 'auto' ? 'Automatic copying is on.' : 'Back to manual: you tap Copy.'; render(); };
+        root.querySelectorAll('[data-md]').forEach((b) => b.addEventListener('click', () => {
+          const m = Number(b.dataset.m), mode = b.dataset.md, cur = f.find((x) => x.master === m);
+          if (!cur || cur.mode === mode) return;
+          if (mode === 'auto') return ask(`Automatic copying places ${cur.name}'s trades on your account without asking. Continue?`, () => setMode([m], 'auto'));
+          setMode([m], 'manual');
+        }));
+        root.querySelectorAll('[data-mall]').forEach((b) => b.addEventListener('click', () => {
+          const mode = b.dataset.mall, todo = f.filter((x) => (x.mode === 'auto') !== (mode === 'auto')).map((x) => x.master);
+          if (!todo.length) return;
+          if (mode === 'auto') return ask('Automatic copying places every master\'s trades on your account without asking. Continue?', () => setMode(todo, 'auto'));
+          setMode(todo, 'manual');
+        }));
         const pa = root.querySelector('#fpall'); if (pa) pa.onclick = async () => { if (await call('/api/copy/pause', { paused: !f.every((x) => x.paused) })) refresh(); };
       } };
   } };
