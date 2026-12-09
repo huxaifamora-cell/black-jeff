@@ -44,6 +44,18 @@ export function pickBalance(x, key = '', depth = 0) {
   for (const [k, v] of entries) { const r = pickBalance(v, k, depth + 1); if (r) return { balance: r.balance, currency: r.currency || cur }; }
   return null;
 }
+// The USD-converted balance of one wallet entry (the wallet call asks for conversion_currency=USD). Where Deriv puts it is not confirmed from here, so this
+// looks in the likely places: a flat field, a "converted" object, or inside "balances" (a USD element, a USD key, or a key that says converted). null when none.
+const asUsd = (x) => { const r = pickBalance(x); return r && (!r.currency || /^USD/i.test(r.currency)) && r.balance >= 0 ? r.balance : null; };
+export function pickUsd(a) {
+  if (!a || typeof a !== 'object') return null;
+  for (const k of ['converted_balance', 'balance_converted', 'balance_in_usd', 'usd_balance', 'balance_usd', 'conversion_balance', 'converted_amount']) { const n = num(a[k]); if (n !== null && n >= 0) return n; }
+  for (const k of ['converted', 'conversion', 'converted_balances', 'converted_balance_in_usd']) if (a[k] != null) { const n = asUsd(a[k]); if (n !== null) return n; }
+  const b = a.balances;
+  if (Array.isArray(b)) { for (const el of b) if (el && typeof el === 'object' && /^USD$/i.test(String(el.currency || el.currency_code || ''))) { const n = asUsd(el); if (n !== null) return n; } }
+  else if (b && typeof b === 'object') for (const [k, v] of Object.entries(b)) if (/convert|conversion/i.test(k) || /^usd$/i.test(k)) { const n = asUsd(v); if (n !== null) return n; }
+  return null;
+}
 export function walletAccounts(body) {
   const arr = Array.isArray(body) ? body : (body && (body.data && body.data.wallets) || body && body.wallets || body && body.data || body && body.accounts) || [];
   const out = [];
@@ -55,7 +67,9 @@ export function walletAccounts(body) {
     let balance = num(a.balance), currency = String(a.currency || '').slice(0, 10);
     if (balance === null && a.balances != null) { const b = pickBalance(a.balances); if (b) { balance = b.balance; currency = currency || b.currency; } }
     if (!id || balance === null) continue;
-    out.push({ id, type: demo ? 'demo' : 'live', currency, balance });
+    const row = { id, type: demo ? 'demo' : 'live', currency, balance };
+    if (!demo && currency.toUpperCase() !== 'USD') { const usd = pickUsd(a); if (usd !== null) row.usd = usd; }   // a non-USD wallet carries its dollar value so the rank can count it
+    out.push(row);
   }
   return out;
 }

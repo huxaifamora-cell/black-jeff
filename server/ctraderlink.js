@@ -41,10 +41,36 @@ export function matchSymbols(list, text) {
 }
 const symbolList = (res) => ((res && res.payload && res.payload.symbol) || []).map((x) => ({ id: Number(x.symbolId), name: String(x.symbolName || ''), description: String(x.description || ''), ...(x.symbolCategoryId ? { categoryId: Number(x.symbolCategoryId) } : {}) }));
 
+// Dollar value of one unit of an asset, from the broker's own prices: the broker names the chain of symbols that leads from the asset to USD
+// (SYMBOLS_FOR_CONVERSION), and each symbol's latest hourly close gives the price. A symbol is multiplied when the asset is its base, divided when it is its quote.
+// null when the broker has no chain or no recent price (the account then simply does not count for the rank).
+const FX_SCALE = 100000, FX_TTL_MS = 10 * 60_000;
+export async function rateToUsd(ses, acct, fromId, usdId, nowMs) {
+  if (String(fromId) === String(usdId)) return 1;
+  const r = await ses.ask(PT.SYMBOLS_FOR_CONVERSION_REQ, { ctidTraderAccountId: acct, firstAssetId: fromId, lastAssetId: usdId }, 8000);
+  const chain = isError(r) ? [] : (r.payload.symbol || []);
+  if (!chain.length || chain.length > 4) return null;
+  let cur = String(fromId), rate = 1;
+  for (const s of chain) {
+    const tb = await ses.ask(PT.GET_TRENDBARS_REQ, { ctidTraderAccountId: acct, fromTimestamp: nowMs - 5 * 86400000, toTimestamp: nowMs, period: 9, symbolId: s.symbolId, count: 3 }, 10000);
+    if (isError(tb)) return null;
+    const bars = (tb.payload.trendbar || []).filter((b) => Number.isFinite(Number(b.low)));
+    if (!bars.length) return null;
+    const last = bars.reduce((m, b) => (Number(b.utcTimestampInMinutes) > Number(m.utcTimestampInMinutes) ? b : m));
+    const price = (Number(last.low) + Number(last.deltaClose || 0)) / FX_SCALE;
+    if (!(price > 0)) return null;
+    if (String(s.baseAssetId) === cur) { rate *= price; cur = String(s.quoteAssetId); }
+    else if (String(s.quoteAssetId) === cur) { rate /= price; cur = String(s.baseAssetId); }
+    else return null;
+  }
+  return cur === String(usdId) && rate > 0 ? rate : null;
+}
+
 export class CTraderLink {
   constructor({ clientId = '', clientSecret = '', redirect = '', key = '', scope = 'accounts', now = () => Date.now(), fetchImpl = (...a) => fetch(...a), wsImpl = globalThis.WebSocket,
     urlFor = hostFor, ttlMs = 10 * 60 * 1000 } = {}) {
     Object.assign(this, { clientId, clientSecret, redirect, key, scope, now, fetchImpl, wsImpl, urlFor, ttlMs });
+    this.fxcache = new Map();      // "broker:asset id" -> { at, rate }   (dollar value of one unit of an account currency)
     this.pending = new Map();   // nonce -> { tgId, exp }   one-time, 10 minutes
     this.links = new Map();     // Telegram id -> { enc, expiresAt, linkedAt }   enc = encrypted JSON { a: access token, r: refresh token }
     this.cache = new Map();
@@ -267,7 +293,18 @@ export class CTraderLink {
             try {      // the account's currency = the name of its deposit asset (needed by the rank by live balance, whose targets are in USD)
               if (t.depositAssetId !== undefined && t.depositAssetId !== null) {
                 const al = await ses.ask(PT.ASSET_LIST_REQ, { ctidTraderAccountId: a.ctidTraderAccountId }, 5000);
-                if (!isError(al)) { const as = (al.payload.asset || []).find((x) => String(x.assetId) === String(t.depositAssetId)); if (as && as.name) row.currency = String(as.name).toUpperCase(); }
+                if (!isError(al)) {
+                  const assets = al.payload.asset || [], as = assets.find((x) => String(x.assetId) === String(t.depositAssetId));
+                  if (as && as.name) row.currency = String(as.name).toUpperCase();
+                  // A live account held in another currency counts for the rank by its dollar value (the broker's own prices, kept 10 minutes).
+                  const usdAsset = assets.find((x) => String(x.name || '').toUpperCase() === 'USD');
+                  if (row.live && row.currency && row.currency !== 'USD' && usdAsset) {
+                    const fk = `${a.brokerTitleShort || ''}:${t.depositAssetId}`, fh = this.fxcache.get(fk);
+                    let rate = fh && this.now() - fh.at < FX_TTL_MS ? fh.rate : undefined;
+                    if (rate === undefined) { try { rate = await rateToUsd(ses, a.ctidTraderAccountId, t.depositAssetId, usdAsset.assetId, this.now()); } catch { rate = null; } if (rate !== null) this.fxcache.set(fk, { at: this.now(), rate }); }
+                    if (rate && Number.isFinite(row.balance)) row.usd = Math.round(row.balance * rate * 100) / 100;
+                  }
+                }
               }
             } catch { /* no currency: shown without one */ }
           }

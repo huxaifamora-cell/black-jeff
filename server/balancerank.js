@@ -12,16 +12,24 @@ export function balanceXp(usd) {
   return xp;
 }
 
-// The same for cTrader: the row has `live` (true/false) and `currency` (read from the account's deposit asset). An account whose currency is unknown does not count.
+// What one LIVE account is worth in dollars. A USD account counts as it is. An account in another currency counts through `usd`, its balance already converted
+// to dollars by the platform (Deriv's wallet answer carries it; for cTrader the link converts it with the broker's own rates). No usable `usd` = it does not count,
+// so a missing rate can never invent a rank. Demo accounts never count.
+function accountUsd(balance, currency, usd) {
+  if (String(currency || '').toUpperCase() === 'USD') return Number.isFinite(balance) ? balance : 0;
+  return Number.isFinite(usd) && usd > 0 ? usd : 0;
+}
+
+// The same for cTrader: the row has `live` (true/false), `currency` (read from the account's deposit asset) and, for a non-USD account, `usd`.
 export function ctLiveUsd(accounts) {
   let t = 0;
-  for (const a of Array.isArray(accounts) ? accounts : []) if (a && a.live === true && String(a.currency || '').toUpperCase() === 'USD' && Number.isFinite(a.balance)) t += a.balance;
+  for (const a of Array.isArray(accounts) ? accounts : []) if (a && a.live === true) t += accountUsd(a.balance, a.currency, a.usd);
   return t;
 }
 
-// Total of the person's LIVE accounts held in USD (demo accounts and other currencies do not count: the targets are in dollars).
+// Total of the person's LIVE Deriv accounts in dollars (demo accounts never count; a wallet in another currency counts by its USD-converted figure).
 export function liveUsd(accounts) {
   let t = 0;
-  for (const a of Array.isArray(accounts) ? accounts : []) if (a && a.type === 'live' && a.currency === 'USD' && Number.isFinite(a.balance)) t += a.balance;
+  for (const a of Array.isArray(accounts) ? accounts : []) if (a && a.type === 'live') t += accountUsd(a.balance, a.currency, a.usd);
   return t;
 }
