@@ -681,7 +681,7 @@ async function renderRank() {
   const pct = nx && !held ? Math.min(100, Math.round((s.xp - cur) / (nx[1] - cur) * 100)) : 100;
   const name = rkName();
   const m = (t, d, p, btn, id, ic, frac) => `<div class="card"><h4>${ic ? ico(ic) : ''}${t} <span class="px">${p}</span></h4>${frac == null ? '' : pbar(frac, `${p} \u00b7 ${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`, frac >= 1 ? 'ok' : '')}<p class="small">${d}</p>${btn ? `<button class="btn" id="${id}">${btn}</button>` : ''}</div>`;
-  const lrow = (r, k, svc, on, rq) => `<div class="rl ${on ? 'on' : 'st'}">${insignia(k, 26, svc)}<b>${r[0]}</b>${usdTag(r[1]) ? `<span class="usd" title="Live Deriv balance that promotes you to this rank">${usdTag(r[1])}</span>` : ''}<span class="px">${r[1]} XP</span>${rq ? `<span class="rq">${rq}</span>` : ''}</div>`;
+  const lrow = (r, k, svc, on, rq) => `<div class="rl ${on ? 'on' : 'st'}">${insignia(k, 26, svc)}<b>${r[0]}</b>${usdTag(r[1]) ? `<span class="usd" title="Live balance (Deriv or cTrader) that promotes you to this rank">${usdTag(r[1])}</span>` : ''}<span class="px">${r[1]} XP</span>${rq ? `<span class="rq">${rq}</span>` : ''}</div>`;
   const examsPassed = CHAPTERS.filter((_, k) => (s.qz[k] || 0) >= EXAM_PASS).length;
   const ld = ldSub || s.branch || 'base';
   const missionCard = () => `<div class="card"><h4>Mission summary</h4>
@@ -748,9 +748,9 @@ async function renderRank() {
       ${m('Intercept Analysis', `Open a new alert that is still active on the radar from its Open chart button in the Telegram channel: +${ALERT_XP} XP each. Required for rank 5: ${ANALYSES_REQ}.`, `${Math.min(s.anTotal || 0, ANALYSES_REQ)}/${ANALYSES_REQ}`, 'How it works', 'g5', 'intercept', (s.anTotal || 0) / ANALYSES_REQ)}
       <div class="card"><h4>${ico('balance')}CONQUEST <span class="px">from $50</span></h4>
         ${(() => { const n = balNext(s), c = n < 0 ? BAL_STEPS.length : n; return pbar(c / BAL_STEPS.length, `${c}/${BAL_STEPS.length} bases liberated`, c >= BAL_STEPS.length ? 'ok' : ''); })()}
-        <p class="small">Free an occupied land and win its independence back. Every base is held by a foreign power and has a balance target. Link your live Deriv account and the app reads your balance: when it reaches a base's target, that base is liberated, its grateful people promote you to its rank straight away and the missions below it are waived.</p>
-        <p class="small">Nothing is ever taken away. If you already have more XP, you keep it, and a rank you reached stays yours even if your balance drops later. Only live USD accounts count (demo accounts and other currencies do not), and your balance is checked each time you open the app.</p>
-        <div id="mdacct"></div></div>
+        <p class="small">Free an occupied land and win its independence back. Every base is held by a foreign power and has a balance target. Link your live Deriv or cTrader account (either one is enough, both are added together) and the app reads your balance: when it reaches a base's target, that base is liberated, its grateful people promote you to its rank straight away and the missions below it are waived.</p>
+        <p class="small">Nothing is ever taken away. If you already have more XP, you keep it, and a rank you reached stays yours even if your balance drops later. Only live USD accounts count on Deriv and on cTrader (demo accounts and other currencies do not), and your balance is checked each time you open the app.</p>
+        <div id="mdacct"></div><h4 style="margin-top:14px">cTrader</h4><div id="mctacct"></div></div>
       <button class="btn wide" id="gbal">View CONQUEST missions</button>`,
     medals: `<h3 class="ctr" style="margin-top:0">Medals</h3><div class="medals">${Object.entries(MEDALS).map(([k, [t, d]]) => `<div class="medal ${s.medals.includes(k) ? 'on' : ''}">${ico(k)}<b>${t}</b><span>${d}</span></div>`).join('')}</div>`,
     ladder: `<h3 class="ctr" style="margin-top:0">Rank ladder</h3><div class="subtabs ld" role="tablist">${LADTABS.map(([k, tt, ic]) => `<button role="tab" data-ld="${k}" class="${k === ld ? 'on' : ''}" aria-selected="${k === ld}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${tt}</button>`).join('')}</div>` + ldPage(),
@@ -759,6 +759,7 @@ async function renderRank() {
   view.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { rkSub = b.dataset.sub; balPage = false; renderRank(); });
   view.querySelectorAll('[data-ld]').forEach(b => b.onclick = () => { ldSub = b.dataset.ld; renderRank(); });
   const dh = document.getElementById('mdacct'); if (dh && typeof DerivAcct !== 'undefined') DerivAcct.mount(dh, true);   // Link Deriv button (or the live balance once linked)
+  const ch = document.getElementById('mctacct'); if (ch && typeof CTraderAcct !== 'undefined') CTraderAcct.mount(ch, true);   // the same for cTrader
   const on = (id, f) => { const e = document.getElementById(id); if (e) e.onclick = f; };
   // the promotion requirement card opens its mission directly: the Field guide, the drills, the Proficiency Exam, the Intercept Analysis or the service picker
   const gateGo = [() => (s.ch.length >= CHAPTERS.length ? askBranch(true) : setTab('guide')), renderDrill, renderQuizMenu, renderAnalysis];
