@@ -282,8 +282,10 @@ function fakeCtOrder(o = {}) {
           ctidTraderAccount: [{ ctidTraderAccountId: 111, isLive: true, traderLogin: 5001, brokerTitleShort: 'Deriv' }, ...(o.noDemo ? [] : [{ ctidTraderAccountId: 222, isLive: false, traderLogin: 9001, brokerTitleShort: 'Deriv' }])] });
         case PT.ACCOUNT_AUTH_REQ: return this.reply(m, PT.ACCOUNT_AUTH_RES, { ctidTraderAccountId: p.ctidTraderAccountId });
         case PT.TRADER_REQ: return this.reply(m, PT.TRADER_RES, { trader: { balance: bal, moneyDigits: 2 } });
-        case PT.SYMBOLS_REQ: return this.reply(m, PT.SYMBOLS_RES, { symbol: [{ symbolId: 7, symbolName: 'XAUUSD', description: 'Gold vs US Dollar' }, { symbolId: 1, symbolName: 'EURUSD', description: 'Euro vs US Dollar' },
-          { symbolId: 301, symbolName: 'Volatility 75 Index', description: 'Volatility 75 Index' }, { symbolId: 302, symbolName: 'Volatility 75 (1s) Index', description: 'Synthetic 1 second' }, { symbolId: 303, symbolName: 'VOL10', description: 'Volatility 10 Index' }] });
+        case PT.SYMBOLS_REQ: return this.reply(m, PT.SYMBOLS_RES, { symbol: [{ symbolId: 7, symbolName: 'XAUUSD', description: 'Gold vs US Dollar', symbolCategoryId: 21 }, { symbolId: 1, symbolName: 'EURUSD', description: 'Euro vs US Dollar', symbolCategoryId: 20 },
+          { symbolId: 301, symbolName: 'Volatility 75 Index', description: 'Volatility 75 Index' }, { symbolId: 302, symbolName: 'Volatility 75 (1s) Index', description: 'Synthetic 1 second' }, { symbolId: 303, symbolName: 'VOL10', description: 'Volatility 10 Index', symbolCategoryId: 30 }] });
+        case PT.ASSET_CLASS_LIST_REQ: return this.reply(m, PT.ASSET_CLASS_LIST_RES, { assetClass: [{ id: 1, name: 'Forex' }, { id: 2, name: 'Metals' }, { id: 3, name: 'Synthetic' }] });
+        case PT.SYMBOL_CATEGORY_REQ: return this.reply(m, PT.SYMBOL_CATEGORY_RES, { symbolCategory: [{ id: 20, assetClassId: 1, name: 'Majors' }, { id: 21, assetClassId: 2, name: 'Gold' }, { id: 30, assetClassId: 3, name: 'Volatility' }] });
         case PT.SYMBOL_BY_ID_REQ: return this.reply(m, PT.SYMBOL_BY_ID_RES, { symbol: [{ symbolId: p.symbolId[0], digits: 5, minVolume: o.minVolume ?? 100000, stepVolume: 100000, maxVolume: 10000000, lotSize: 10000000 }] });
         case PT.NEW_ORDER_REQ:
           if (o.rejectOrder) return this.reply(m, PT.ERROR_RES, { errorCode: 'TRADING_BAD_VOLUME', description: 'no' });
@@ -446,7 +448,9 @@ test('all symbols: the whole demo list, sorted, read-only, kept for an hour and 
   const fake = fakeCtOrder({ scope: 'SCOPE_VIEW' }), l = await linked(fake);
   const [a, b] = await Promise.all([l.allSymbols(5), l.allSymbols(5)]);
   assert.equal(a.ok, true); const names = a.symbols.map((x) => x.name); assert.deepEqual(names, [...names].sort((x, y) => x.localeCompare(y))); assert.ok(names.includes('EURUSD') && names.includes('VOL10'));
-  assert.equal(a.symbols.length, 5); assert.deepEqual(b, a); assert.equal(fake.of(PT.SYMBOLS_REQ).length, 1);
+  assert.equal(a.symbols.length, 5); assert.deepEqual(b, a);
+  const of = (n) => a.symbols.find((x) => x.name === n); assert.deepEqual([of('EURUSD').group, of('EURUSD').sub, of('XAUUSD').group, of('XAUUSD').sub, of('VOL10').group, of('VOL10').sub], ['Forex', 'Majors', 'Metals', 'Gold', 'Synthetic', 'Volatility']);
+  assert.deepEqual([of('Volatility 75 Index').group, of('Volatility 75 Index').sub], ['', '']);                  // no category from cTrader: left ungrouped assert.equal(fake.of(PT.SYMBOLS_REQ).length, 1);
   await l.allSymbols(5); assert.equal(fake.of(PT.SYMBOLS_REQ).length, 1);                                    // from the cache
   const types = new Set(fake.log.requests.map((q) => q.payloadType)); assert.ok(!types.has(PT.NEW_ORDER_REQ) && !types.has(PT.CLOSE_POSITION_REQ));
   assert.equal((await mk().allSymbols(9)).ok, false);
