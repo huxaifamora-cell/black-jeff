@@ -168,6 +168,30 @@ export class CTraderLink {
     return rep;
   }
 
+  // Read-only: every symbol of the person's demo account (name + description), for the Symbols settings page. Kept for an hour per person, and
+  // asked for once at a time. Returns { ok, symbols: [{ name, description }], reason }. Nothing is traded.
+  async allSymbols(tgId) {
+    const hit = (this.symCache = this.symCache || new Map()).get(tgId), now = this.now();
+    if (hit && now - hit.at < 60 * 60 * 1000) return { ok: true, symbols: hit.list };
+    this.symBusy = this.symBusy || new Map();
+    if (this.symBusy.has(tgId)) return this.symBusy.get(tgId);
+    const run = (async () => {
+      const token = await this.accessToken(tgId); if (!token) return { ok: false, reason: 'Not linked, or the login ended. Link cTrader again.' };
+      const ses = new CtSession(this.wsImpl, this.urlFor('demo'));
+      try {
+        await ses.connect();
+        const app = await ses.ask(PT.APP_AUTH_REQ, { clientId: this.clientId, clientSecret: this.clientSecret }); if (isError(app)) return { ok: false, reason: errorText(app) };
+        const l = await ses.ask(PT.ACCOUNTS_BY_TOKEN_REQ, { accessToken: token }); if (isError(l)) return { ok: false, reason: errorText(l) };
+        const acct = (l.payload.ctidTraderAccount || []).find((x) => !x.isLive); if (!acct) return { ok: false, reason: 'This login has no demo account to read the symbols from.' };
+        const au = await ses.ask(PT.ACCOUNT_AUTH_REQ, { ctidTraderAccountId: acct.ctidTraderAccountId, accessToken: token }); if (isError(au)) return { ok: false, reason: errorText(au) };
+        const res = await ses.ask(PT.SYMBOLS_REQ, { ctidTraderAccountId: acct.ctidTraderAccountId }); if (isError(res)) return { ok: false, reason: errorText(res) };
+        const list = symbolList(res).filter((x) => x.name).map((x) => ({ name: x.name, description: x.description })).sort((a, b) => a.name.localeCompare(b.name));
+        this.symCache.set(tgId, { at: this.now(), list }); return { ok: true, symbols: list };
+      } catch (e) { return { ok: false, reason: e.message }; } finally { ses.close(); }
+    })().finally(() => this.symBusy.delete(tgId));
+    this.symBusy.set(tgId, run); return run;
+  }
+
   // ---- the watch test: connect to one account, then record every event cTrader pushes while the person trades in cTrader's own platform.
   // Read-only: after the login calls it only listens (plus one list of open positions at the start and the end). Shows whether a master's trades can be seen live.
   async watch(tgId, { env = 'demo', ms = 60000 } = {}) {

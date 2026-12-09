@@ -384,6 +384,11 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     const bad = (reason) => json(res, 400, { error: reason });
     const id = (v) => { const n = Number(v); return Number.isInteger(n) ? n : null; };
     if (path === '/api/copy/me' && get) return json(res, 200, { ...social.me(user.id), id: user.id, admin: isAdmin(user.id), demoFirst: { need: Number(cfg.copyDemoFirst) || 0, done: ledger.closedCopies(user.id, 'demo'), exempt: isAdmin(user.id) }, linked: !!linked(), ctLinked: ctrader.enabled && ctrader.status(user.id).linked, ctScope: ctrader.enabled ? ctrader.status(user.id).scope : null, engine: engine.mode, pendingOffers: activity(user.id).offers.length, balance: ctEngine.fbal.get(user.id) ?? null });
+    if (path === '/api/copy/symbols' && get) {                     // every symbol cTrader offers, for the Symbols settings page
+      if (!ctrader.enabled) return json(res, 503, { error: 'cTrader linking is not set up on this server yet.' });
+      if (!ctrader.status(user.id).linked) return bad('Link your cTrader account first (Copy, Me, Accounts).');
+      const r = await ctrader.allSymbols(user.id); return r.ok ? json(res, 200, { symbols: r.symbols }) : json(res, 502, { error: r.reason });
+    }
     if (path === '/api/copy/masters' && get) {
       const q = new URL(req.url, 'http://x').searchParams;
       return json(res, 200, social.masters({ q: q.get('q') || '', offset: q.get('offset') || 0, viewer: user.id, platform: 'ctrader', sort: q.get('sort') || 'followers', days: q.get('days') || 30,

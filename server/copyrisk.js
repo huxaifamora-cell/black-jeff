@@ -8,7 +8,7 @@
 export const RISK_LIMITS = {
   lotMax: 1000, lotSymbols: 20, riskPctMax: 10, pipsMax: 10000, pctMax: 100, rrMax: 20, hoursMax: 720, partialPctMin: 1, partialPctMax: 99,
   totalLotsMax: 10000, perSymbolMax: 50, equityStopMax: 90, marginLevelMax: 100000, leverageMax: 1000, moneyMax: 1e6, tradesDayMax: 200,
-  cooldownLossesMax: 20, cooldownMinMax: 1440, newsMax: 10, newsBufferMax: 240, balanceMax: 1e9, recLeverageMax: 3000, ddMax: 100, masterOpenMax: 200,
+  cooldownLossesMax: 20, symbolsMax: 5000, cooldownMinMax: 1440, newsMax: 10, newsBufferMax: 240, balanceMax: 1e9, recLeverageMax: 3000, ddMax: 100, masterOpenMax: 200,
 };
 export const RISK_DEFAULTS = Object.freeze({
   fixedLots: {},                       // { EURUSD: 0.05 }: this lot instead of scaling from the master
@@ -38,6 +38,7 @@ export const GUARD_DEFAULTS = Object.freeze({
   dailyLoss: 0, dailyProfit: 0,        // stop for the rest of the (UTC) day at this net loss / net profit, in account money, 0 = off
   maxTradesDay: 0,                     // most copies opened per (UTC) day, 0 = off
   cooldownLosses: 0, cooldownMin: 60,  // after this many losses in a row, no new copies for cooldownMin minutes, 0 = off
+  symbolsOnly: false, symbols: [],     // Symbols settings: with symbolsOnly on, copy only these symbols (an empty list copies nothing); off = every symbol
   sessions: [],                        // only copy during these sessions (UTC hours); empty = any time
   skipWeekends: false,                 // no new copies while the market is closed for the weekend
   closeBeforeWeekend: false, weekendCloseUtc: '20:30',   // close every copy on Friday at this UTC time
@@ -122,6 +123,15 @@ function parseSessions(v) {
   if (out.some((s) => !SESSIONS[s])) return fail(`Sessions must be from: ${Object.keys(SESSIONS).join(', ')}.`);
   return { v: Object.keys(SESSIONS).filter((s) => out.includes(s)) };
 }
+// "EURUSD, XAUUSD" or ['eurusd', ...] -> ['EURUSD', 'XAUUSD']: normalised, de-duplicated, at most RISK_LIMITS.symbolsMax.
+function parseSymbolSet(v) {
+  if (v === undefined) return undefined;
+  const list = Array.isArray(v) ? v : String(v ?? '').split(/[\s,;]+/), out = [...new Set(list.map(normSymbol).filter((x) => x.length >= 2 && x.length <= 40))];
+  if (out.length > RISK_LIMITS.symbolsMax) return fail(`At most ${RISK_LIMITS.symbolsMax} symbols can be listed.`);
+  return { v: out };
+}
+// True when the person's Symbols settings do not allow this symbol.
+export const symbolOff = (guard, symbol) => !!(guard && guard.symbolsOnly && !(guard.symbols || []).includes(normSymbol(symbol)));
 const HHMM = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 function parseHHMM(p, k) {
   if (p[k] === undefined) return undefined;
@@ -149,7 +159,7 @@ export function normGuard(patch = {}, base = GUARD_DEFAULTS) {
     ['minMarginLevel', ranged(p, 'minMarginLevel', 'Minimum margin level (%)', 0, L.marginLevelMax, 0)], ['minFreeMarginPct', ranged(p, 'minFreeMarginPct', 'Minimum free margin (%)', 0, 100, 1)],
     ['maxLeverage', ranged(p, 'maxLeverage', 'Max leverage', 0, L.leverageMax, 1)], ['dailyLoss', ranged(p, 'dailyLoss', 'Daily loss limit', 0, L.moneyMax, 2)], ['dailyProfit', ranged(p, 'dailyProfit', 'Daily profit limit', 0, L.moneyMax, 2)],
     ['maxTradesDay', ranged(p, 'maxTradesDay', 'Max trades per day', 0, L.tradesDayMax, 0)], ['cooldownLosses', ranged(p, 'cooldownLosses', 'Losses in a row before a cooldown', 0, L.cooldownLossesMax, 0)],
-    ['cooldownMin', ranged(p, 'cooldownMin', 'Cooldown (minutes)', 1, L.cooldownMinMax, 0)], ['sessions', parseSessions(p.sessions)], ['skipWeekends', pickBool(p, 'skipWeekends')],
+    ['cooldownMin', ranged(p, 'cooldownMin', 'Cooldown (minutes)', 1, L.cooldownMinMax, 0)], ['symbolsOnly', pickBool(p, 'symbolsOnly')], ['symbols', parseSymbolSet(p.symbols)], ['sessions', parseSessions(p.sessions)], ['skipWeekends', pickBool(p, 'skipWeekends')],
     ['closeBeforeWeekend', pickBool(p, 'closeBeforeWeekend')], ['weekendCloseUtc', parseHHMM(p, 'weekendCloseUtc')], ['newsTimes', parseNews(p.newsTimes)],
     ['newsBufferMin', ranged(p, 'newsBufferMin', 'News buffer (minutes)', 0, L.newsBufferMax, 0)], ['newsClose', pickBool(p, 'newsClose')],
   ]);

@@ -16,7 +16,7 @@ import { CtSession, PT, isError, errorText } from './ctraderws.js';
 import { EXEC, POSITION, nameOf } from './ctraderlink.js';
 import { symbolAllowed } from './copysocial.js';
 import { CopyLedger } from './copyledger.js';
-import { effectiveExits, riskVolume, capVolume, pipSize, profitPips, trailStart, breakEvenStop, improvesStop, inSessions, weekendClosed, weekendCloseAt, newsState, SESSION_NAMES } from './copyrisk.js';
+import { effectiveExits, riskVolume, capVolume, pipSize, profitPips, trailStart, breakEvenStop, improvesStop, inSessions, weekendClosed, weekendCloseAt, newsState, symbolOff, SESSION_NAMES } from './copyrisk.js';
 
 const OFFER_MS = 60_000, TICK_MS = 15_000, MAX_CLOSE_TRIES = 10;
 const num = (v) => { const n = Number(v); return v !== null && v !== '' && v !== undefined && Number.isFinite(n) ? n : null; };
@@ -241,6 +241,7 @@ export class CTraderCopyEngine {
   #guardReason(t, info) {
     const g = t.guard; if (!g) return null;
     const now = this.now(), d = this.#today(t.follower), st = this.streak.get(t.follower), hhmm = (ms) => new Date(ms).toISOString().slice(11, 16);
+    if (symbolOff(g, info.symbol)) return `${info.symbol} is not switched on in your Symbols settings.`;
     if (g.skipWeekends && weekendClosed(now)) return 'The market is closed for the weekend, and you chose not to copy then.';
     if (g.sessions.length && !inSessions(g.sessions, now)) return `This is outside your trading hours (${g.sessions.map((x) => SESSION_NAMES[x]).join(', ')}, UTC).`;
     const ns = newsState(g, now); if (ns.near) return `A news time you set (${ns.near} UTC) is close, so new copies wait.`;
