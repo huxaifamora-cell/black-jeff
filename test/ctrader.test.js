@@ -498,7 +498,8 @@ test('accounts: a light list of live and demo accounts with balances; cached for
       if (m.payloadType === PT.APP_AUTH_REQ) return this.reply(m, PT.APP_AUTH_RES, {});
       if (m.payloadType === PT.ACCOUNTS_BY_TOKEN_REQ) return this.reply(m, PT.ACCOUNTS_BY_TOKEN_RES, { permissionScope: 'SCOPE_VIEW', ctidTraderAccount: [{ ctidTraderAccountId: 1, isLive: true, traderLogin: 11 }, { ctidTraderAccountId: 2, isLive: false, traderLogin: 22 }] });
       if (m.payloadType === PT.ACCOUNT_AUTH_REQ) return this.reply(m, PT.ACCOUNT_AUTH_RES, {});
-      if (m.payloadType === PT.TRADER_REQ) return this.reply(m, PT.TRADER_RES, { trader: { balance: p.ctidTraderAccountId === 1 ? 5025 : 1000000, moneyDigits: 2, accountType: p.ctidTraderAccountId === 1 ? 1 : 0, accessToken: 'LEAK' } });
+      if (m.payloadType === PT.TRADER_REQ) return this.reply(m, PT.TRADER_RES, { trader: { balance: p.ctidTraderAccountId === 1 ? 5025 : 1000000, moneyDigits: 2, accountType: p.ctidTraderAccountId === 1 ? 1 : 0, depositAssetId: p.ctidTraderAccountId === 1 ? 15 : 99, accessToken: 'LEAK' } });
+      if (m.payloadType === PT.ASSET_LIST_REQ) return this.reply(m, PT.ASSET_LIST_RES, { asset: [{ assetId: 15, name: 'usd' }, { assetId: 16, name: 'EUR' }] });
       this.reply(m, PT.ERROR_RES, { errorCode: 'X', description: 'x' }); }
     close() { this.onclose && this.onclose(); }
   }
@@ -508,6 +509,7 @@ test('accounts: a light list of live and demo accounts with balances; cached for
   const r = await l.accounts(5);
   assert.deepEqual([r.linked, r.scope, r.accounts.map((a) => [a.id, a.live, a.login, a.balance, a.hedged])], [true, 'accounts', [[1, true, 11, 50.25, false], [2, false, 22, 10000, true]]]);
   assert.ok(!JSON.stringify(r).includes('LEAK') && !JSON.stringify(r).includes('ACC1'));
+  assert.deepEqual(r.accounts.map((x) => x.currency), ['USD', undefined]);                                // the deposit asset's name; an asset that is not listed gives no currency
   const n = calls; await l.accounts(5); assert.equal(calls, n);                                          // cached
   await l.finish({ nonce: l.start(5, 'trading').nonce, code: 'c' }); await l.accounts(5); assert.ok(calls > n);   // linking again clears the cache
   t += 11_000; const n2 = calls; await l.accounts(5); assert.ok(calls > n2);
