@@ -207,7 +207,7 @@ const CopyTab = (() => {
   S.profile = { load: loadProf, draw(p, d) {
     if (!d) return gone;
     const st = d.stats ? d.stats[win] : null, i = d.info || {}, r = riskOf(d.risk), ru = d.rules || {};
-    const hasTerms = ru.requireSl !== 'off' || ru.minBalance || ru.recLeverage || ru.sharingPaused, hasPromise = ru.declaredDdPct || ru.maxOpen || ru.maxLot || ru.autoPauseDdPct;
+    const hasTerms = ru.requireSl !== 'off' || ru.minBalance || ru.recLeverage || ru.sharingPaused || ru.passOn, hasPromise = ru.declaredDdPct || ru.maxOpen || ru.maxLot || ru.autoPauseDdPct;
     const pos = st && st.profit >= 0;
     return { sect: 'COPY OPS · MASTER', title: '',
       right: `<button class="cs-ico${d.fav ? ' on' : ''}" id="pstar" aria-label="Star">${ico('star')}</button><button class="cs-ico" id="pshare" aria-label="Share">${ico('share')}</button>`,
@@ -232,7 +232,8 @@ const CopyTab = (() => {
     return { sect: 'COPY OPS · MASTER', title: 'Before you follow', sub: `${esc(d.name)} asks for:`,
       body: (ru.sharingPaused ? note(`Sharing is paused${ru.sharingWhy ? ': ' + esc(ru.sharingWhy) : ''}. New trades are not copied until they resume.`) : '')
         + row('Min balance', ru.minBalance ? 'Smaller accounts are not suited' : 'Not set', `<b class="cs-val gold">${ru.minBalance || '-'}</b>`) + row('Leverage', 'Recommended', `<b class="cs-val gold">${ru.recLeverage ? '1:' + ru.recLeverage : '-'}</b>`)
-        + row('Stop loss', ru.requireSl === 'block' ? 'Trades without one are not shared' : ru.requireSl === 'flag' ? 'Trades without one are flagged' : 'Not required', `<b class="cs-val ${ru.requireSl === 'off' ? 'mut' : 'up'}">${ru.requireSl === 'block' ? 'ALWAYS' : ru.requireSl === 'flag' ? 'FLAGGED' : 'OFF'}</b>`) + warn,
+        + row('Stop loss', ru.requireSl === 'block' ? 'Trades without one are not shared' : ru.requireSl === 'flag' ? 'Trades without one are flagged' : 'Not required', `<b class="cs-val ${ru.requireSl === 'off' ? 'mut' : 'up'}">${ru.requireSl === 'block' ? 'ALWAYS' : ru.requireSl === 'flag' ? 'FLAGGED' : 'OFF'}</b>`)
+        + (ru.passOn ? row('Copied trades', 'Also shares trades he copies from other masters', '<b class="cs-val gold">YES</b>') : '') + warn,
       foot: btn('Got it', { id: 'cdone' }), wire(root) { root.querySelector('#cdone').onclick = back; } };
   } };
   S.promised = { load: loadProf, draw(p, d) {
@@ -616,7 +617,7 @@ const CopyTab = (() => {
   S.roles = { draw() {
     const mm = me.master;
     return { sect: 'COPY OPS · ME', title: 'Roles', sub: 'What do you want to do?',
-      body: row('Follower', 'Copy masters', sw('fol', me.follower)) + row('Master', 'Let others copy you', sw('mas', !!mm)) + note('Trades the app copies for you are never passed on to your own followers.', 'ok'),
+      body: row('Follower', 'Copy masters', sw('fol', me.follower)) + row('Master', 'Let others copy you', sw('mas', !!mm)) + note('Trades the app copies for you stay with you, unless you switch on Copied trades under Master page.', 'ok'),
       wire(root) {
         root.querySelector('[data-f="fol"]').addEventListener('click', (e) => { const on = e.currentTarget.classList.contains('on');
           if (on) setRole('follower', true).then(render); else ask('Switch off the follower role? Your follows are kept but stop working.', async () => { await setRole('follower', false); render(); }); if (!on) render(); });
@@ -639,7 +640,7 @@ const CopyTab = (() => {
     return { sect: 'COPY OPS · MASTER PAGE', title: 'Master page', sub: mm.sharingPaused ? '<span class="down">Sharing is paused</span>' : `${mm.followers} follower${mm.followers === 1 ? '' : 's'}`,
       body: tile('m-page', {}, 'id', 'Your page', esc(mm.headline || 'Headline, about, style')) + tile('m-who', {}, 'users', 'Who can follow', `${mm.open ? 'Taking new followers' : 'Closed'}, ${mm.approval ? 'you approve each' : 'anyone'}`)
         + tile('m-sl', {}, 'shield', 'Safety terms', ru.requireSl === 'off' ? 'No stop loss rule' : ru.requireSl === 'block' ? 'Stop loss required' : 'Stop loss flagged') + tile('m-promise', {}, 'flag', 'Your promise', ru.declaredDdPct ? `Drawdown up to ${ru.declaredDdPct}%` : 'Drawdown, open trades, lot size')
-        + tile('m-requests', {}, 'bell', 'Follow requests', mm.requests.length ? `${mm.requests.length} waiting` : 'None waiting', mm.requests.length ? String(mm.requests.length) : '') + tile('m-notes', {}, 'pulse', 'Trade notes', 'Tell followers why'),
+        + tile('m-pass', {}, 'link', 'Copied trades', ru.passOn ? 'Shared with my followers' : 'Kept to myself') + tile('m-requests', {}, 'bell', 'Follow requests', mm.requests.length ? `${mm.requests.length} waiting` : 'None waiting', mm.requests.length ? String(mm.requests.length) : '') + tile('m-notes', {}, 'pulse', 'Trade notes', 'Tell followers why'),
       foot: btn(`${ico('share')}Share my page`, { id: 'mshare', cls: 'ghost' }) + lnk('Switch off the master role', 'moff'),
       wire(root) {
         root.querySelector('#mshare').onclick = async () => { try { const p = await api('/api/copy/master?id=' + me.id); share(p.shareUrl, me.name); } catch (e) { flash(e.message); } };
@@ -691,6 +692,13 @@ const CopyTab = (() => {
         root.querySelector('#msave').onclick = async () => { const v = collect(root); if (await saveRules({ autoPauseDdPct: v.on ? v.autoPauseDdPct : 0 })) { msg = 'Saved.'; popTo('m-hub'); } };
       } };
   } };
+  S['m-pass'] = { draw() {
+    const mm = me.master; if (!mm) return gone; const ru = mm.rules;
+    return { sect: 'MASTER PAGE', title: 'Copied trades', sub: 'Trades you copy from other masters.',
+      body: row('Share them with my followers', 'Followers copy them too, and see a note saying who you copied', sw('on', ru.passOn)) + '<p class="cs-hint">Your followers treat these like your own trades: their rules apply, and so do your page limits (stop loss rule, max lot, open trades, paused sharing). Closing works the same way. A trade is never passed back to a master it came through, so two masters who copy each other cannot loop. Off: only trades you make yourself are shared.</p>'
+        + (me.follower ? '' : note('You are not following anyone yet. Switch on the follower role under Roles to copy other masters.')),
+      foot: btn('Save', { id: 'msave' }), wire(root) { root.querySelector('#msave').onclick = async () => { if (await saveRules({ passOn: !!collect(root).on })) { msg = 'Saved.'; popTo('m-hub'); } }; } };
+  } };
   S['m-requests'] = { draw() {
     const mm = me.master; if (!mm) return gone;
     return { sect: 'MASTER PAGE', title: 'Follow requests', sub: mm.approval ? 'People waiting for your answer.' : 'Only needed when you approve each follower.',
@@ -712,7 +720,7 @@ const CopyTab = (() => {
     if (!a) return { sect: 'COPY OPS · ADMIN', title: 'Admin', body: '<p class="cs-empty">Not available.</p>' };
     const side = (n, v) => row(n, `${esc(v.mode)}, watching ${v.watchers.length} master${v.watchers.length === 1 ? '' : 's'} (${v.watchers.map((w) => `${esc(w.name)} ${w.connected ? 'connected' : 'NOT connected'}, ${w.open} open`).join('; ') || 'none'}), ${v.open.length} open cop${v.open.length === 1 ? 'y' : 'ies'}, ${v.pendingOffers} offer(s) waiting`);
     const errs = [...a.ctrader.errors, ...a.deriv.errors].sort((x, y) => y.at - x.at).slice(0, 8);
-    return { sect: 'COPY OPS · ADMIN', title: 'Admin', sub: `${a.masters} masters, ${a.followers} followers, ${a.follows} follows (${a.pausedFollows} paused). Avg lag ${a.avgLagMs === null ? 'unknown' : sec(a.avgLagMs)}.`,
+    return { sect: 'COPY OPS · ADMIN', title: 'Admin', sub: `${a.masters} master${a.masters === 1 ? '' : 's'}, ${a.followers} follower${a.followers === 1 ? '' : 's'}, ${a.follows} follow${a.follows === 1 ? '' : 's'} (${a.pausedFollows} paused). Avg lag ${a.avgLagMs === null ? 'unknown' : sec(a.avgLagMs)}.`,
       body: side('cTrader', a.ctrader) + lab('Recent problems') + (errs.length ? errs.map((e) => row(`${new Date(e.at).toLocaleTimeString()} ${esc(e.symbol || '')}`, esc(e.reason || ''))).join('') : '<p class="cs-hint">None.</p>'),
       foot: btn('Refresh', { id: 'admr', cls: 'ghost' }), wire(root) { root.querySelector('#admr').onclick = () => render(); } };
   } };
