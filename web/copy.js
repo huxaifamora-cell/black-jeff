@@ -637,7 +637,8 @@ const CopyTab = (() => {
         + tile('roles', {}, 'users', 'Roles', `Follower ${me.follower ? 'on' : 'off'}, master ${mm ? 'on' : 'off'}`) + tile('alerts', {}, 'bell', 'Alerts', 'Telegram messages')
         + tile('m-hub', {}, 'flag', 'Master page', mm ? `${mm.followers} follower${mm.followers === 1 ? '' : 's'}` : 'Let others copy you', req ? String(req) : '') + (me.admin ? tile('admin', {}, 'shield', 'Admin', 'How the copy engine is doing') : '') };
   } };
-  // Symbols settings: every symbol cTrader offers, searchable, one switch each. With "Copy only these symbols" on, a master's trade on any other symbol is skipped (for every master you follow).
+  // Symbols settings: every symbol cTrader offers, grouped by index (asset class) and sub-index (category), with how many are on in each. With "Copy only these symbols" on,
+  // a master's trade on any other symbol is skipped (for every master you follow).
   S.symbols = { load: () => api('/api/copy/symbols'), draw(p, d) {
     const g = G(), on = !!g.symbolsOnly;
     return { sect: 'COPY OPS · ME', title: 'Symbols', sub: 'Which symbols your account copies.',
@@ -648,31 +649,59 @@ const CopyTab = (() => {
         + '<p class="cs-hint" id="symcount"></p><div id="symlist"></div></div>',
       foot: btn('Save', { id: 'symsave' }),
       wire(root) {
-        const known = new Map(((d && d.symbols) || []).map((x) => [symNorm(x.name), x])), sel = new Set(symParse(g.symbols)), MAX = 200;
+        const known = new Map(((d && d.symbols) || []).map((x) => [symNorm(x.name), x])), sel = new Set(symParse(g.symbols)), MAX = 200, OTHER = 'Other';
         const only = root.querySelector('[data-f="only"]'), body = root.querySelector('#symbody'), box = root.querySelector('#symlist'), qin = root.querySelector('#symq'), cnt = root.querySelector('#symcount'), bOn = root.querySelector('#symon');
-        let onlyOn = false, rows = [];
+        // index -> sub-index -> symbols. Symbols you typed that cTrader does not list go under Other. Without any grouping from cTrader everything sits in one list.
+        const tree = new Map(), put = (k, grp, sub) => { grp = grp || OTHER; if (!tree.has(grp)) tree.set(grp, new Map()); const m = tree.get(grp); if (!m.has(sub)) m.set(sub, []); m.get(sub).push(k); };
+        const grouped = [...known.values()].some((x) => x.group || x.sub);
+        known.forEach((x, k) => grouped ? put(k, x.group, x.sub || '') : put(k, 'All symbols', ''));
+        const extras = () => [...sel].filter((k) => !known.has(k));
+        let onlyOn = false, matches = [], open = new Set(), ids = {};
         const dim = () => { body.style.opacity = only.classList.contains('on') ? '' : '0.55'; };
         const turnOn = () => { if (!only.classList.contains('on')) { only.classList.add('on'); only.setAttribute('aria-checked', 'true'); dim(); } };      // picking a symbol means you want the list to apply
-        const count = () => { cnt.textContent = `${sel.size} switched on${known.size ? ` of ${known.size}` : ''}`; };
         const paint = () => {
-          const needle = qin.value.trim().toLowerCase(), key = symNorm(qin.value);
-          rows = [...known.keys(), ...[...sel].filter((k) => !known.has(k))].sort((a, b) => (sel.has(b) - sel.has(a)) || (a < b ? -1 : a > b ? 1 : 0)).filter((k) => (!onlyOn || sel.has(k)) && (!needle || k.toLowerCase().includes(needle) || ((known.get(k) || {}).description || '').toLowerCase().includes(needle)));
+          const needle = qin.value.trim().toLowerCase(), key = symNorm(qin.value), filtering = !!(needle || onlyOn);
+          const hit = (k) => (!onlyOn || sel.has(k)) && (!needle || k.toLowerCase().includes(needle) || ((known.get(k) || {}).description || '').toLowerCase().includes(needle));
+          const t = new Map([...tree].map(([gn, m]) => [gn, new Map([...m].map(([sn, ks]) => [sn, ks.slice()]))]));
+          const ex = extras(); if (ex.length) { if (!t.has(OTHER)) t.set(OTHER, new Map()); const m = t.get(OTHER); m.set('Added by you', [...(m.get('Added by you') || []), ...ex]); }
+          matches = []; ids = {};
+          const cn = (ks) => `<b class="cs-val ${ks.filter((k) => sel.has(k)).length ? 'up' : 'mut'}">${ks.filter((k) => sel.has(k)).length}/${ks.length}</b>`;
+          const rowFor = (k) => { const x = known.get(k); return row(esc(x ? x.name : k), x ? (x.description && x.description !== x.name ? esc(x.description) : '') : 'Added by you', `<button type="button" class="cs-sw${sel.has(k) ? ' on' : ''}" role="switch" aria-checked="${sel.has(k) ? 'true' : 'false'}" aria-label="${esc(k)}" data-s="${esc(k)}"></button>`); };
+          const head = (id, title, ks, lvl) => `<div class="cs-r cs-go" data-gt="${id}" style="${lvl ? 'padding-left:18px' : ''}"><span class="cs-tx"><b>${esc(title)}</b></span>${cn(ks)}<svg class="cs-i cs-ch" viewBox="0 0 24 24" aria-hidden="true" style="${open.has(id) || filtering ? 'transform:rotate(90deg)' : ''}">${IC.chev}</svg></div>`;
+          const bulk = (id) => `<div class="cs-chips" style="padding-left:18px"><button type="button" class="cs-chip" data-bon="${id}">All on</button><button type="button" class="cs-chip" data-boff="${id}">All off</button></div>`;
           const add = key.length >= 2 && !known.has(key) && !sel.has(key) ? `<div class="cs-r"><span class="cs-tx"><b>${esc(key)}</b><span>Not in the cTrader list. Add it anyway</span></span><button type="button" class="cs-btn ghost sm" id="symadd">${ico('plus')}Add</button></div>` : '';
-          box.innerHTML = add + rows.slice(0, MAX).map((k) => { const x = known.get(k);
-            return row(esc(x ? x.name : k), x ? (x.description && x.description !== x.name ? esc(x.description) : '') : 'Added by you', `<button type="button" class="cs-sw${sel.has(k) ? ' on' : ''}" role="switch" aria-checked="${sel.has(k) ? 'true' : 'false'}" aria-label="${esc(k)}" data-s="${esc(k)}"></button>`); }).join('')
-            + (rows.length > MAX ? `<p class="cs-hint">Showing the first ${MAX} of ${rows.length}. Search to narrow it down.</p>` : '') + (!rows.length && !add ? '<p class="cs-empty">No symbol matches.</p>' : '');
-          bOn.classList.toggle('on', onlyOn); count();
+          let html = '', gi = 0;
+          for (const [gn, subs] of [...t].sort((a, b) => (a[0] === OTHER) - (b[0] === OTHER) || a[0].localeCompare(b[0]))) {
+            const gid = 'g' + gi++, gAll = [...subs.values()].flat(), gHit = gAll.filter(hit); if (!gHit.length) continue;
+            const gOpen = open.has(gid) || filtering; ids[gid] = gHit; matches.push(...gHit);
+            html += head(gid, gn, gAll, 0);
+            if (!gOpen) continue;
+            let si = 0, flat = !(subs.size > 1 || [...subs.keys()][0]);
+            html += bulk(gid);
+            for (const [sn, ks] of [...subs].sort((a, b) => a[0].localeCompare(b[0]))) {
+              const sid = gid + 's' + si++, sHit = ks.filter(hit); if (!sHit.length) continue; ids[sid] = sHit;
+              const sub = !!sn || subs.size > 1;
+              if (sub) { html += head(sid, sn || OTHER, ks, 1); if (!(open.has(sid) || filtering)) continue; html += bulk(sid); }
+              html += sHit.slice(0, MAX).map(rowFor).join('') + (sHit.length > MAX ? `<p class="cs-hint">Showing the first ${MAX} of ${sHit.length}. Search to narrow it down.</p>` : '');
+            }
+          }
+          box.innerHTML = (matches.length ? '' : add) + html + (!matches.length && !add ? '<p class="cs-empty">No symbol matches.</p>' : '');
+          cnt.textContent = `${sel.size} switched on${known.size ? ` of ${known.size}` : ''}`; bOn.classList.toggle('on', onlyOn);
         };
         only.addEventListener('click', dim); dim();
+        const bulkSet = (id, v) => { (ids[id] || []).forEach((k) => (v ? sel.add(k) : sel.delete(k))); if (v && (ids[id] || []).length) turnOn(); paint(); };
         box.onclick = (e) => {
           const sw1 = e.target.closest('[data-s]');
-          if (sw1) { const k = sw1.dataset.s, now = !sel.has(k); if (now) { sel.add(k); turnOn(); } else sel.delete(k); sw1.classList.toggle('on', now); sw1.setAttribute('aria-checked', now ? 'true' : 'false'); count(); return; }
+          if (sw1) { const k = sw1.dataset.s; if (sel.has(k)) sel.delete(k); else { sel.add(k); turnOn(); } paint(); return; }
+          const h = e.target.closest('[data-gt]'); if (h) { const id = h.dataset.gt; if (open.has(id)) open.delete(id); else open.add(id); paint(); return; }
+          const bo = e.target.closest('[data-bon]'), bf = e.target.closest('[data-boff]');
+          if (bo) return bulkSet(bo.dataset.bon, true); if (bf) return bulkSet(bf.dataset.boff, false);
           if (e.target.closest('#symadd')) { sel.add(symNorm(qin.value)); turnOn(); qin.value = ''; paint(); }
         };
         qin.addEventListener('input', paint);
         qin.onkeydown = (e) => { if (e.key === 'Enter') { const a = box.querySelector('#symadd'); if (a) a.click(); } };
         bOn.onclick = () => { onlyOn = !onlyOn; paint(); };
-        root.querySelector('#symall').onclick = () => { rows.forEach((k) => sel.add(k)); if (rows.length) turnOn(); paint(); };
+        root.querySelector('#symall').onclick = () => { matches.forEach((k) => sel.add(k)); if (matches.length) turnOn(); paint(); };
         root.querySelector('#symclr').onclick = () => { sel.clear(); paint(); };
         root.querySelector('#symsave').onclick = () => {
           const go2 = async () => { if (await saveGuard({ symbolsOnly: only.classList.contains('on'), symbols: [...sel] })) { msg = 'Symbols saved.'; popTo('me'); } };
