@@ -776,9 +776,37 @@ const CopyTab = (() => {
       } };
   } };
   const NOTES = [['opened', 'Copies opened'], ['closed', 'Copies closed'], ['skipped', 'Skipped trades'], ['errors', 'Errors & failed copies'], ['notes', 'Trade comments'], ['master', 'Followers and requests']];
+  // Notifications: the same six switches for my own Telegram chat and for each extra group or channel (up to 5), so a channel can get only copies opened and closed, say.
+  const DEST_MAX = 5, onCount = (n) => NOTES.filter(([k]) => n[k]).length;
+  const destOf = (chat) => (me.dests || []).find((d) => d.chat === chat);
   S.alerts = { draw() {
-    return { sect: 'COPY TRADING · PROFILE', title: 'Notifications', sub: 'Telegram messages.', body: NOTES.map(([k, n]) => row(n, '', sw('n:' + k, me.notify[k]))).join(''),
+    const ds = me.dests || [];
+    return { sect: 'COPY TRADING · PROFILE', title: 'Notifications', sub: 'Telegram messages. Choose what is sent, and where.',
+      body: lab('My Telegram chat') + NOTES.map(([k, n]) => row(n, '', sw('n:' + k, me.notify[k]))).join('')
+        + lab('Groups and channels')
+        + (ds.length ? ds.map((d) => row(esc(d.title), `${d.type === 'channel' ? 'Channel' : 'Group'}, ${onCount(d.notify)} of ${NOTES.length} on${d.error ? ' &middot; <span class="down">cannot send</span>' : ''}`, '', { go: 'alert-dest', p: { chat: d.chat }, chev: true })).join('') : '<p class="cs-hint">None yet. Add a Telegram group or channel to get the same messages there too.</p>')
+        + (ds.length < DEST_MAX ? row('Add a group or channel', 'Pick what it receives', '', { go: 'alert-add', chev: true }) : '<p class="cs-hint">You can add up to ' + DEST_MAX + '. Remove one to add another.</p>'),
       wire(root) { root.querySelectorAll('.cs-sw').forEach((b) => b.addEventListener('click', async () => { const k = b.dataset.f.slice(2), on = b.classList.contains('on'); if (await call('/api/copy/notify', { [k]: on })) await loadMe(); else render(); })); } };
+  } };
+  S['alert-dest'] = { draw(p) {
+    const d = destOf(p.chat); if (!d) return gone;
+    return { sect: 'COPY TRADING · NOTIFICATIONS', title: esc(d.title), sub: `${d.type === 'channel' ? 'Channel' : 'Group'}. Only the messages switched on are sent here.`,
+      body: (d.error ? note(`The last message did not arrive: ${esc(d.error)}`) : '') + NOTES.map(([k, n]) => row(n, '', sw('n:' + k, d.notify[k]))).join(''),
+      foot: btn('Send a test message', { id: 'dtest', cls: 'ghost' }) + lnk('Remove this chat', 'drem'),
+      wire(root) {
+        root.querySelectorAll('.cs-sw').forEach((b) => b.addEventListener('click', async () => { const k = b.dataset.f.slice(2), on = b.classList.contains('on'); if (await call('/api/copy/dest/notify', { chat: p.chat, [k]: on })) await loadMe(); else render(); }));
+        root.querySelector('#dtest').onclick = async () => { const r = await call('/api/copy/dest/test', { chat: p.chat }); if (r) { await loadMe(); msg = 'Test message sent.'; render(); } else await refresh(); };
+        root.querySelector('#drem').onclick = () => ask('Stop sending messages to this chat?', async () => { if (await call('/api/copy/dest/remove', { chat: p.chat })) { await loadMe(); msg = 'Removed.'; popTo('alerts'); } });
+      } };
+  } };
+  S['alert-add'] = { draw() {
+    return { sect: 'COPY TRADING · NOTIFICATIONS', title: 'Add a group or channel', sub: 'You must be an admin of it.',
+      body: lab('Telegram group') + '<p class="cs-hint">Add this bot to the group, then send <b>/linkalerts</b> in the group. It links itself.</p>'
+        + lab('Telegram channel') + '<p class="cs-hint">Add this bot to the channel as an admin that can post messages. Then type the channel @username here. A private channel needs its number, which starts with -100.</p>'
+        + '<input class="cs-in" data-f="chat" placeholder="@mychannel" autocapitalize="none" autocomplete="off" spellcheck="false" aria-label="Channel or group username">'
+        + '<p class="cs-hint">Every message is on to start. Open the chat afterwards to switch some off.</p>',
+      foot: btn('Add', { id: 'dadd' }),
+      wire(root) { root.querySelector('#dadd').onclick = async (e) => { const v = collect(root); if (!String(v.chat || '').trim()) return flash('Type the channel or group @username.'); e.target.disabled = true; const r = await call('/api/copy/dest/add', { chat: v.chat }); e.target.disabled = false; if (r) { await loadMe(); msg = 'Added. A first message was sent there.'; popTo('alerts'); } }; } };
   } };
 
   // ---------------------------------------------------------------- my master page
