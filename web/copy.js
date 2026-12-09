@@ -211,7 +211,7 @@ const CopyTab = (() => {
     const pos = st && st.profit >= 0;
     return { sect: 'COPY OPS · MASTER', title: '',
       right: `<button class="cs-ico${d.fav ? ' on' : ''}" id="pstar" aria-label="Star">${ico('star')}</button><button class="cs-ico" id="pshare" aria-label="Share">${ico('share')}</button>`,
-      body: `<div class="cs-hero"><div class="cs-plate">${avatar('lg')}<span><b>${esc(d.name)}</b><small>${i.verified ? '<i class="up">&#10003; VERIFIED</i> &nbsp;' : ''}${esc(((d.style ? STYLES[d.style] : '') + ' ' + (d.symbols || '')).trim().toUpperCase())}</small></span></div></div>
+      body: `<div class="cs-hero"><div class="cs-plate">${avatar('lg')}<span><b>${esc(d.name)}</b><small>${i.verified ? '<i class="up">&#10003; VERIFIED</i> &nbsp;' : ''}${esc(((d.style ? STYLES[d.style] : '') + ' ' + symShort(d.symbols)).trim().toUpperCase())}</small></span></div></div>
         ${d.headline ? `<p class="cs-sum">${esc(d.headline)}</p>` : ''}
         ${st && st.trades ? `<div class="cs-big ${pos ? 'up' : 'down'}">${money(st.profit)}<small>USD &middot; ${WINS.find((w) => w[0] === win)[1]}</small></div>${curve((d.curves || {})[win])}` : '<div class="cs-big mut">No trades<small>in this period</small></div>'}
         <div class="cs-rk"><span>RISK</span>${r ? `${meter(r.n)}<b class="${r.level === 'high' ? 'down' : r.level === 'low' ? 'up' : ''}">${r.n}/10 ${esc(r.level.toUpperCase())}</b>` : '<em>not enough closed trades</em>'}</div>
@@ -358,6 +358,8 @@ const CopyTab = (() => {
         if (on) ask('Reverse copy takes the OPPOSITE side of every trade this master makes. If they win you lose, and the other way round. Turn it on?', done); else done(); }); } };
   } };
   // Symbol chips: the symbols this master traded lately plus the ones he lists on his page, as tappable chips (used by Which symbols and Lot per symbol).
+  const symShort = (v, n = 6) => { const l = symParse(v); return l.length > n ? l.slice(0, n).join(' ') + ` +${l.length - n} more` : l.join(' '); };      // a master's page shows the first few symbols, not all of them
+  const SYMMAX = 2000;       // keep in step with LIMITS.symbols in server/copysocial.js
   const symNorm = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9_.]/g, '');
   const symParse = (v) => [...new Set((Array.isArray(v) ? v : String(v ?? '').split(/[\s,;]+/)).map(symNorm).filter((x) => x.length >= 2 && x.length <= 15))];
   const nat = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;       // A to Z, and 2 before 10 (US30 before US500, Volatility 10 before Volatility 100)
@@ -640,26 +642,21 @@ const CopyTab = (() => {
   } };
   // Symbols settings: every symbol cTrader offers, grouped by index (asset class) and sub-index (category), with how many are on in each. With "Copy only these symbols" on,
   // a master's trade on any other symbol is skipped (for every master you follow).
-  S.symbols = { load: () => api('/api/copy/symbols'), draw(p, d) {
-    const g = G(), on = !!g.symbolsOnly;
-    return { sect: 'COPY OPS · PROFILE', title: 'Symbols', sub: 'Which symbols your account copies.',
-      body: row('Copy only these symbols', 'Off: every symbol a master trades is copied', sw('only', on))
-        + '<div id="symbody">' + (d ? '' : note('The list of cTrader symbols could not be loaded. Link cTrader under Accounts, then open this page again. You can still type a symbol in the box.'))
-        + '<input class="cs-in" id="symq" type="search" placeholder="Search, or type a symbol" autocomplete="off" autocapitalize="characters" spellcheck="false">'
-        + '<div class="cs-chips"><button type="button" class="cs-chip" id="symon">Only those on</button><button type="button" class="cs-chip" id="symall">Turn these on</button><button type="button" class="cs-chip" id="symclr">Turn all off</button></div>'
-        + '<p class="cs-hint" id="symcount"></p><div id="symlist"></div></div>',
-      foot: btn('Save', { id: 'symsave' }),
-      wire(root) {
-        const known = new Map(((d && d.symbols) || []).map((x) => [symNorm(x.name), x])), sel = new Set(symParse(g.symbols)), MAX = 200, OTHER = 'Other';
-        const only = root.querySelector('[data-f="only"]'), body = root.querySelector('#symbody'), box = root.querySelector('#symlist'), qin = root.querySelector('#symq'), cnt = root.querySelector('#symcount'), bOn = root.querySelector('#symon');
+  // Shared symbol picker: every symbol cTrader offers, grouped by index and sub-index, each with an on/off switch. Used by Profile > Symbols and by Master page > Your page.
+  // onPick() runs when the person switches something on. Returns the Set of symbols that are on.
+  const symPickerHtml = (d) => '<div id="symbody">' + (d ? '' : note('The list of cTrader symbols could not be loaded. Link cTrader under Accounts, then open this page again. You can still type a symbol in the box.'))
+    + '<input class="cs-in" id="symq" type="search" placeholder="Search, or type a symbol" autocomplete="off" autocapitalize="characters" spellcheck="false">'
+    + '<div class="cs-chips"><button type="button" class="cs-chip" id="symon">Only those on</button><button type="button" class="cs-chip" id="symall">Turn these on</button><button type="button" class="cs-chip" id="symclr">Turn all off</button></div>'
+    + '<p class="cs-hint" id="symcount"></p><div id="symlist"></div></div>';
+  const symPicker = (root, d, initial, onPick) => {
+        const known = new Map(((d && d.symbols) || []).map((x) => [symNorm(x.name), x])), sel = new Set(symParse(initial)), MAX = 200, OTHER = 'Other';
+        const box = root.querySelector('#symlist'), qin = root.querySelector('#symq'), cnt = root.querySelector('#symcount'), bOn = root.querySelector('#symon');
         // index -> sub-index -> symbols. Symbols you typed that cTrader does not list go under Other. Without any grouping from cTrader everything sits in one list.
         const tree = new Map(), put = (k, grp, sub) => { grp = grp || OTHER; if (!tree.has(grp)) tree.set(grp, new Map()); const m = tree.get(grp); if (!m.has(sub)) m.set(sub, []); m.get(sub).push(k); };
         const grouped = [...known.values()].some((x) => x.group || x.sub);
         known.forEach((x, k) => grouped ? put(k, x.group, x.sub || '') : put(k, 'All symbols', ''));
         const extras = () => [...sel].filter((k) => !known.has(k));
         let onlyOn = false, matches = [], open = new Set(), ids = {};
-        const dim = () => { body.style.opacity = only.classList.contains('on') ? '' : '0.55'; };
-        const turnOn = () => { if (!only.classList.contains('on')) { only.classList.add('on'); only.setAttribute('aria-checked', 'true'); dim(); } };      // picking a symbol means you want the list to apply
         const paint = () => {
           const needle = qin.value.trim().toLowerCase(), key = symNorm(qin.value), filtering = !!(needle || onlyOn);
           const hit = (k) => (!onlyOn || sel.has(k)) && (!needle || k.toLowerCase().includes(needle) || ((known.get(k) || {}).description || '').toLowerCase().includes(needle));
@@ -689,26 +686,39 @@ const CopyTab = (() => {
           box.innerHTML = (matches.length ? '' : add) + html + (!matches.length && !add ? '<p class="cs-empty">No symbol matches.</p>' : '');
           cnt.textContent = `${sel.size} switched on${known.size ? ` of ${known.size}` : ''}`; bOn.classList.toggle('on', onlyOn);
         };
-        only.addEventListener('click', dim); dim();
-        const bulkSet = (id, v) => { (ids[id] || []).forEach((k) => (v ? sel.add(k) : sel.delete(k))); if (v && (ids[id] || []).length) turnOn(); paint(); };
+        const bulkSet = (id, v) => { (ids[id] || []).forEach((k) => (v ? sel.add(k) : sel.delete(k))); if (v && (ids[id] || []).length) onPick(); paint(); };
         box.onclick = (e) => {
           const sw1 = e.target.closest('[data-s]');
-          if (sw1) { const k = sw1.dataset.s; if (sel.has(k)) sel.delete(k); else { sel.add(k); turnOn(); } paint(); return; }
+          if (sw1) { const k = sw1.dataset.s; if (sel.has(k)) sel.delete(k); else { sel.add(k); onPick(); } paint(); return; }
           const h = e.target.closest('[data-gt]'); if (h) { const id = h.dataset.gt; if (open.has(id)) open.delete(id); else open.add(id); paint(); return; }
           const bo = e.target.closest('[data-bon]'), bf = e.target.closest('[data-boff]');
           if (bo) return bulkSet(bo.dataset.bon, true); if (bf) return bulkSet(bf.dataset.boff, false);
-          if (e.target.closest('#symadd')) { sel.add(symNorm(qin.value)); turnOn(); qin.value = ''; paint(); }
+          if (e.target.closest('#symadd')) { sel.add(symNorm(qin.value)); onPick(); qin.value = ''; paint(); }
         };
         qin.addEventListener('input', paint);
         qin.onkeydown = (e) => { if (e.key === 'Enter') { const a = box.querySelector('#symadd'); if (a) a.click(); } };
         bOn.onclick = () => { onlyOn = !onlyOn; paint(); };
-        root.querySelector('#symall').onclick = () => { matches.forEach((k) => sel.add(k)); if (matches.length) turnOn(); paint(); };
+        root.querySelector('#symall').onclick = () => { matches.forEach((k) => sel.add(k)); if (matches.length) onPick(); paint(); };
         root.querySelector('#symclr').onclick = () => { sel.clear(); paint(); };
+        paint();
+        return sel;
+  };
+  S.symbols = { load: () => api('/api/copy/symbols'), draw(p, d) {
+    const g = G(), on = !!g.symbolsOnly;
+    return { sect: 'COPY OPS · PROFILE', title: 'Symbols', sub: 'Which symbols your account copies.',
+      body: row('Copy only these symbols', 'Off: every symbol a master trades is copied', sw('only', on))
+        + symPickerHtml(d),
+      foot: btn('Save', { id: 'symsave' }),
+      wire(root) {
+        const only = root.querySelector('[data-f="only"]'), body = root.querySelector('#symbody');
+        const dim = () => { body.style.opacity = only.classList.contains('on') ? '' : '0.55'; };
+        const turnOn = () => { if (!only.classList.contains('on')) { only.classList.add('on'); only.setAttribute('aria-checked', 'true'); dim(); } };      // picking a symbol means you want the list to apply
+        const sel = symPicker(root, d, g.symbols, turnOn);
+        only.addEventListener('click', dim); dim();
         root.querySelector('#symsave').onclick = () => {
           const go2 = async () => { if (await saveGuard({ symbolsOnly: only.classList.contains('on'), symbols: [...sel] })) { msg = 'Symbols saved.'; popTo('me'); } };
           if (only.classList.contains('on') && !sel.size) return ask('No symbol is switched on, so nothing will be copied. Save anyway?', go2); go2();
         };
-        paint();
       } };
   } };
   S.accounts = { draw() {
@@ -749,12 +759,30 @@ const CopyTab = (() => {
         root.querySelector('#moff').onclick = () => ask('Switch off the master role? Followers stay linked but nothing is copied from you.', async () => { if (await setRole('master', false)) { stack = [{ name: 'home', params: {} }, { name: 'me', params: {} }]; render(); } });
       } };
   } };
-  S['m-page'] = { draw() {
+  S['m-page'] = { load: () => api('/api/copy/symbols').catch(() => null), draw(p, d) {
     const mm = me.master; if (!mm) return gone;
+    const have = !!(d && d.symbols && d.symbols.length), nOn = symParse(mm.symbols).length;
+    const symField = have
+      ? `${lab('Symbols you trade')}<button type="button" class="cs-r cs-go" id="symdd" aria-expanded="false" style="width:100%;text-align:left"><span class="cs-tx"><b>Choose symbols</b><span>Open the list and switch on the ones you trade</span></span><b class="cs-val ${nOn ? 'up' : 'mut'}" id="symdn">${nOn} on</b><svg class="cs-i cs-ch" id="symdc" viewBox="0 0 24 24" aria-hidden="true">${IC.chev}</svg></button><div id="symdrop" hidden>${symPickerHtml(d)}</div>`
+      : `${lab('Symbols you trade')}<input class="cs-in" data-f="symbols" maxlength="${SYMMAX}" placeholder="e.g. XAUUSD EURUSD US30" value="${esc(mm.symbols)}">${d ? '' : note('The cTrader symbol list could not be loaded. Link cTrader under Accounts to pick from the full list. You can type symbols here meanwhile.')}`;
     return { sect: 'MASTER PAGE', title: 'Your page', sub: 'What others see first.',
       body: `${lab('Headline')}<input class="cs-in" data-f="headline" maxlength="80" placeholder="e.g. gold scalper, tight stops" value="${esc(mm.headline)}">${lab('About your trading')}<textarea class="cs-in" data-f="bio" maxlength="200" rows="3" placeholder="Strategy, hours, risk habits">${esc(mm.bio)}</textarea>`
-        + lab('Style') + seg('style', [['', 'Not set'], ...Object.entries(STYLES)], mm.style, { wrap: true }) + `${lab('Symbols you trade')}<input class="cs-in" data-f="symbols" maxlength="60" placeholder="e.g. XAUUSD EURUSD US30" value="${esc(mm.symbols)}">`,
-      foot: btn('Save', { id: 'msave' }), wire(root) { root.querySelector('#msave').onclick = async () => { const v = collect(root); if (await setRole('master', true, mfields(mm, { headline: v.headline, bio: v.bio, style: v.style, symbols: v.symbols }))) { msg = 'Saved.'; popTo('m-hub'); } }; } };
+        + lab('Style') + seg('style', [['', 'Not set'], ...Object.entries(STYLES)], mm.style, { wrap: true }) + symField,
+      foot: btn('Save', { id: 'msave' }),
+      wire(root) {
+        let sel = null;
+        if (have) {
+          const dd = root.querySelector('#symdd'), drop = root.querySelector('#symdrop'), chv = root.querySelector('#symdc'), dn = root.querySelector('#symdn');
+          sel = symPicker(root, d, mm.symbols, () => {});
+          const count = () => { dn.textContent = `${sel.size} on`; dn.className = `cs-val ${sel.size ? 'up' : 'mut'}`; };
+          drop.addEventListener('click', () => setTimeout(count, 0)); root.querySelector('#symon').addEventListener('click', () => setTimeout(count, 0));
+          dd.onclick = () => { const o = drop.hidden; drop.hidden = !o; dd.setAttribute('aria-expanded', o ? 'true' : 'false'); chv.style.transform = o ? 'rotate(90deg)' : ''; };
+        }
+        root.querySelector('#msave').onclick = async () => {
+          const v = collect(root), symbols = sel ? [...sel].join(' ') : v.symbols;
+          if (await setRole('master', true, mfields(mm, { headline: v.headline, bio: v.bio, style: v.style, symbols }))) { msg = 'Saved.'; popTo('m-hub'); }
+        };
+      } };
   } };
   S['m-who'] = { draw() {
     const mm = me.master; if (!mm) return gone;
