@@ -1,7 +1,7 @@
 // Copy Ops (Barracks > Copy Ops): one question per screen. Every screen shows two to four things; the details sit one tap deeper.
 // Uses api(), esc() and tg from app.js (called later, so load order does not matter). Everything user-written goes through esc().
 // Screens: home, discover (+ filter), master page (+ terms, promised vs delivered, results, recent, reviews), follow in 3 steps (kit, account, confirm),
-// my follows, rules per master (trade size, exits, extras, mode and account), account protection, live ops, Me (accounts, roles, alerts, master page).
+// my follows, rules per master (trade size, exits, extras, mode and account), account protection, live ops, Me (accounts, symbols, roles, alerts, master page).
 const CopyTab = (() => {
   let host = null, onExit = null, me = null, stack = [], pollT = null, pending = null, msg = '', seq = 0, win = 'd30';
   const F = { q: '', sort: 'followers', days: 30, risk: '', style: '', fav: false, verified: false };      // Discover filters
@@ -357,11 +357,35 @@ const CopyTab = (() => {
       wire(root) { const b = root.querySelector('[data-f="rev"]'); b.addEventListener('click', () => { const on = b.classList.contains('on'), done = async () => { if (await saveFollow(p.m, { reverse: on })) render(); else render(); };
         if (on) ask('Reverse copy takes the OPPOSITE side of every trade this master makes. If they win you lose, and the other way round. Turn it on?', done); else done(); }); } };
   } };
-  S['e-symbols'] = { draw(p) {
+  // Symbol chips: the symbols this master traded lately plus the ones he lists on his page, as tappable chips (used by Which symbols and Lot per symbol).
+  const symNorm = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9_.]/g, '');
+  const symParse = (v) => [...new Set((Array.isArray(v) ? v : String(v ?? '').split(/[\s,;]+/)).map(symNorm).filter((x) => x.length >= 2 && x.length <= 15))];
+  const symChip = (s, on) => `<button type="button" class="cs-chip${on ? ' on' : ''}" data-chip="${esc(s)}" aria-pressed="${on ? 'true' : 'false'}">${esc(s)}</button>`;
+  const symBox = (d, chosen) => {           // d = the master's page data (may be missing if it did not load); chosen = symbols already switched on
+    const list = symParse([...((d && d.recent) || []).map((t) => t.symbol), ...symParse(d && d.symbols), ...chosen]);      // recent trades first, then his page, then anything already on
+    return `<div class="cs-chips" data-symchips>${list.map((s) => symChip(s, chosen.includes(s))).join('')}</div><p class="cs-hint">Tap a symbol to switch it on or off. These are what he traded lately and what he lists on his page. Use the box for anything else.</p>`;
+  };
+  const symSync = (box, chosen) => {        // make the chips match the chosen list (a symbol typed in the box gets its own chip)
+    chosen.forEach((s) => { if (!box.querySelector(`[data-chip="${s}"]`)) box.insertAdjacentHTML('beforeend', symChip(s, true)); });
+    box.querySelectorAll('[data-chip]').forEach((c) => { const on = chosen.includes(c.dataset.chip); c.classList.toggle('on', on); c.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  };
+  S['e-symbols'] = { load: loadProfM, draw(p, d) {
     const f = folOf(p.m); if (!f) return gone;
     return { sect: 'RULES · EXTRAS', title: 'Which symbols', sub: 'All, only some, or all but some.',
-      body: seg('symbolMode', [['all', 'All'], ['only', 'Only these'], ['skip', 'Skip these']], f.symbolMode) + `<input class="cs-in" data-f="symbols" placeholder="e.g. EURUSD, XAUUSD" value="${esc((f.symbols || []).join(', '))}" autocapitalize="characters" spellcheck="false">`,
-      foot: btn('Save', { id: 'ssave' }), wire(root) { root.querySelector('#ssave').onclick = async () => { const v = collect(root); if (await saveFollow(p.m, { symbolMode: v.symbolMode, symbols: v.symbols || '' })) popTo('e-list', { m: p.m }); }; } };
+      body: seg('symbolMode', [['all', 'All'], ['only', 'Only these'], ['skip', 'Skip these']], f.symbolMode) + symBox(d, symParse(f.symbols)) + `<input class="cs-in" data-f="symbols" placeholder="Another symbol, e.g. EURUSD, XAUUSD" value="${esc((f.symbols || []).join(', '))}" autocapitalize="characters" spellcheck="false">`,
+      foot: btn('Save', { id: 'ssave' }),
+      wire(root) {
+        const box = root.querySelector('[data-symchips]'), inp = root.querySelector('[data-f="symbols"]'), mode = root.querySelector('.cs-seg[data-f="symbolMode"]'), sync = () => symSync(box, symParse(inp.value));
+        box.onclick = (e) => {
+          const c = e.target.closest('[data-chip]'); if (!c) return;
+          const s = c.dataset.chip, now = symParse(inp.value), adding = !now.includes(s);
+          inp.value = (adding ? [...now, s] : now.filter((x) => x !== s)).join(', ');
+          if (adding && mode.querySelector('[data-v="all"].on')) mode.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('on', x.dataset.v === 'only'));      // picking a symbol while on "All" means "Only these"
+          sync();
+        };
+        inp.addEventListener('input', sync);
+        root.querySelector('#ssave').onclick = async () => { const v = collect(root); if (await saveFollow(p.m, { symbolMode: v.symbolMode, symbols: v.symbols || '' })) popTo('e-list', { m: p.m }); };
+      } };
   } };
   S['e-limits'] = { draw(p) {
     const f = folOf(p.m); if (!f) return gone;
@@ -389,17 +413,20 @@ const CopyTab = (() => {
       body: bigstp('scale', f.scale, { step: 0.05, dp: 2, min: 0.01, max: 10, unit: 'x', label: 'Scale' }),
       foot: btn(`Next ${ico('chev')}`, { id: 'snext' }), wire(root) { root.querySelector('#snext').onclick = async () => { const v = collect(root); if (await saveFollow(p.m, { sizing: p.method, scale: v.scale, risk: { fixedLots: {}, riskPct: 0 } })) go('s-caps', { m: p.m }); }; } };
   } };
-  S['s-fixed'] = { draw(p) {
+  S['s-fixed'] = { load: loadProfM, draw(p, d) {
     const f = folOf(p.m); if (!f) return gone; const fx = Object.entries((f.risk && f.risk.fixedLots) || {});
     return { sect: 'RULES · TRADE SIZE', title: 'Lot per symbol', sub: 'Same lot every trade, no scaling.', step: '2/5',
-      body: `<div id="fxlist">${fx.map(([s, v]) => fxRow(s, v)).join('')}</div><div class="cs-add"><input class="cs-in" id="fxnew" placeholder="Symbol, e.g. EURUSD" autocapitalize="characters" spellcheck="false"><button class="cs-btn ghost sm" id="fxadd">${ico('plus')}Add</button></div><p class="cs-hint">A symbol listed here always gets exactly this lot. Other symbols are sized the usual way.</p>`,
+      body: symBox(d, fx.map(([s]) => s)) + `<div id="fxlist">${fx.map(([s, v]) => fxRow(s, v)).join('')}</div><div class="cs-add"><input class="cs-in" id="fxnew" placeholder="Another symbol, e.g. EURUSD" autocapitalize="characters" spellcheck="false"><button class="cs-btn ghost sm" id="fxadd">${ico('plus')}Add</button></div><p class="cs-hint">A symbol listed here always gets exactly this lot. Other symbols are sized the usual way.</p>`,
       foot: btn(`Next ${ico('chev')}`, { id: 'snext' }),
       wire(root) {
-        const list = root.querySelector('#fxlist'), inp = root.querySelector('#fxnew');
-        const hook = (el) => { el.querySelector('.cs-x').onclick = () => el.remove(); };
+        const list = root.querySelector('#fxlist'), inp = root.querySelector('#fxnew'), box = root.querySelector('[data-symchips]');
+        const sync = () => symSync(box, [...list.querySelectorAll('.fx')].map((el) => el.dataset.sym));
+        const hook = (el) => { el.querySelector('.cs-x').onclick = () => { el.remove(); sync(); }; };
         list.querySelectorAll('.fx').forEach(hook);
-        const add = () => { const sym = inp.value.toUpperCase().replace(/[^A-Z0-9_.]/g, ''); if (sym.length < 2) return flash('Type a symbol, for example EURUSD.'); if (list.querySelector(`[data-sym="${sym}"]`)) return flash(`${sym} is already in the list.`);
-          const d = document.createElement('div'); d.innerHTML = fxRow(sym, 0.01); const el = d.firstElementChild; list.appendChild(el); wire(el); hook(el); inp.value = ''; flash(''); };
+        const put = (sym) => { const d = document.createElement('div'); d.innerHTML = fxRow(sym, 0.01); const el = d.firstElementChild; list.appendChild(el); wire(el); hook(el); sync(); };
+        const add = () => { const sym = symNorm(inp.value); if (sym.length < 2) return flash('Type a symbol, for example EURUSD.'); if (list.querySelector(`[data-sym="${sym}"]`)) return flash(`${sym} is already in the list.`);
+          put(sym); inp.value = ''; flash(''); };
+        box.onclick = (e) => { const c = e.target.closest('[data-chip]'); if (!c) return; const row = list.querySelector(`[data-sym="${c.dataset.chip}"]`); if (row) { row.remove(); sync(); } else put(c.dataset.chip); flash(''); };
         root.querySelector('#fxadd').onclick = add; inp.onkeydown = (e) => { if (e.key === 'Enter') add(); };
         root.querySelector('#snext').onclick = async () => { const v = collect(root), fixed = {}; for (const [k, n] of Object.entries(v)) if (k.startsWith('fl:')) fixed[k.slice(3)] = n;
           if (!Object.keys(fixed).length) return flash('Add at least one symbol, or go back and pick another way to size.');
@@ -606,8 +633,53 @@ const CopyTab = (() => {
     const mm = me.master, req = mm ? mm.requests.length : 0;
     return { sect: 'COPY OPS · ME', title: 'Me', sub: 'Your setup.',
       body: tile('accounts', {}, 'link', 'Accounts', me.ctLinked ? (me.ctScope === 'trading' ? 'cTrader linked, can trade' : 'cTrader linked, read-only') : 'Link cTrader')
+        + tile('symbols', {}, 'scope', 'Symbols', G().symbolsOnly ? `${(G().symbols || []).length} switched on` : 'All symbols are copied')
         + tile('roles', {}, 'users', 'Roles', `Follower ${me.follower ? 'on' : 'off'}, master ${mm ? 'on' : 'off'}`) + tile('alerts', {}, 'bell', 'Alerts', 'Telegram messages')
         + tile('m-hub', {}, 'flag', 'Master page', mm ? `${mm.followers} follower${mm.followers === 1 ? '' : 's'}` : 'Let others copy you', req ? String(req) : '') + (me.admin ? tile('admin', {}, 'shield', 'Admin', 'How the copy engine is doing') : '') };
+  } };
+  // Symbols settings: every symbol cTrader offers, searchable, one switch each. With "Copy only these symbols" on, a master's trade on any other symbol is skipped (for every master you follow).
+  S.symbols = { load: () => api('/api/copy/symbols'), draw(p, d) {
+    const g = G(), on = !!g.symbolsOnly;
+    return { sect: 'COPY OPS · ME', title: 'Symbols', sub: 'Which symbols your account copies.',
+      body: row('Copy only these symbols', 'Off: every symbol a master trades is copied', sw('only', on))
+        + '<div id="symbody">' + (d ? '' : note('The list of cTrader symbols could not be loaded. Link cTrader under Accounts, then open this page again. You can still type a symbol in the box.'))
+        + '<input class="cs-in" id="symq" type="search" placeholder="Search, or type a symbol" autocomplete="off" autocapitalize="characters" spellcheck="false">'
+        + '<div class="cs-chips"><button type="button" class="cs-chip" id="symon">Only those on</button><button type="button" class="cs-chip" id="symall">Turn these on</button><button type="button" class="cs-chip" id="symclr">Turn all off</button></div>'
+        + '<p class="cs-hint" id="symcount"></p><div id="symlist"></div></div>',
+      foot: btn('Save', { id: 'symsave' }),
+      wire(root) {
+        const known = new Map(((d && d.symbols) || []).map((x) => [symNorm(x.name), x])), sel = new Set(symParse(g.symbols)), MAX = 200;
+        const only = root.querySelector('[data-f="only"]'), body = root.querySelector('#symbody'), box = root.querySelector('#symlist'), qin = root.querySelector('#symq'), cnt = root.querySelector('#symcount'), bOn = root.querySelector('#symon');
+        let onlyOn = false, rows = [];
+        const dim = () => { body.style.opacity = only.classList.contains('on') ? '' : '0.55'; };
+        const turnOn = () => { if (!only.classList.contains('on')) { only.classList.add('on'); only.setAttribute('aria-checked', 'true'); dim(); } };      // picking a symbol means you want the list to apply
+        const count = () => { cnt.textContent = `${sel.size} switched on${known.size ? ` of ${known.size}` : ''}`; };
+        const paint = () => {
+          const needle = qin.value.trim().toLowerCase(), key = symNorm(qin.value);
+          rows = [...known.keys(), ...[...sel].filter((k) => !known.has(k))].sort((a, b) => (sel.has(b) - sel.has(a)) || (a < b ? -1 : a > b ? 1 : 0)).filter((k) => (!onlyOn || sel.has(k)) && (!needle || k.toLowerCase().includes(needle) || ((known.get(k) || {}).description || '').toLowerCase().includes(needle)));
+          const add = key.length >= 2 && !known.has(key) && !sel.has(key) ? `<div class="cs-r"><span class="cs-tx"><b>${esc(key)}</b><span>Not in the cTrader list. Add it anyway</span></span><button type="button" class="cs-btn ghost sm" id="symadd">${ico('plus')}Add</button></div>` : '';
+          box.innerHTML = add + rows.slice(0, MAX).map((k) => { const x = known.get(k);
+            return row(esc(x ? x.name : k), x ? (x.description && x.description !== x.name ? esc(x.description) : '') : 'Added by you', `<button type="button" class="cs-sw${sel.has(k) ? ' on' : ''}" role="switch" aria-checked="${sel.has(k) ? 'true' : 'false'}" aria-label="${esc(k)}" data-s="${esc(k)}"></button>`); }).join('')
+            + (rows.length > MAX ? `<p class="cs-hint">Showing the first ${MAX} of ${rows.length}. Search to narrow it down.</p>` : '') + (!rows.length && !add ? '<p class="cs-empty">No symbol matches.</p>' : '');
+          bOn.classList.toggle('on', onlyOn); count();
+        };
+        only.addEventListener('click', dim); dim();
+        box.onclick = (e) => {
+          const sw1 = e.target.closest('[data-s]');
+          if (sw1) { const k = sw1.dataset.s, now = !sel.has(k); if (now) { sel.add(k); turnOn(); } else sel.delete(k); sw1.classList.toggle('on', now); sw1.setAttribute('aria-checked', now ? 'true' : 'false'); count(); return; }
+          if (e.target.closest('#symadd')) { sel.add(symNorm(qin.value)); turnOn(); qin.value = ''; paint(); }
+        };
+        qin.addEventListener('input', paint);
+        qin.onkeydown = (e) => { if (e.key === 'Enter') { const a = box.querySelector('#symadd'); if (a) a.click(); } };
+        bOn.onclick = () => { onlyOn = !onlyOn; paint(); };
+        root.querySelector('#symall').onclick = () => { rows.forEach((k) => sel.add(k)); if (rows.length) turnOn(); paint(); };
+        root.querySelector('#symclr').onclick = () => { sel.clear(); paint(); };
+        root.querySelector('#symsave').onclick = () => {
+          const go2 = async () => { if (await saveGuard({ symbolsOnly: only.classList.contains('on'), symbols: [...sel] })) { msg = 'Symbols saved.'; popTo('me'); } };
+          if (only.classList.contains('on') && !sel.size) return ask('No symbol is switched on, so nothing will be copied. Save anyway?', go2); go2();
+        };
+        paint();
+      } };
   } };
   S.accounts = { draw() {
     return { sect: 'COPY OPS · ME', title: 'Accounts', sub: 'Where trades are placed.', body: '<div id="ctacct"></div><div id="dacct"></div>',
