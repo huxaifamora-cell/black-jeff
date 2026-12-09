@@ -47,7 +47,7 @@ export class CTraderCopyEngine {
   }
   #changed() { try { this.onChange && this.onChange(); } catch { /* saving must never break trading */ } }
   // kind: opened | closed | skipped | errors | notes | master. A person can mute any kind (Copy, Me, Notifications).
-  #say(id, text, kind = 'opened') { if (this.social.wants && !this.social.wants(id, kind)) return; Promise.resolve().then(() => this.notify(id, text)).catch(() => {}); }
+  #say(id, text, kind = 'opened') { const h = this.social.hears || this.social.wants; if (h && !h.call(this.social, id, kind)) return; Promise.resolve().then(() => this.notify(id, text, kind)).catch(() => {}); }
   #record(follower, e) {
     const a = this.recent.get(follower) || []; a.unshift({ at: this.now(), platform: 'ctrader', ...e }); this.recent.set(follower, a.slice(0, 20));
     if (e.state === 'failed') { this.errors.unshift({ at: this.now(), follower, master: e.master, symbol: e.symbol, reason: e.reason }); this.errors.length = Math.min(this.errors.length, 30); }

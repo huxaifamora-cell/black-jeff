@@ -52,15 +52,25 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   social ||= new CopySocial({ ledger });
   social.ledger ||= ledger;
   engine ||= new CopyEngine({ social, link, ledger, mode: cfg.copyEngine || 'off', log,
-    notify: async (id, text) => { if (!bot) return; try { await (cfg.webappUrl ? bot.send(id, text, { text: 'Open Copy', url: cfg.webappUrl }) : bot.send(id, text)); } catch { /* a blocked bot must not stop copying */ } } });
+    notify: async (id, text, kind) => {      // one place where every copy message leaves: the person's own chat, plus each extra group or channel that wants this kind
+      if (!bot) return;
+      const to = social.targets ? social.targets(id, kind) : [{ chat: id, dm: true }];
+      await Promise.all(to.map(async (t) => {
+        try {
+          // The mini app button only works in a private chat, so groups and channels get a plain link button.
+          await (cfg.webappUrl ? bot.send(t.chat, text, { text: 'Open Copy', url: cfg.webappUrl, plain: !t.dm }) : bot.send(t.chat, text));
+          if (!t.dm && social.destResult) social.destResult(id, t.chat, '');
+        } catch (e) { if (!t.dm && social.destResult) social.destResult(id, t.chat, String(e.message || e).replace(/^telegram \w+: /, '')); /* a blocked bot or a removed chat must not stop copying */ }
+      }));
+    } });
   // Whenever someone links, unlinks, follows or changes a role, the engine re-checks which masters to watch.
   const resync = () => { const t = setTimeout(() => { engine.sync().catch(() => {}); ctEngine.sync().catch(() => {}); }, 0); t.unref?.(); };
   ctEngine ||= new CTraderCopyEngine({ social, ctrader, ledger, mode: cfg.copyEngine || 'off', log, notify: (...a) => engine.notify(...a), settleMs: Number(cfg.probeSettleMs) > 0 ? Number(cfg.probeSettleMs) : 6000 });
   link.onChange ||= resync; social.onChange ||= resync; ctrader.onChange ||= resync;
   const isAdmin = (id) => (cfg.adminIds || []).includes(id);
   // Messages from the social side (new follower, approvals) go out the same way as the engines' messages; each kind can be muted by the person.
-  social.notify ||= (id, text) => engine.notify(id, text);
-  const tell = (id, kind, text) => { if (social.wants(id, kind)) Promise.resolve().then(() => engine.notify(id, text)).catch(() => {}); };
+  social.notify ||= (id, text, kind) => engine.notify(id, text, kind);
+  const tell = (id, kind, text) => { if (social.hears(id, kind)) Promise.resolve().then(() => engine.notify(id, text, kind)).catch(() => {}); };
   // Demo-first: before a follow can be switched to live, the person needs some closed copies on their demo account (admins are exempt).
   social.liveGate ||= (f) => {
     const need = Number(cfg.copyDemoFirst) || 0, done = ledger.closedCopies(f, 'demo');
@@ -432,6 +442,17 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     if (path === '/api/copy/review') { const m = id(b.master); if (m === null) return bad('Pick a master.'); const r = social.addReview(user.id, m, b.stars, b.text); return r.ok ? json(res, 200, social.profileOf(m, user.id)) : bad(r.reason); }
     if (path === '/api/copy/fav') { const m = id(b.master); if (m === null) return bad('Pick a master.'); const r = social.setFav(user.id, m, b.on !== false); return r.ok ? json(res, 200, { ok: true, favs: social.me(user.id).favs }) : bad(r.reason); }
     if (path === '/api/copy/notify') return json(res, 200, { ok: true, notify: social.setNotify(user.id, b) });
+    // Extra Telegram chats (groups, channels) for the same messages, each with its own switches.
+    if (path === '/api/copy/dest/add') {
+      const r = await linkChat(user.id, b.chat); return r.ok ? json(res, 200, { ok: true, dests: r.dests }) : bad(r.reason);
+    }
+    if (path === '/api/copy/dest/notify') { const r = social.setDestNotify(user.id, b.chat, b); return r.ok ? json(res, 200, r) : bad(r.reason); }
+    if (path === '/api/copy/dest/remove') { const r = social.removeDest(user.id, b.chat); return r.ok ? json(res, 200, r) : bad(r.reason); }
+    if (path === '/api/copy/dest/test') {
+      const d = social.destsOf(user.id).find((x) => x.chat === String(b.chat)); if (!d) return bad('That chat is not in your list.');
+      try { await bot.send(d.chat, 'Test message. Copy trading messages for this account will arrive here.'); social.destResult(user.id, d.chat, ''); return json(res, 200, { ok: true, dests: social.destsOf(user.id) }); }
+      catch (e) { const why = telegramWhy(e); social.destResult(user.id, d.chat, why); return bad(why); }
+    }
     if (path === '/api/copy/guard') {                              // my account protection (all masters): every rule optional, off by default
       const r = social.setGuard(user.id, b.guard && typeof b.guard === 'object' ? b.guard : {});
       return r.ok ? json(res, 200, social.me(user.id)) : bad(r.reason);
@@ -648,6 +669,25 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     catch (e) { tagFailed.add(`${uid}:${r.tag}`); log.warn(`rank tag for ${uid} not set:`, e.message); }   // not in the group yet, or an admin
   }
 
+  // Plain words for the usual Telegram refusals when posting to a group or channel.
+  const telegramWhy = (e) => { const m = String((e && e.message) || e).replace(/^telegram \w+: /, '');
+    if (/kicked|not a member|chat not found|forbidden/i.test(m)) return 'The bot is not in that chat. Add the bot to it first (as an admin for a channel).';
+    if (/not enough rights|have no rights|administrator rights|can't send|cannot send/i.test(m)) return 'The bot is not allowed to post there. Make it an admin, or allow it to send messages.';
+    return m; };
+  // Link a group or channel to a person's copy messages. Only an admin of that chat may do it, so nobody can aim messages at a chat they do not run.
+  async function linkChat(uid, input, quiet = false) {
+    if (!bot) return { ok: false, reason: 'The Telegram bot is not running on this server.' };
+    let ref = String(input ?? '').trim().replace(/^https?:\/\/t\.me\//i, '@').replace(/^t\.me\//i, '@');
+    if (/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(ref)) ref = '@' + ref;
+    if (!/^@[A-Za-z][A-Za-z0-9_]{4,31}$/.test(ref) && !/^-\d{5,20}$/.test(ref)) return { ok: false, reason: 'Type the channel or group @username (like @mychannel), or its number (starts with -100). A private group is easier: add the bot to it and send /linkalerts there.' };
+    let info; try { info = await bot.call('getChat', { chat_id: ref }, AbortSignal.timeout(15000)); } catch (e) { return { ok: false, reason: 'Could not find that chat. Add the bot to it first (as an admin for a channel), then try again.' }; }
+    if (info.type === 'private') return { ok: false, reason: 'That is a private chat. Your own messages already come to you.' };
+    try { const mem = await bot.call('getChatMember', { chat_id: info.id, user_id: uid }, AbortSignal.timeout(15000)); if (!['creator', 'administrator'].includes(mem.status)) return { ok: false, reason: 'Only an admin of that group or channel can send messages there.' }; }
+    catch (e) { return { ok: false, reason: 'Could not check that you are an admin there. Make sure the bot is in the chat (an admin, for a channel).' }; }
+    if (!quiet) try { await bot.send(info.id, `Copy trading messages for ${social.nameOf(uid)} will be sent here. Choose which ones in the app: Copy trading, Profile, Notifications.`); }
+    catch (e) { return { ok: false, reason: telegramWhy(e) }; }
+    return social.addDest(uid, { chat: String(info.id), title: info.title || (info.username && '@' + info.username) || 'Telegram chat', type: info.type });
+  }
   async function onUpdate(u) {
     if (u.message && u.message.from && !u.message.from.is_bot && inRankGroup(u.message.chat)) { tagFailed.delete(`${u.message.from.id}:${(store.rankGet(u.message.from.id) || {}).tag}`); await applyRankTag(u.message.from.id); }
     const cq = u.callback_query;
@@ -670,6 +710,13 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
           String(cfg.ctraderKey || '').length < 32 && 'CTRADER_LINK_KEY or DERIV_LINK_KEY (32+ characters)', !cfg.webappUrl && 'WEBAPP_URL'].filter(Boolean);
         log.warn('/ctradertest: cTrader linking is off. Missing:', missing.join(', ') || 'nothing found');
         await bot.send(chat, 'cTrader linking is not set up on this server yet.');
+      }
+    }
+    else if (cmd === '/linkalerts') {                       // sent inside a group by one of its admins: send that person's copy messages here too
+      if (m.chat.type !== 'group' && m.chat.type !== 'supergroup') await bot.send(chat, 'Send /linkalerts inside the group you want. For a channel, type its @username in the app: Copy trading, Profile, Notifications.');
+      else {
+        const r = await linkChat(uid, String(chat), true);
+        await bot.send(chat, r.ok ? `Done. ${social.nameOf(uid)}'s copy trading messages will be sent here. Choose which ones in the app: Copy trading, Profile, Notifications.` : r.reason).catch(() => {});
       }
     }
     else if (cmd === '/alerts_on') await bot.send(chat, 'Private alerts are off until you pick them: open the app, go to Alerts, then Private, and switch on the alerts you want.', button);

@@ -3,7 +3,7 @@
 // This module places NO trades. The trade engine (later) only asks copyTargets(master) who should copy a master's trade.
 // State is small and lives in memory; exportState/importState save it in the Telegram backup file (no database).
 import { RISK_DEFAULTS, GUARD_DEFAULTS, MASTER_RULES_DEFAULTS, normRisk, normGuard, normRules } from './copyrisk.js';
-export const LIMITS = { follows: 100, page: 25, headline: 80, name: 30, stakeMin: 1, stakeMax: 1000, openMin: 1, openMax: 20, scaleMin: 0.01, scaleMax: 10, bio: 200, symbols: 2000, followersMax: 10000, symbolList: 30, skipMax: 1e9, totalLossMax: 1e6, review: 200 };
+export const LIMITS = { follows: 100, page: 25, headline: 80, name: 30, stakeMin: 1, stakeMax: 1000, openMin: 1, openMax: 20, scaleMin: 0.01, scaleMax: 10, bio: 200, symbols: 2000, followersMax: 10000, dests: 5, symbolList: 30, skipMax: 1e9, totalLossMax: 1e6, review: 200 };
 export const DEFAULTS = { stake: 1, maxOpen: 3, sizing: 'proportional', scale: 1, paused: false, symbolMode: 'all', skipAbove: 0, reverse: false, stopTotal: 0 };   // safe starting points for every new follow
 const ROLES = ['follower', 'master'], MODES = ['manual', 'auto'], ACCOUNTS = ['demo', 'live'], FEEDS = ['demo', 'live'], PLATFORMS = ['ctrader', 'deriv'], SIZINGS = ['proportional', 'multiple'], STYLES = ['scalping', 'day', 'swing', 'position'], SYMMODES = ['all', 'only', 'skip'];
 export const NOTIFY_KINDS = ['opened', 'closed', 'skipped', 'errors', 'notes', 'master'];   // what a person can mute (all on to start)
@@ -32,8 +32,39 @@ export class CopySocial {
     this.liveGate = null;          // (follower) -> { ok } | { ok: false, reason }: the demo-first rule, set by the app
     this.onResume = null;          // (follower, master): a paused follow was switched back on
   }
-  #tell(id, kind, text) { try { if (this.notify && this.wants(id, kind)) this.notify(id, text); } catch { /* a message must never break a request */ } }
+  #tell(id, kind, text) { try { if (this.notify && this.hears(id, kind)) this.notify(id, text, kind); } catch { /* a message must never break a request */ } }
   wants(id, kind) { const p = this.profiles.get(id); return !(p && p.notify && p.notify[kind] === false); }
+  // Extra Telegram chats (groups, channels) where a person also wants their messages. Each has its own switches, same kinds as the direct chat.
+  hears(id, kind) { return this.wants(id, kind) || this.targets(id, kind).length > 0; }
+  // Where a message of this kind goes: { chat, dm } for the person's own chat (if not muted) and for every extra chat that wants it. No kind means the direct chat only.
+  targets(id, kind) {
+    const out = []; if (this.wants(id, kind)) out.push({ chat: id, dm: true });
+    const p = this.profiles.get(id);
+    if (kind && p && p.dests) for (const d of p.dests) if (d.notify[kind] !== false) out.push({ chat: d.chat, dm: false });
+    return out;
+  }
+  destsOf(id) { const p = this.profiles.get(id); return ((p && p.dests) || []).map((d) => { const n = {}; for (const k of NOTIFY_KINDS) n[k] = d.notify[k] !== false; return { chat: d.chat, title: d.title, type: d.type, notify: n, error: d.error || '' }; }); }
+  addDest(id, { chat, title, type } = {}) {
+    const c = String(chat ?? '').trim(); if (!/^-?\d{5,20}$/.test(c)) return fail('That does not look like a Telegram chat.');
+    const p = this.#profile(id); p.dests ||= [];
+    const have = p.dests.find((d) => d.chat === c);
+    if (have) { have.title = clean(title, 60) || have.title; have.error = ''; this.#changed(); return { ok: true, dests: this.destsOf(id) }; }
+    if (p.dests.length >= LIMITS.dests) return fail(`You can add up to ${LIMITS.dests} groups or channels. Remove one first.`);
+    p.dests.push({ chat: c, title: clean(title, 60) || 'Telegram chat', type: ['group', 'supergroup', 'channel'].includes(type) ? type : 'group', notify: {} });
+    this.#changed(); return { ok: true, dests: this.destsOf(id) };
+  }
+  setDestNotify(id, chat, prefs = {}) {
+    const p = this.profiles.get(id), d = p && p.dests && p.dests.find((x) => x.chat === String(chat)); if (!d) return fail('That chat is not in your list.');
+    for (const k of NOTIFY_KINDS) if (typeof prefs[k] === 'boolean') { if (prefs[k]) delete d.notify[k]; else d.notify[k] = false; }
+    this.#changed(); return { ok: true, dests: this.destsOf(id) };
+  }
+  removeDest(id, chat) {
+    const p = this.profiles.get(id); if (!p || !p.dests) return fail('That chat is not in your list.');
+    const n = p.dests.length; p.dests = p.dests.filter((d) => d.chat !== String(chat)); if (p.dests.length === n) return fail('That chat is not in your list.');
+    this.#changed(); return { ok: true, dests: this.destsOf(id) };
+  }
+  // The app reports whether the last message to an extra chat arrived, so the person can see a chat the bot was removed from.
+  destResult(id, chat, error = '') { const p = this.profiles.get(id), d = p && p.dests && p.dests.find((x) => x.chat === String(chat)); if (d) d.error = String(error || '').slice(0, 120); }
   setNotify(id, prefs = {}) {
     const p = this.#profile(id); p.notify = { ...(p.notify || {}) };
     for (const k of NOTIFY_KINDS) if (typeof prefs[k] === 'boolean') p.notify[k] = prefs[k];
@@ -280,7 +311,7 @@ export class CopySocial {
   me(id) {
     const p = this.profiles.get(id);
     return { name: p ? p.name : 'Trader', follower: !!(p && p.follower), master: p && p.master ? { headline: p.master.headline, since: p.master.since, feed: p.master.feed, platform: p.master.platform, followers: this.#followerCount(id), bio: p.master.bio || '', style: p.master.style || '', symbols: p.master.symbols || '', open: p.master.open !== false, maxFollowers: p.master.maxFollowers || 0, approval: !!p.master.approval, requests: this.requestsFor(id), rules: this.rulesOf(id), sharingPaused: this.shareOf(id).paused, sharingWhy: this.shareOf(id).why } : null,
-      following: this.following(id), followingCount: (this.byFollower.get(id) || new Set()).size, requested: this.requestedBy(id), favs: [...(this.favs.get(id) || [])], notify: this.notifyOf(id), guard: this.guardOf(id) };
+      following: this.following(id), followingCount: (this.byFollower.get(id) || new Set()).size, requested: this.requestedBy(id), favs: [...(this.favs.get(id) || [])], notify: this.notifyOf(id), dests: this.destsOf(id), guard: this.guardOf(id) };
   }
   // For the trade engine: who should copy a trade the master just made. Only followers whose role is on, following an active master.
   copyTargets(m) {
@@ -301,8 +332,8 @@ export class CopySocial {
   // ---- saving (Telegram backup file). Only people with a role or a follow are written.
   exportState() {
     const profiles = {};
-    for (const [id, p] of this.profiles) if (p.master || p.follower || this.byFollower.get(id)?.size || this.byMaster.get(id)?.size)
-      profiles[id] = { name: p.name, nameSet: p.nameSet ? 1 : undefined, master: p.master, follower: p.follower, notify: p.notify, guard: p.guard, peak: Number.isFinite(p.peak) ? p.peak : undefined };
+    for (const [id, p] of this.profiles) if (p.master || p.follower || (p.dests && p.dests.length) || this.byFollower.get(id)?.size || this.byMaster.get(id)?.size)
+      profiles[id] = { name: p.name, nameSet: p.nameSet ? 1 : undefined, master: p.master, follower: p.follower, notify: p.notify, dests: p.dests && p.dests.length ? p.dests.map((d) => ({ chat: d.chat, title: d.title, type: d.type, notify: d.notify })) : undefined, guard: p.guard, peak: Number.isFinite(p.peak) ? p.peak : undefined };
     const favs = {}; for (const [id, set] of this.favs) if (set.size) favs[id] = [...set];
     return { profiles, follows: [...this.follows.values()], requests: [...this.requests.values()], favs, reviews: [...this.reviews.values()] };
   }
@@ -323,6 +354,7 @@ export class CopySocial {
       if (v.guard && typeof v.guard === 'object') { const g = normGuard(v.guard); if (g.ok) p.guard = g.guard; }
       if (Number(v.peak) > 0) p.peak = Number(v.peak);
       if (v.notify && typeof v.notify === 'object') { p.notify = {}; for (const k of NOTIFY_KINDS) if (v.notify[k] === false) p.notify[k] = false; }
+      if (Array.isArray(v.dests)) p.dests = v.dests.filter((d) => d && /^-?\d{5,20}$/.test(String(d.chat))).slice(0, LIMITS.dests).map((d) => { const nt = {}; for (const k of NOTIFY_KINDS) if (d.notify && d.notify[k] === false) nt[k] = false; return { chat: String(d.chat), title: clean(d.title, 60) || 'Telegram chat', type: ['group', 'supergroup', 'channel'].includes(d.type) ? d.type : 'group', notify: nt }; });
       n++;
     }
     for (const v of Array.isArray(s.follows) ? s.follows : []) {

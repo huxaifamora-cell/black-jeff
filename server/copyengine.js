@@ -31,7 +31,7 @@ export class CopyEngine {
   }
   #changed() { try { this.onChange && this.onChange(); } catch { /* saving must never break trading */ } }
   // kind: opened | closed | skipped | errors | notes | master. A person can mute any kind (Copy, Me, Notifications).
-  #say(id, text, kind = 'opened') { if (this.social.wants && !this.social.wants(id, kind)) return; Promise.resolve().then(() => this.notify(id, text)).catch(() => {}); }
+  #say(id, text, kind = 'opened') { const h = this.social.hears || this.social.wants; if (h && !h.call(this.social, id, kind)) return; Promise.resolve().then(() => this.notify(id, text, kind)).catch(() => {}); }
 
   start() { if (this.timer || this.mode === 'off') return; this.timer = setInterval(() => this.sync().catch(() => {}), TICK_MS); this.timer.unref?.(); this.sync().catch(() => {}); }
   stop() { clearInterval(this.timer); this.timer = null; for (const m of [...this.watchers.keys()]) this.#unwatch(m); }
