@@ -691,8 +691,14 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .tr-head .small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tr-line{margin:4px 0}
 .tr-box{padding:10px 12px;background:var(--card);border:1px solid var(--edge)}
-.tr-px{align-items:stretch}
-.tr-px>button{flex:1 1 0}
+.tr-px{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:stretch;max-width:100%}
+.tr-px>button{min-width:0;padding:10px 4px;overflow:hidden}
+.tr-px>button b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(16px,5vw,22px)}
+/* narrow screens: SELL and BUY share the first row, the lots stepper drops to its own row, so nothing runs off the right edge */
+@media(max-width:480px){
+  .tr-px{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .tr-px>.tr-lots{grid-column:1/-1;grid-row:2;flex-direction:row;gap:12px}
+}
 .tr-px button[disabled]{opacity:.5}
 .tr-lots{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;flex:0 0 auto}
 .tr-lots small{font:700 11px var(--head);letter-spacing:3px;color:var(--gold)}
