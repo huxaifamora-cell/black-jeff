@@ -32,6 +32,7 @@ Under the symbol chart (`web/trade.js`, same cTrader link and `/api/station/*` r
 
 - **BUY / SELL** shows a draft on the chart: red stop loss and green take profit lines. Drag them (the tag on the line or the price tag on the right edge), then **PLACE** (you confirm; DEMO or LIVE is shown).
 - An **open trade** is drawn on the chart: a triangle on the candle where it opened, a blue entry line with its live profit / loss, and its SL / TP lines. Drag SL or TP and the change goes to cTrader when you let go. **+SL / +TP** adds a missing stop.
+- **Closed trades** (last 7 days) stay on the chart: a triangle where it opened, a dot where it closed, a dotted line between and the result (green win, red loss).
 - **Pending orders** for the symbol show too (drag price, SL, TP). **CLOSE** and **CANCEL ORDER** are in the list under the chart.
 - The symbol must exist on the linked cTrader account under the same name (as for the Combat Station's TRADE button). Trading follows the station mode (`STATION_MODE`, demo by default).
 
