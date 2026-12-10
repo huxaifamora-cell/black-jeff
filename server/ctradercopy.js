@@ -37,6 +37,7 @@ export class CTraderCopyEngine {
     this.fbal = new Map();       // follower id -> the balance seen when their last copy was placed (for the size preview)
     this.watchers = new Map();   // master id -> { ses, env, feed, account, balance, symbols, open: Map(positionId -> info), queue, ready, connecting, retryAt }
     this.copies = new Map();     // "master:position:follower" -> copy
+    this.done = new Map();       // follower id -> [{ pos, master, symbol, at }]: the last closed copies, so History can still say whose trade a copy was
     this.offers = new Map();
     this.loss = new Map();       // follower id -> { day, spent }
     this.recent = new Map();     // follower id -> last 20 results
@@ -474,6 +475,7 @@ export class CTraderCopyEngine {
     const p = Number.isFinite(profit) ? r2(profit + (copy.partialProfit || 0)) : null;      // partial closes earlier count toward the result
     copy.state = 'closed'; copy.profit = p; copy.closedAt = this.now();
     this.copies.delete(copy.key);
+    { const a = this.done.get(copy.follower) || []; a.push({ pos: String(copy.followerPosition), master: copy.master, symbol: copy.symbol, at: this.now() }); this.done.set(copy.follower, a.slice(-200)); }
     if (p !== null) this.#dayResult(copy.follower, p);
     this.#record(copy.follower, { state: 'closed', symbol: copy.symbol, master: copy.master, profit: p, account: copy.account, lagMs: copy.lagMs ?? null });
     this.#say(copy.follower, `Closed your copy on ${copy.symbol}${why ? ` (${why})` : ''}: ${p === null ? 'result unknown' : (p >= 0 ? '+' : '') + p + ' USD'}.`, 'closed');
@@ -616,6 +618,17 @@ export class CTraderCopyEngine {
     return c.state === 'closed' ? { ok: true } : { ok: false, reason: 'cTrader would not close it yet. Try again in a moment.' };
   }
 
+  // Whose trade is this position? Used by the Combat Station (Operations) to tell copied trades from the person's own.
+  // Looks at the open copies, then at the recently closed ones, and last at the order comment ("copy <master>:<position>") that cTrader echoes back.
+  copyFor(follower, positionId, comment = '') {
+    const pos = String(positionId);
+    for (const c of this.copies.values()) if (c.follower === follower && String(c.followerPosition) === pos) return { master: c.master, masterName: this.social.nameOf(c.master) };
+    const d = (this.done.get(follower) || []).find((x) => x.pos === pos);
+    if (d) return { master: d.master, masterName: this.social.nameOf(d.master) };
+    const m = /^copy (\d+):/.exec(String(comment || ''));
+    return m ? { master: Number(m[1]), masterName: this.social.nameOf(Number(m[1])) } : null;
+  }
+
   // ---- what the app shows
   #pub(c) { return { key: c.key, platform: 'ctrader', master: c.master, masterName: this.social.nameOf(c.master), symbol: c.symbol, type: c.side === 1 ? 'BUY' : 'SELL', reversed: !!c.reversed, lagMs: c.lagMs ?? null, note: (this.ledger.tradeOf(c.master, c.masterPosition) || {}).note || '', volume: c.volume, account: c.account, state: c.state, openedAt: c.openedAt }; }
   view(follower) {
@@ -636,7 +649,8 @@ export class CTraderCopyEngine {
     const loss = {}; for (const [id, l] of this.loss) if (l.day === dayOf(this.now())) loss[id] = l;
     const recent = {}; for (const [id, a] of this.recent) recent[id] = a.slice(0, 20);
     const streak = {}; for (const [id, st] of this.streak) if (st.losses > 0 || st.until > this.now()) streak[id] = st;
-    return { copies: [...this.copies.values()].filter((c) => c.state === 'open' || c.state === 'close_failed').map(({ closing, busy, ...c }) => c), loss, streak, recent };
+    const done = {}; for (const [id, a] of this.done) done[id] = a.slice(-200);
+    return { copies: [...this.copies.values()].filter((c) => c.state === 'open' || c.state === 'close_failed').map(({ closing, busy, ...c }) => c), loss, streak, recent, done };
   }
   importState(s) {
     if (!s || typeof s !== 'object') return 0;
@@ -649,6 +663,7 @@ export class CTraderCopyEngine {
     for (const [k, l] of Object.entries(s.loss || {})) if (l && l.day === dayOf(this.now()) && num(l.spent) !== null && num(l.spent) >= 0) this.loss.set(Number(k), { day: l.day, spent: num(l.spent), net: num(l.net) ?? 0, placed: Math.max(0, Math.floor(num(l.placed) || 0)) });
     for (const [k, st] of Object.entries(s.streak || {})) if (st && num(st.losses) >= 0 && num(st.until) >= 0) this.streak.set(Number(k), { losses: Math.floor(num(st.losses)), until: num(st.until) });
     for (const [k, a] of Object.entries(s.recent || {})) if (Array.isArray(a)) this.recent.set(Number(k), a.slice(0, 20).filter((e) => e && typeof e === 'object'));
+    for (const [k, a] of Object.entries(s.done || {})) if (Array.isArray(a)) this.done.set(Number(k), a.slice(-200).filter((x) => x && typeof x.pos === 'string' && Number.isInteger(x.master)).map((x) => ({ pos: x.pos, master: x.master, symbol: String(x.symbol || ''), at: num(x.at) || 0 })));
     return n;
   }
 }

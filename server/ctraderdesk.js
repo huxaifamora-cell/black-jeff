@@ -12,6 +12,7 @@
 import { CtSession, PT, isError, errorText } from './ctraderws.js';
 import { EXEC, nameOf } from './ctraderlink.js';
 import { trendbarToCandle } from './ctraderdata.js';
+import { COPY_LABEL } from './ctradercopy.js';
 
 export const STATION_LABEL = 'bjeff-station';
 const SCALE = 100000;                                                     // prices in spot events are integers of 1/100000
@@ -60,8 +61,8 @@ export function analyse(cs) {
 
 export class CTraderDesk {
   // link: the CTraderLink. botOf(name) -> { id, short, status, dir, entry } | null  (ties a cTrader instrument to a symbol the bot analyses).
-  constructor({ link, mode = 'demo', idleMs = 120000, maxSessions = 150, botOf = () => null, now = () => Date.now(), log = console, settleMs = 6000 } = {}) {
-    Object.assign(this, { link, mode: ['off', 'demo', 'live'].includes(mode) ? mode : 'demo', idleMs, maxSessions, botOf, now, log, settleMs });
+  constructor({ link, mode = 'demo', idleMs = 120000, maxSessions = 150, botOf = () => null, copyOf = () => null, now = () => Date.now(), log = console, settleMs = 6000 } = {}) {
+    Object.assign(this, { link, mode: ['off', 'demo', 'live'].includes(mode) ? mode : 'demo', idleMs, maxSessions, botOf, copyOf, now, log, settleMs });
     this.pool = new Map(); this.lastOrder = new Map(); this.tokens = new Map();
     this.sweeper = setInterval(() => this.sweep(), 30000); this.sweeper.unref?.();
   }
@@ -223,6 +224,14 @@ export class CTraderDesk {
       return new Map((r.payload.positionUnrealizedPnL || []).map((x) => [String(x.positionId), Number(x.netUnrealizedPnL ?? x.grossUnrealizedPnL) / 10 ** dg]));
     } catch { return new Map(); }
   }
+  // Copied or personal? A copy placed by the copy engine carries COPY_LABEL; the engine also knows which master it came from (open copies, recently closed ones, or the order comment).
+  // Returns { copied, master } where master is the name of the trader that was copied (null when it is a personal trade or the master is not known).
+  #origin(tgId, positionId, td = {}, extra = null) {
+    const label = (extra && extra.label) || td.label || '', comment = (extra && extra.comment) || td.comment || '';
+    let cp = null; try { cp = positionId !== undefined && positionId !== null ? this.copyOf(tgId, positionId, comment) : null; } catch { cp = null; }
+    const copied = label === COPY_LABEL || !!cp;
+    return { copied, master: copied && cp ? cp.masterName : null };
+  }
   async operations(tgId, env, acct) {
     const e = await this.#entry(tgId, env, acct), { positions, orders } = await this.#book(e);
     const ids = [...new Set([...positions, ...orders].map((p) => Number(p.tradeData && p.tradeData.symbolId)).filter(Boolean))];
@@ -232,7 +241,7 @@ export class CTraderDesk {
       const td = p.tradeData || {}, sid = Number(td.symbolId), d = await this.#detail(e, sid).catch(() => null), side = SIDE_NAME[td.tradeSide] || '', q = this.#quote(e, sid);
       const lot = d ? d.lotSize : 100, dg = Number(p.moneyDigits) || 2, profit = pnl.has(String(p.positionId)) ? pnl.get(String(p.positionId)) : null;
       const row = { id: p.positionId, symbolId: sid, symbol: (e.byId.get(sid) || {}).name || String(sid), digits: d ? d.digits : 5, side, lots: Number(td.volume) / lot, entry: num(p.price), sl: num(p.stopLoss) || null, tp: num(p.takeProfit) || null,
-        price: q ? (side === 'BUY' ? q.bid : q.ask) : null, pnl: profit, swap: p.swap !== undefined ? Number(p.swap) / 10 ** dg : null, opened: num(td.openTimestamp), label: td.label || '', mine: td.label === STATION_LABEL,
+        price: q ? (side === 'BUY' ? q.bid : q.ask) : null, pnl: profit, swap: p.swap !== undefined ? Number(p.swap) / 10 ** dg : null, opened: num(td.openTimestamp), label: td.label || '', mine: td.label === STATION_LABEL, ...this.#origin(tgId, p.positionId, td),
         margin: p.usedMargin !== undefined ? Number(p.usedMargin) / 10 ** dg : null };
       out.positions.push(row); if (profit !== null) out.pnl += profit; if (row.margin !== null) out.margin += row.margin;
     }
@@ -240,7 +249,7 @@ export class CTraderDesk {
       if (o.closingOrder) continue;                                          // the stop loss / take profit of a position are orders too: they are shown on the position
       const td = o.tradeData || {}, sid = Number(td.symbolId), d = await this.#detail(e, sid).catch(() => null), lot = d ? d.lotSize : 100, ty = Number(o.orderType) || o.orderType;
       out.orders.push({ id: o.orderId, symbolId: sid, symbol: (e.byId.get(sid) || {}).name || String(sid), digits: d ? d.digits : 5, side: SIDE_NAME[td.tradeSide] || '', type: TYPE_NAME[ty] || String(ty),
-        lots: Number(td.volume) / lot, price: num(o.limitPrice) || num(o.stopPrice), sl: num(o.stopLoss) || null, tp: num(o.takeProfit) || null, created: num(td.openTimestamp), expires: num(o.expirationTimestamp) || null, mine: td.label === STATION_LABEL });
+        lots: Number(td.volume) / lot, price: num(o.limitPrice) || num(o.stopPrice), sl: num(o.stopLoss) || null, tp: num(o.takeProfit) || null, created: num(td.openTimestamp), expires: num(o.expirationTimestamp) || null, mine: td.label === STATION_LABEL, ...this.#origin(tgId, o.positionId, td) });
     }
     out.pnl = round(out.pnl, 2); out.margin = round(out.margin, 2);
     return out;
@@ -258,8 +267,16 @@ export class CTraderDesk {
         lots: Number(c.closedVolume) / (d ? d.lotSize : 100), entry: num(c.entryPrice), exit: num(x.executionPrice), time: num(x.executionTimestamp),
         pnl: round((Number(c.grossProfit) + Number(c.swap || 0) + Number(c.commission || 0)) / 10 ** dg, 2) });
     }
+    // The deals do not say who placed the trade: the orders of the same period do (label / comment). Best effort: when they cannot be read, the copy engine's own record is used.
+    const tags = new Map();
+    try {
+      const ro = await e.ses.ask(PT.ORDER_LIST_REQ, { ctidTraderAccountId: e.acct.id, fromTimestamp: from - 6 * 3600000, toTimestamp: to }, 15000);
+      if (!isError(ro)) for (const o of ro.payload.order || []) { const td = o.tradeData || {}; if (o.positionId !== undefined && !tags.has(String(o.positionId)) && (td.label || td.comment)) tags.set(String(o.positionId), { label: td.label || '', comment: td.comment || '' }); }
+    } catch { /* the engine's record below still tells copies apart */ }
+    for (const t of trades) Object.assign(t, this.#origin(tgId, t.positionId, {}, tags.get(String(t.positionId)) || null));
     trades.sort((a, b) => b.time - a.time);
-    return { trades, total: round(trades.reduce((s, t) => s + t.pnl, 0), 2) };
+    const sum = (xs) => round(xs.reduce((s, t) => s + t.pnl, 0), 2);
+    return { trades, total: sum(trades), copiedTotal: sum(trades.filter((t) => t.copied)), mineTotal: sum(trades.filter((t) => !t.copied)) };
   }
 
   // ---------------------------------------------------------------- SERVICE PROFILE
