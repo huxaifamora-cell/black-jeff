@@ -26,6 +26,15 @@ The first plan starts at 1:1 and each new plan starts from the ratio you used la
 - Boxes are anchored to time and price, so they stay put across M5 / H1 / H4, zoom, pan and the live refresh. They are saved per symbol in the browser (`localStorage`, key `bj_pos_v1`).
 - The suggested stop is one ATR of the timeframe (never less than two label heights on screen).
 
+## Trade on the chart
+
+Under the symbol chart (`web/trade.js`, same cTrader link and `/api/station/*` routes as the Combat Station, nothing new on the server):
+
+- **BUY / SELL** shows a draft on the chart: red stop loss and green take profit lines. Drag them (the tag on the line or the price tag on the right edge), then **PLACE** (you confirm; DEMO or LIVE is shown).
+- An **open trade** is drawn on the chart: a triangle on the candle where it opened, a blue entry line with its live profit / loss, and its SL / TP lines. Drag SL or TP and the change goes to cTrader when you let go. **+SL / +TP** adds a missing stop.
+- **Pending orders** for the symbol show too (drag price, SL, TP). **CLOSE** and **CANCEL ORDER** are in the list under the chart.
+- The symbol must exist on the linked cTrader account under the same name (as for the Combat Station's TRADE button). Trading follows the station mode (`STATION_MODE`, demo by default).
+
 ## SMC indicator (market structure, BOS, CHoCH, inducement, liquidity sweeps)
 
 A second overlay on the symbol chart, separate from the SORK engine. It maps **market structure** (HH / HL / LH / LL), **BOS**, **CHoCH**, **inducement (IDM)**,
