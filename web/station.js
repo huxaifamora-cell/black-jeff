@@ -56,7 +56,7 @@ const Station = (() => {
   function frame() {
     host.innerHTML = `<div class="st"><div class="st-acct" id="stAcct"></div>
       <p class="st-msg" id="stMsg" style="display:none"></p><div id="stBody"><p class="mut">Loading...</p></div></div>`;
-    PageNav.set(TABS.map(([k, n]) => [k, n, IC[k]]), tabk, (k) => { scr = null; picking = false; unbindBack(); go(k); }, { label: 'Main', go: () => setTab('symbols') });   // the four tabs take the place of the main menu
+    PageNav.set(TABS.map(([k, n]) => [k, n, IC[k]]), tabk, (k) => { scr = null; picking = false; unbindBack(); go(k); }, { label: 'Main', go: () => PageNav.clear() });   // the four tabs take the place of the main menu
   }
   function drawAcct() {
     const el = document.getElementById('stAcct'); if (!el) return;

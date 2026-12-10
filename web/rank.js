@@ -760,8 +760,8 @@ async function renderRank() {
     medals: `<h3 class="ctr" style="margin-top:0">Medals</h3><div class="medals">${Object.entries(MEDALS).map(([k, [t, d]]) => `<div class="medal ${s.medals.includes(k) ? 'on' : ''}">${ico(k)}<b>${t}</b><span>${d}</span></div>`).join('')}</div>`,
     ladder: `<h3 class="ctr" style="margin-top:0">Rank ladder</h3><div class="subtabs ld" role="tablist">${LADTABS.map(([k, tt, ic]) => `<button role="tab" data-ld="${k}" class="${k === ld ? 'on' : ''}" aria-selected="${k === ld}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${tt}</button>`).join('')}</div>` + ldPage(),
   };
-  view.innerHTML = `<div class="subtabs" role="tablist">${SUBTABS.map(([k, t, ic]) => `<button role="tab" data-sub="${k}" class="${k === rkSub ? 'on' : ''}" aria-selected="${k === rkSub}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${t}</button>`).join('')}</div>` + pages[rkSub];
-  view.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { rkSub = b.dataset.sub; balPage = false; renderRank(); });
+  if (tab === 'rank') subNav(SUBTABS, rkSub, k => { rkSub = k; balPage = false; renderRank(); });   // Rank / Missions / Medals / Rank ladder sit on the bottom bar
+  view.innerHTML = pages[rkSub];
   view.querySelectorAll('[data-ld]').forEach(b => b.onclick = () => { ldSub = b.dataset.ld; renderRank(); });
   const dh = document.getElementById('mdacct'); if (dh && typeof DerivAcct !== 'undefined') DerivAcct.mount(dh, true);   // Link Deriv button (or the live balance once linked)
   const ch = document.getElementById('mctacct'); if (ch && typeof CTraderAcct !== 'undefined') CTraderAcct.mount(ch, true);   // the same for cTrader

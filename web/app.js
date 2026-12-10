@@ -36,8 +36,10 @@ const PageNav = (() => {
     clear() { if (!h) return; h = null; delete nav.dataset.page; nav.innerHTML = main; nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === (tab === 'guide' ? 'barracks' : tab))); },
   };
 })();
+// A page's own sub-menu on the bottom bar. 'Main' brings the primary menu back without leaving the page.
+const subNav = (items, active, pick) => PageNav.set(items, active, pick, { label: 'Main', go: () => PageNav.clear() });
 function setTab(t) {
-  tab = t; current = null; liveCtx = null; clearInterval(timer); symReturn = null; Station.unmount();
+  PageNav.clear(); tab = t; current = null; liveCtx = null; clearInterval(timer); symReturn = null; Station.unmount();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (t === 'guide' ? 'barracks' : t)));
   if (tg) tg.BackButton.hide();
   Radar.unmount();
@@ -65,7 +67,7 @@ const searchBox = (id, val, ph) => `<div class="wlsearch"><input id="${id}" type
 async function renderSymbols() {
   Radar.unmount(); view.innerHTML = '<p class="mut">Loading...</p>';
   try {
-    const { symbols } = await api('/api/symbols');
+    const { symbols } = await api('/api/symbols'); if (tab !== 'symbols') return;   // the user moved on while this loaded
     const G = { ready: symbols.filter(s => s.status === 'ready'), building: symbols.filter(s => s.status === 'building'), quiet: symbols.filter(s => s.status === 'quiet') }, ready = G.ready;
     const row = s => {
       const buy = s.plan && s.plan.dir === 1, cls = s.status === 'ready' ? (buy ? 'buy' : 'sell') : s.status === 'building' ? 'build' : '';
@@ -80,7 +82,7 @@ async function renderSymbols() {
     const symPh = `Search all ${symbols.length} symbols (e.g. V75, 100 1s)`;
     const map = `<div class="scope"><canvas id="radar" tabindex="0" role="img" aria-label="Live radar: ${ready.length} symbol(s) ready to trade"></canvas>
       <div class="scopeinfo"><span id="rdBrg">BRG 000&deg;</span><span class="blink">TARGETS <b id="rdN">${ready.length}</b></span><span id="rdClk"></span></div></div>`;
-    const subs = `<div class="subtabs" role="tablist">${RADAR_SUBS.map(([k, t, ic]) => `<button role="tab" data-rs="${k}" class="${k === radarSub ? 'on' : ''}" aria-selected="${k === radarSub}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${t}</button>`).join('')}</div>`;
+    const subs = ''; subNav(RADAR_SUBS, radarSub, k => { radarSub = k; renderSymbols(); });   // Radar / Watchlist sit on the bottom bar
     if (radarSub === 'radar') {
       view.innerHTML = subs + `<h3 class="ctr" style="margin-top:0">Tactical radar</h3>${searchBox('rdSearch', wlQuery, symPh)}<div id="rdList">${foundHtml()}</div>${map}
         <div class="legend"><span><i style="background:#5AFF64"></i>BUY READY</span><span><i style="background:#FF6955"></i>SELL READY</span></div>` +
@@ -103,7 +105,6 @@ async function renderSymbols() {
         view.querySelector('.rtabs').classList.toggle('off', !!wlQuery.trim());
       };
     }
-    view.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => { radarSub = b.dataset.rs; renderSymbols(); });
     view.querySelectorAll('.rtabs button').forEach(b => b.onclick = () => { radarTab = b.dataset.rt; wlQuery = ''; renderSymbols(); });
     view.querySelectorAll('.rrow').forEach(b => b.onclick = () => openSymbol(b.dataset.id));
     if (radarSub !== 'radar') return;
