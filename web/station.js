@@ -181,7 +181,7 @@ const Station = (() => {
         <label class="st-f"><span>TAKE PROFIT<small>where you cash out</small></span><input id="tkTp" type="number" inputmode="decimal" step="${stepP}" value="${tk.tp ?? ''}" placeholder="none"></label>
         <p class="small" id="tkInfo"></p></div>
       <button class="btn st-send" id="tkSend"></button>
-      <p class="small">Max ${d.maxLots} lot per order on this server. Trades from here carry the label <span class="px">bjeff-station</span> in cTrader.</p>`;
+      <p class="small">Trades from here carry the label <span class="px">bjeff-station</span> in cTrader.</p>`;
     const refresh = () => {
       const lots = num(document.getElementById('tkLots').value) ?? 0, units = lots * d.unitsPerLot;
       document.getElementById('tkUnits').textContent = `${Number(units.toPrecision(6))} units`;
@@ -345,7 +345,7 @@ const Station = (() => {
     if (!prof) { body().innerHTML = '<p class="mut">Loading...</p>'; try { prof = await get('profile'); } catch (e) { if (my === seq && alive()) { body().innerHTML = `<p class="down">${esc(e.message)}</p><div id="stAcctCard"></div>`; CTraderAcct.mount(document.getElementById('stAcctCard')); } return; } if (my !== seq || !alive()) return; }
     const p = prof, cur = p.currency ? ' ' + esc(p.currency) : '';
     body().innerHTML = `<div class="card st-id"><h4>${p.account.live ? 'LIVE' : 'DEMO'} account</h4><p><b>${esc(p.broker || 'cTrader')}</b> &middot; login <span class="px">${esc(p.account.login)}</span></p>
-      <p class="small">${p.hedged ? 'Hedging account' : 'Netting account'} &middot; permission: <b>${esc(p.permission)}</b> &middot; trading from the station: <b>${esc(p.mode === 'off' ? 'off' : p.mode === 'live' ? 'demo and live' : 'demo only')}</b> &middot; max ${p.maxLots} lot per order</p></div>
+      <p class="small">${p.hedged ? 'Hedging account' : 'Netting account'} &middot; permission: <b>${esc(p.permission)}</b> &middot; trading from the station: <b>${esc(p.mode === 'off' ? 'off' : p.mode === 'live' ? 'demo and live' : 'demo only')}</b></p></div>
       <div class="st-grid big"><div><small>BALANCE</small><b>${plain(p.balance)}${cur}</b></div><div><small>EQUITY</small><b>${plain(p.equity)}${cur}</b></div><div><small>FLOATING P/L</small><b class="${cls(p.unrealized)}">${money(p.unrealized)}</b></div>
         <div><small>MARGIN USED</small><b>${plain(p.margin)}</b></div><div><small>FREE MARGIN</small><b>${plain(p.freeMargin)}</b></div><div><small>MARGIN LEVEL</small><b>${p.marginLevel === null ? '-' : p.marginLevel + '%'}</b></div>
         <div><small>LEVERAGE</small><b>${p.leverage ? '1:' + p.leverage : '-'}</b></div><div><small>OPEN POSITIONS</small><b>${p.openPositions}</b></div></div>
