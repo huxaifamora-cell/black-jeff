@@ -180,3 +180,21 @@ test('analyse needs enough candles and calls a falling market down', () => {
 test('not linked: a clear error', async () => {
   const { desk, done } = await mk(); await assert.rejects(desk.arsenal(99, 'demo'), /Link your cTrader/); done();
 });
+
+test('operations: copied trades are told apart from personal ones, with the master named; history does too', async () => {
+  const { desk, net, done } = await mk();
+  const td = (label, comment) => ({ symbolId: 1, volume: 1000000, tradeSide: 1, label, comment, openTimestamp: 1 });
+  net.positions.set(601, { positionId: 601, price: 1.1, usedMargin: 5000, moneyDigits: 2, tradeData: td('bjeff-copy', 'copy 55:77') });
+  net.positions.set(602, { positionId: 602, price: 1.1, usedMargin: 5000, moneyDigits: 2, tradeData: td(STATION_LABEL, 'combat station') });
+  net.positions.set(603, { positionId: 603, price: 1.1, usedMargin: 5000, moneyDigits: 2, tradeData: td('', '') });
+  desk.copyOf = (uid, pos, comment) => (uid === 7 && String(pos) === '601') || /^copy 55:/.test(comment) ? { master: 55, masterName: 'Alpha' } : (String(pos) === '9' ? { master: 66, masterName: 'Bravo' } : null);
+  const ops = await desk.operations(7, 'demo'), by = (id) => ops.positions.find((p) => p.id === id);
+  assert.deepEqual([by(601).copied, by(601).master], [true, 'Alpha']);
+  assert.deepEqual([by(602).copied, by(602).master, by(602).mine], [false, null, true]);
+  assert.deepEqual([by(603).copied, by(603).master], [false, null]);
+  net.positions.clear();
+  const h = await desk.history(7, 'demo');                                   // the fake broker cannot list orders: the copy engine's record still names the master
+  assert.deepEqual([h.trades[0].copied, h.trades[0].master], [true, 'Bravo']);
+  assert.equal(h.copiedTotal, h.trades[0].pnl); assert.equal(h.mineTotal, 0);
+  done();
+});
