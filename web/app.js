@@ -495,7 +495,7 @@ const AL_ICON = {   // General = loudspeaker (broadcast to the channel and group
   general: '<path d="M3 10v4h4l7 4V6L7 10z"/><path d="M17 9a4 4 0 010 6M19.5 6.5a8 8 0 010 11"/>',
   private: '<path d="M6 11h12v9H6z"/><path d="M8.5 11V8a3.5 3.5 0 017 0v3"/><path d="M12 15v2"/>',
 };
-const alTabs = () => `<div class="rtabs" id="alTabs">${[['general', 'General'], ['private', 'Private']].map(([k, n]) => `<button data-at="${k}" class="${alTab === k ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${AL_ICON[k]}</svg><em>${n}</em></button>`).join('')}</div>`;
+const alTabs = () => { if (tab === 'alerts') subNav(['general', 'private'].map(k => [k, k === 'general' ? 'General' : 'Private', AL_ICON[k]]), alTab, k => { alTab = k; renderAlerts(); }); return ''; };   // General / Private sit on the bottom bar
 const bindAlTabs = () => view.querySelectorAll('#alTabs button').forEach(b => b.onclick = () => { alTab = b.dataset.at; renderAlerts(); });
 const PA_NAME = { S: 'Structure', O: 'Order flow', R: 'Reclamation', K: 'Key level and QML' };   // the submenu buttons are one letter; the card below spells it out
 let paGroup = '';   // the open submenu under Alerts > Private
@@ -597,15 +597,26 @@ const TERM_SUBS = [
   ['station', 'Combat station', '<path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="3.5"/><path d="M6 6l2 2M18 6l-2 2M6 18l2-2M18 18l-2-2"/>'],
 ];
 function renderCopyOps() {
-  view.innerHTML = `<div class="subtabs" id="tsubs" role="tablist">${TERM_SUBS.map(([k, t, ic]) => `<button role="tab" data-ts="${k}" class="${k === termSub ? 'on' : ''}" aria-selected="${k === termSub}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${t}</button>`).join('')}</div><div id="chost"></div>`;
-  const host = document.getElementById('chost'), subs = document.getElementById('tsubs');
-  view.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => { if (termSub === b.dataset.ts) return; termSub = b.dataset.ts; CopyTab.unmount(); Station.unmount(); renderCopyOps(); });
+  // Copy trading / Combat station sit on the bottom bar. Inside the station, its own four tabs take over (its first button comes back here).
+  subNav(TERM_SUBS, termSub, k => { if (termSub === k) return; termSub = k; CopyTab.unmount(); Station.unmount(); renderCopyOps(); });
+  view.innerHTML = '<div id="chost"></div>';
+  const host = document.getElementById('chost');
   if (termSub === 'station') Station.mount(host);
-  else CopyTab.mount(host, { onExit: () => setTab('symbols'), onDepth: d => { subs.style.display = d > 1 ? 'none' : ''; } });
+  else CopyTab.mount(host, { onExit: () => setTab('symbols') });
+}
+// Barracks: its three doors on the bottom bar (the two Telegram links open Telegram; Field Guide is a page here)
+function barNav(active) {
+  if (tab !== 'barracks' && tab !== 'guide') return;
+  const L = bLinks || {}, items = [];
+  if (L.channel) items.push(['channel', 'Command Post', BARRACKS_ICON.channel]);
+  if (L.group) items.push(['group', 'Mess Hall', BARRACKS_ICON.group]);
+  items.push(['guide', 'Field Guide', BAR_GUIDE_ICON]);
+  subNav(items, active, k => { if (k === 'guide') { if (tab !== 'guide') setTab('guide'); return; } const u = L[k]; tg && tg.openTelegramLink ? tg.openTelegramLink(u) : window.open(u, '_blank'); });
 }
 async function renderBarracks() {
   view.innerHTML = '<p class="mut">Loading...</p>';
   if (!bLinks) { try { bLinks = (await api('/api/me')).links || {}; } catch { bLinks = {}; } }
+  barNav('');
   const links = bLinks, ico = (d) => `<svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const tile = (k, icon, name, desc, badge = '') => `<button class="cs-tile" data-k="${k}"><span class="cs-ib"><span>${ico(icon)}</span></span><span class="cs-tx"><b>${name}</b><span>${desc}</span></span>${badge ? `<em class="cs-bdg" data-bdg="${k}">${badge}</em>` : ''}<svg class="cs-i cs-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`;
   view.innerHTML = `<div class="cs-wrap"><div class="cs"><h2 class="cs-t1">Barracks</h2><p class="cs-t2">Where to, soldier?</p>
@@ -618,6 +629,7 @@ async function renderBarracks() {
 }
 // ------------------------------------------------------------ study guide
 function renderGuide() {
+  barNav('guide');
   view.innerHTML = `<div class="row"><button class="btn" id="pdf">Download the PDF</button><button class="btn" id="qz">Proficiency Exam</button></div><div id="gprog" class="gprog"></div><iframe src="/static/guide.html" title="SORK study guide"></iframe>`;
   document.getElementById('pdf').onclick = () => {
     const u = location.origin + '/static/SORK_Trading_Concept_Study_Guide.pdf';

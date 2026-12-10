@@ -758,11 +758,13 @@ async function renderRank() {
         <div id="mdacct"></div><h4 style="margin-top:14px">cTrader</h4><div id="mctacct"></div></div>
       <button class="btn wide" id="gbal">View CONQUEST missions</button>`,
     medals: `<h3 class="ctr" style="margin-top:0">Medals</h3><div class="medals">${Object.entries(MEDALS).map(([k, [t, d]]) => `<div class="medal ${s.medals.includes(k) ? 'on' : ''}">${ico(k)}<b>${t}</b><span>${d}</span></div>`).join('')}</div>`,
-    ladder: `<h3 class="ctr" style="margin-top:0">Rank ladder</h3><div class="subtabs ld" role="tablist">${LADTABS.map(([k, tt, ic]) => `<button role="tab" data-ld="${k}" class="${k === ld ? 'on' : ''}" aria-selected="${k === ld}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${tt}</button>`).join('')}</div>` + ldPage(),
+    ladder: `<h3 class="ctr" style="margin-top:0">Rank ladder</h3>` + ldPage(),
   };
-  if (tab === 'rank') subNav(SUBTABS, rkSub, k => { rkSub = k; balPage = false; renderRank(); });   // Rank / Missions / Medals / Rank ladder sit on the bottom bar
+  if (tab === 'rank') {
+    if (rkSub === 'ladder') PageNav.set(LADTABS.map(([k, t, ic]) => [k, t.replace(' rank', '').replace('Shared ranks', 'Shared'), ic]), ld, k => { ldSub = k; renderRank(); }, { label: 'Back', go: () => { rkSub = 'rank'; balPage = false; renderRank(); } });   // the ladder's own tabs; Back returns to the Rank menu
+    else subNav(SUBTABS, rkSub, k => { rkSub = k; balPage = false; renderRank(); });
+  }   // Rank / Missions / Medals / Rank ladder sit on the bottom bar
   view.innerHTML = pages[rkSub];
-  view.querySelectorAll('[data-ld]').forEach(b => b.onclick = () => { ldSub = b.dataset.ld; renderRank(); });
   const dh = document.getElementById('mdacct'); if (dh && typeof DerivAcct !== 'undefined') DerivAcct.mount(dh, true);   // Link Deriv button (or the live balance once linked)
   const ch = document.getElementById('mctacct'); if (ch && typeof CTraderAcct !== 'undefined') CTraderAcct.mount(ch, true);   // the same for cTrader
   const on = (id, f) => { const e = document.getElementById(id); if (e) e.onclick = f; };
