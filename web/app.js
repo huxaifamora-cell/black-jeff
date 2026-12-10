@@ -127,12 +127,9 @@ function symBack() {
   if (symReturn) { const f = symReturn; symReturn = null; clearInterval(timer); current = null; liveCtx = null; if (tg) tg.BackButton.hide(); f(); return; }
   setTab(tab === 'alerts' ? 'alerts' : 'symbols');
 }
-// TRADE on a symbol page: open the Combat Station order ticket for this instrument, filled from the selected Battle plan box, else from the bot's ready setup.
-function symTrade(v) {
-  const box = Pos.current && Pos.current(), plan = v.plan && v.status === 'ready' ? v.plan : null;
-  const src = box ? { dir: box.dir, entry: box.entry, sl: box.sl, tp: box.tp } : plan && plan.entry ? plan : null;
-  const pre = src ? { plan: { dir: src.dir, entry: src.entry, sl: src.sl || null, tp: src.tp || null } } : {};
-  Station.queue(v.name, pre); termSub = 'station'; symReturn = null; clearInterval(timer); current = null; liveCtx = null; setTab('copy');
+// TRADE on a symbol page: open the Combat Station order ticket for this instrument.
+function symTrade(v) {   // opens that instrument's ticket in the Combat station (nothing is pre-filled)
+  Station.queue(v.name, {}); termSub = 'station'; symReturn = null; clearInterval(timer); current = null; liveCtx = null; setTab('copy');
 }
 let showAlerts = false, showDetails = false;          // which sections of the mini menu are open
 let liveCtx = null;                                   // {id, tf, sig} of the page that is currently drawn

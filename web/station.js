@@ -42,7 +42,6 @@ const Station = (() => {
   const tell = (t) => { flashMsg = t; const el = document.getElementById('stMsg'); if (el) { el.textContent = t; el.style.display = t ? '' : 'none'; } };
   const acctRow = () => { const a = ((st && st.accounts) || []).filter((x) => x.live === (env === 'live')); return a.find((x) => String(x.id) === String(acct)) || a[0] || null; };
   const canTrade = () => !!(st && st.canTrade);
-  const botBadge = (b) => (!b ? '' : b.status === 'ready' ? `<em class="st-bot ready">${b.dir === 1 ? 'BUY' : b.dir === -1 ? 'SELL' : ''} SETUP</em>` : b.status === 'building' ? '<em class="st-bot">BUILDING</em>' : '');
   const unlinked = () => `<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to use the Combat Station. You sign in on cTrader's own page. To place trades, link with the trading permission.</p><div class="row"><button class="btn" data-go="profile">OPEN SERVICE PROFILE</button></div></div>`;
   const wireGo = (root) => root.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => go(b.dataset.go));
 
@@ -107,7 +106,7 @@ const Station = (() => {
   const subChips = () => { const subs = subsOf(), n = list.symbols.filter((s) => (s.group || 'Other') === grp).length; return subs.length ? `<button class="${sub === 'all' ? 'on' : ''}" data-s="all"><span>ALL</span><span>${n}</span></button>` + subs.map(([k, c]) => `<button class="${sub === k ? 'on' : ''}" data-s="${esc(k)}"><span>${esc(k.toUpperCase())}</span><span>${c}</span></button>`).join('') : ''; };
   const rowHtml = (s) => { const b = (list.bot || {})[s.id], fav = favs.includes(s.id), pq = quotes[s.id];
     return `<div class="st-row" role="button" tabindex="0" data-id="${s.id}"><button class="st-star${fav ? ' on' : ''}" data-fav="${s.id}" aria-label="Favourite">${fav ? '&#9733;' : '&#9734;'}</button>
-      <span class="st-nm"><b>${esc(s.name)}</b>${botBadge(b)}<small>${esc(s.description && s.description !== s.name ? s.description : s.sub || s.group)}</small></span>
+      <span class="st-nm"><b>${esc(s.name)}</b><small>${esc(s.description && s.description !== s.name ? s.description : s.sub || s.group)}</small></span>
       <span class="st-pq"><i data-b>${pq ? fx(pq.bid) : '-'}</i><i data-a>${pq ? fx(pq.ask) : '-'}</i></span></div>`; };
   async function drawArsenal(my) {
     await ensureList(); if (my !== seq || !alive()) return;
@@ -156,7 +155,7 @@ const Station = (() => {
   // ---------------------------------------------------------------- ORDER TICKET
   async function openTicket(s, pre) {
     ins = s; scr = 'ticket'; bindBack(); stopTimer();
-    const lots = num(ls.get('bj_stn_lots')); tk = { plan: pre.plan || null, side: pre.side || '', type: 'market', price: pre.price ?? null, sl: pre.sl ?? null, tp: pre.tp ?? null, lots, token: token(), d: null, busy: false };
+    const lots = num(ls.get('bj_stn_lots')); tk = { side: pre.side || '', type: 'market', price: pre.price ?? null, sl: pre.sl ?? null, tp: pre.tp ?? null, lots, token: token(), d: null, busy: false };
     go('arsenal');
   }
   async function drawTicket(my) {
@@ -164,12 +163,9 @@ const Station = (() => {
     const d = await get('instrument', { id: ins.id }); if (my !== seq || !alive()) return;
     tk.d = d; if (tk.lots === null || !(tk.lots > 0)) tk.lots = d.minLots; tk.lots = Math.max(d.minLots, Math.min(d.maxLots, tk.lots));
     if (d.quote) quotes[ins.id] = d.quote;
-    if (tk.plan) { planFill(tk.plan, d); tk.plan = null; }                                // sent from the symbol page: side, entry, stops from the bot's plan or the Battle plan box
     const fmt = (p) => fx(p, d.digits), fav = favs.includes(ins.id), stepP = Math.pow(10, -(d.digits > 1 ? d.digits - 1 : 1));
-    const bot = d.bot, plan = bot && bot.status === 'ready' && bot.entry ? bot : null;
     body().innerHTML = `<div class="st-bar"><button class="st-back" id="tkBk" aria-label="Back">${svg('back')}</button><span class="st-ttl"><b>${esc(d.name)}</b><small>${esc(d.description || '')}</small></span>
         <button class="st-star${fav ? ' on' : ''}" id="tkFav" aria-label="Favourite">${fav ? '&#9733;' : '&#9734;'}</button><button class="pills-btn" id="tkIntel">INTEL</button></div>
-      ${botBadge(bot) ? `<div class="st-botrow">${botBadge(bot)} <span class="small">the bot reads this instrument${plan ? `: ${plan.dir === 1 ? 'buy' : 'sell'} ${esc(plan.type || '')} entry ${fmt(plan.entry)}` : ''}</span></div>` : ''}
       <div class="st-px2"><button class="st-sell${tk.side === 'SELL' ? ' on' : ''}" data-side="SELL"><small>SELL</small><b id="tkBid">${d.quote ? fmt(d.quote.bid) : '-'}</b></button>
         <button class="st-buy${tk.side === 'BUY' ? ' on' : ''}" data-side="BUY"><small>BUY</small><b id="tkAsk">${d.quote ? fmt(d.quote.ask) : '-'}</b></button></div>
       <div class="small st-spr" id="tkSpr"></div>
@@ -208,12 +204,6 @@ const Station = (() => {
       try { const r = await get('quotes', { ids: String(ins.id) }), p = (r.quotes || {})[ins.id]; if (!p || !alive() || scr !== 'ticket') return;
         quotes[ins.id] = p; const b = document.getElementById('tkBid'), a = document.getElementById('tkAsk'); if (b) { b.textContent = fmt(p.bid); a.textContent = fmt(p.ask); refresh(); } } catch { /* next tick */ }
     }, 2000);
-  }
-  // The bot's plan: side from its direction, entry as a pending order on the right side of the price (market when the price is already at it), its stop loss and take profit.
-  function planFill(b, d) {
-    const p = quotes[ins.id], side = b.dir === 1 ? 'BUY' : 'SELL', entry = b.entry;
-    let type = 'limit'; if (p) { const ref = side === 'BUY' ? p.ask : p.bid; if (Math.abs(ref - entry) <= (p.ask - p.bid) * 2) type = 'market'; else if (side === 'BUY') type = entry < p.ask ? 'limit' : 'stop'; else type = entry > p.bid ? 'limit' : 'stop'; }
-    tk.side = side; tk.type = 'market'; tk.price = null; tk.sl = b.sl ? Number(b.sl.toFixed(d.digits)) : null; tk.tp = b.tp ? Number(b.tp.toFixed(d.digits)) : null;
   }
   function send(d) {
     if (tk.busy) return;
@@ -359,7 +349,7 @@ const Station = (() => {
       go(scr ? 'arsenal' : tabk);
     },
     unmount() { stopTimer(); unbindBack(); PageNav.clear(); host = null; },
-    // Called from the SORK symbol page: open the order ticket for that symbol (by its Deriv / cTrader name), filled from a Battle plan box or the bot's setup.
+    // Called from the SORK symbol page: open the order ticket for that symbol (by its Deriv / cTrader name)
     queue(name, pre) { queue = { name, pre: pre || {} }; scr = null; picking = false; },
   };
 })();
