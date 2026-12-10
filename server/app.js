@@ -15,6 +15,8 @@ import { CopySocial } from './copysocial.js';
 import { CopyEngine } from './copyengine.js';
 import { CTraderCopyEngine } from './ctradercopy.js';
 import { CTraderLink } from './ctraderlink.js';
+import { CTraderDesk, DeskError, TIMEFRAMES } from './ctraderdesk.js';
+import { SYMBOLS, norm } from './symbols.js';
 import { demoTradeTest, demoWatch } from './derivprobe.js';
 import { Bot } from './telegram.js';
 import { TelegramBackup } from './backup.js';
@@ -36,7 +38,7 @@ const sleep = (ms, signal) => new Promise((r) => { const t = setTimeout(r, ms); 
 
 const HELP = '<b>B-JEFF bot</b>\nOpen the B-Jeff terminal';
 
-export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, link, ctrader, social, engine, ctEngine, log = console, background = true, ledger } = {}) {
+export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, link, ctrader, social, engine, ctEngine, desk, log = console, background = true, ledger } = {}) {
   store ||= new Store(cfg.dbPath);
   svc ||= new Service(store, undefined, log);
   svc.smcAlerts = !!cfg.smcAlerts; svc.smcOnly = !!cfg.smcOnly; svc.smcParams = { swingLen: cfg.smcSwingLen || 3, internalLen: cfg.smcInternalLen || 2, earlySwingLen: cfg.smcEarlySwingLen };
@@ -67,6 +69,16 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   const resync = () => { const t = setTimeout(() => { engine.sync().catch(() => {}); ctEngine.sync().catch(() => {}); }, 0); t.unref?.(); };
   ctEngine ||= new CTraderCopyEngine({ social, ctrader, ledger, mode: cfg.copyEngine || 'off', log, notify: (...a) => engine.notify(...a), settleMs: Number(cfg.probeSettleMs) > 0 ? Number(cfg.probeSettleMs) : 6000 });
   link.onChange ||= resync; social.onChange ||= resync; ctrader.onChange ||= resync;
+  // Combat Station: trading on the person's own cTrader account. A cTrader instrument that has the same name as a symbol the bot analyses is tied to it (SETUP READY, entry, Intel).
+  const botByName = new Map(SYMBOLS.map((s) => [norm(s.name), s]));
+  let botRows = { at: 0, map: new Map() };
+  const botOf = (name) => {
+    const s = botByName.get(norm(String(name || ''))); if (!s) return null;
+    if (Date.now() - botRows.at > 3000) { botRows = { at: Date.now(), map: new Map(svc.overview().map((r) => [r.id, r])) }; }
+    const r = botRows.map.get(s.id);
+    return { id: s.id, short: s.short, status: r ? r.status : 'quiet', dir: r && r.plan ? r.plan.dir : null, entry: r && r.plan ? r.plan.entry : null, sl: r && r.plan ? r.plan.sl : null, tp: r && r.plan ? r.plan.tp : null, type: r && r.plan ? r.plan.type : null, trend: r ? r.trend : null };
+  };
+  desk ||= new CTraderDesk({ link: ctrader, mode: cfg.stationMode || 'demo', maxLots: cfg.stationMaxLots || 1, botOf, log, settleMs: Number(cfg.probeSettleMs) > 0 ? Number(cfg.probeSettleMs) : 6000 });
   const isAdmin = (id) => (cfg.adminIds || []).includes(id);
   // Messages from the social side (new follower, approvals) go out the same way as the engines' messages; each kind can be muted by the person.
   social.notify ||= (id, text, kind) => engine.notify(id, text, kind);
@@ -286,6 +298,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     if (path === '/api/ctrader/order-test' && req.method === 'POST') return ctraderOrderTest(res, user, await readJson(req));
     if (path === '/api/ctrader/watch' && req.method === 'POST') return ctraderWatch(res, user, await readJson(req));
     if (path === '/api/ctrader/unlink' && req.method === 'POST') return json(res, 200, { ok: ctrader.unlink(user.id), note: 'Also remove the app in your cTrader ID settings.' });
+    if (path.startsWith('/api/station/')) return stationApi(path, req, res, user, q);
     if (path.startsWith('/api/copy/')) return copyApi(path, req, res, user);
     // ---- Link Deriv (test): start the login, list what Deriv returns, unlink. Balances only, nothing is saved across restarts.
     if (path === '/api/link/start' && req.method === 'GET') {
@@ -331,6 +344,40 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
       `<body style="font:16px system-ui;background:#0b0f14;color:#e6edf3;padding:32px;text-align:center"><h2>${title}</h2><p>${msg}</p>`);
   };
   const cookieOf = (req, name) => ((req.headers.cookie || '').split(';').map((x) => x.trim()).find((x) => x.startsWith(name + '=')) || '').slice(name.length + 1);
+  // ---- Combat Station: every answer is for the person who asks (their own link), on the environment they pick (?env=demo|live) and, if they have several, the account (?acct=).
+  async function stationApi(path, req, res, user, q) {
+    const sub = path.slice('/api/station/'.length), env = q.get('env') === 'live' ? 'live' : 'demo', acct = (q.get('acct') || '').replace(/\D/g, '').slice(0, 20), uid = user.id;
+    try {
+      if (sub === 'state' && req.method === 'GET') {
+        const out = { ...desk.info(uid), timeframes: TIMEFRAMES };
+        if (out.linked) { const a = await ctrader.accounts(uid).catch(() => null); out.accounts = a && a.accounts ? a.accounts : []; out.permission = a && a.scope; }
+        return json(res, 200, out);
+      }
+      if (req.method === 'GET') {
+        const id = Number(q.get('id'));
+        if (sub === 'arsenal') return json(res, 200, await desk.arsenal(uid, env, acct));
+        if (sub === 'quotes') return json(res, 200, await desk.quotes(uid, env, acct, String(q.get('ids') || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 40)));
+        if (sub === 'instrument') return json(res, 200, await desk.instrument(uid, env, acct, id));
+        if (sub === 'intel') return json(res, 200, await desk.intel(uid, env, acct, id, String(q.get('tf') || 'h1')));
+        if (sub === 'operations') return json(res, 200, await desk.operations(uid, env, acct));
+        if (sub === 'history') return json(res, 200, await desk.history(uid, env, acct, Number(q.get('days')) || 7));
+        if (sub === 'profile') return json(res, 200, await desk.profile(uid, env, acct));
+      }
+      if (req.method === 'POST') {
+        const b = await readJson(req), benv = b.env === 'live' ? 'live' : 'demo', bacct = String(b.acct || '').replace(/\D/g, '').slice(0, 20);
+        if (sub === 'order') return json(res, 200, await desk.place(uid, benv, bacct, b));
+        if (sub === 'close') return json(res, 200, await desk.close(uid, benv, bacct, b));
+        if (sub === 'close-all') return json(res, 200, await desk.closeAll(uid, benv, bacct));
+        if (sub === 'amend') return json(res, 200, await desk.amend(uid, benv, bacct, b));
+        if (sub === 'cancel') return json(res, 200, await desk.cancelOrder(uid, benv, bacct, b));
+        if (sub === 'amend-order') return json(res, 200, await desk.amendOrder(uid, benv, bacct, b));
+      }
+      return json(res, 404, { error: 'not found' });
+    } catch (e) {
+      if (e instanceof DeskError) return json(res, e.status, { error: e.message });
+      log.warn('station', sub, 'failed:', e.message); return json(res, 500, { error: 'The station could not do that. Try again.' });
+    }
+  }
   // The order test places ONE tiny order on the DEMO account (see ctraderlink.js orderTest): one at a time per person, 30 seconds between runs.
   const ctOrdering = new Set(), ctOrderLast = new Map();
   const ctSymLast = new Map();
@@ -764,7 +811,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   async function stop() {
     abort.abort();
     smc?.stop();
-    engine.stop(); ctEngine.stop();
+    engine.stop(); ctEngine.stop(); desk.shutdown();
     for (const r of sseClients) { try { r.end(); } catch { /* ignore */ } }
     bot?.stop();
     await backup?.flush();

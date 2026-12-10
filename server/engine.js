@@ -887,7 +887,7 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
     for (const poi of of.pois.filter((x) => x.role === 'inducement' || x.role === 'disruption')) {
       const box = m5ReclPoi(poi, m5, atr5, p), r = m5Reclamation(m5r, poi, box, p), pl = tradePlan(box.lo, box.hi, poi.dir, atr5, p);
       const en = r.entry, enLabel = en ? (en.type === 'confirmation' ? `candle confirmation: ${en.conf}` : `${en.type} entry`) : null;
-      state.r5.push({ role: poi.role, dir: poi.dir, state: r.state, complete_t: r.complete_t, active: r.active, entry: pl.entry, entry_type: en ? en.type : null,
+      state.r5.push({ role: poi.role, dir: poi.dir, state: r.state, complete_t: r.complete_t, active: r.active, entry: pl.entry, sl: pl.sl, tp: pl.tp, entry_type: en ? en.type : null,
         entry_label: enLabel, conf: en ? en.conf || null : null, lo: box.lo, hi: box.hi, t0: box.t0, src: box.src });
       if (r.complete_t !== null && r.active) {
         // The box says only RCL. The entry type ("RCL entry: morning star") is written by the chart where the KLV entry text goes, from state.r5.

@@ -125,7 +125,7 @@ export function stepsOf(st) {
   const ready = (valid || !!rc) && pois.length > 0 && !!(S && S.valid);   // a key level, or a completed M5 reclamation, on a valid structure with order flow   // a setup needs structure and order flow, not just a key level
   const wait = steps.find((x) => x.state !== 'done');
   return { steps, status: ready ? 'ready' : (S && S.valid ? 'building' : 'quiet'),
-    plan: valid ? { dir: a.dir, type: a.type, entry: a.plan ? a.plan.entry : null } : rc ? { dir: rc.dir, type: 'reclamation', entry: rc.entry } : null,
+    plan: valid ? { dir: a.dir, type: a.type, entry: a.plan ? a.plan.entry : null, sl: a.plan ? a.plan.sl : null, tp: a.plan ? a.plan.tp : null } : rc ? { dir: rc.dir, type: 'reclamation', entry: rc.entry, sl: rc.sl ?? null, tp: rc.tp ?? null } : null,
     next: ready ? '' : (wait ? `${wait.k}: ${wait.text}` : '') };
 }
 
