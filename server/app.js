@@ -78,7 +78,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     const r = botRows.map.get(s.id);
     return { id: s.id, short: s.short, status: r ? r.status : 'quiet', dir: r && r.plan ? r.plan.dir : null, entry: r && r.plan ? r.plan.entry : null, sl: r && r.plan ? r.plan.sl : null, tp: r && r.plan ? r.plan.tp : null, type: r && r.plan ? r.plan.type : null, trend: r ? r.trend : null };
   };
-  desk ||= new CTraderDesk({ link: ctrader, mode: cfg.stationMode || 'demo', maxLots: cfg.stationMaxLots || 1, botOf, log, settleMs: Number(cfg.probeSettleMs) > 0 ? Number(cfg.probeSettleMs) : 6000 });
+  desk ||= new CTraderDesk({ link: ctrader, mode: cfg.stationMode || 'demo', botOf, log, settleMs: Number(cfg.probeSettleMs) > 0 ? Number(cfg.probeSettleMs) : 6000 });
   const isAdmin = (id) => (cfg.adminIds || []).includes(id);
   // Messages from the social side (new follower, approvals) go out the same way as the engines' messages; each kind can be muted by the person.
   social.notify ||= (id, text, kind) => engine.notify(id, text, kind);

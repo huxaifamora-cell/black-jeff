@@ -6,7 +6,7 @@
 // Safety (all of it is in this file, the screens only ask):
 //   - mode: 'off' = nothing is traded, 'demo' = demo accounts only (default), 'live' = live accounts too (STATION_MODE).
 //   - the login must have the trading permission, and the account must be the one the person picked (demo or live, never both at once).
-//   - lots are capped (STATION_MAX_LOTS), snapped to the symbol's step, and the stop loss / take profit must be on the right side of the price.
+//   - there is no lot limit of ours (only the broker's own minimum / maximum for the symbol); lots are snapped to the symbol's step, and the stop loss / take profit must be on the right side of the price.
 //   - one order per second per person, and the same order token is never sent twice (a double tap cannot open two trades).
 // Every order carries the label STATION_LABEL, so the trade can be told apart from copies (bjeff-copy) in cTrader.
 import { CtSession, PT, isError, errorText } from './ctraderws.js';
@@ -60,15 +60,15 @@ export function analyse(cs) {
 
 export class CTraderDesk {
   // link: the CTraderLink. botOf(name) -> { id, short, status, dir, entry } | null  (ties a cTrader instrument to a symbol the bot analyses).
-  constructor({ link, mode = 'demo', maxLots = 1, idleMs = 120000, maxSessions = 150, botOf = () => null, now = () => Date.now(), log = console, settleMs = 6000 } = {}) {
-    Object.assign(this, { link, mode: ['off', 'demo', 'live'].includes(mode) ? mode : 'demo', maxLots: Number(maxLots) > 0 ? Number(maxLots) : 1, idleMs, maxSessions, botOf, now, log, settleMs });
+  constructor({ link, mode = 'demo', idleMs = 120000, maxSessions = 150, botOf = () => null, now = () => Date.now(), log = console, settleMs = 6000 } = {}) {
+    Object.assign(this, { link, mode: ['off', 'demo', 'live'].includes(mode) ? mode : 'demo', idleMs, maxSessions, botOf, now, log, settleMs });
     this.pool = new Map(); this.lastOrder = new Map(); this.tokens = new Map();
     this.sweeper = setInterval(() => this.sweep(), 30000); this.sweeper.unref?.();
   }
   get enabled() { return !!this.link && this.link.enabled; }
   info(tgId) {
     const st = this.link.status(tgId);
-    return { mode: this.mode, enabled: this.enabled, linked: st.linked, canTrade: !!st.linked && st.scope === 'trading', maxLots: this.maxLots, live: this.mode === 'live' };
+    return { mode: this.mode, enabled: this.enabled, linked: st.linked, canTrade: !!st.linked && st.scope === 'trading', live: this.mode === 'live' };
   }
   sweep() { const t = this.now(); for (const [k, e] of this.pool) if (t - e.used > this.idleMs) this.#drop(k); }
   shutdown() { clearInterval(this.sweeper); for (const k of [...this.pool.keys()]) this.#drop(k); }
@@ -153,7 +153,7 @@ export class CTraderDesk {
     const lot = num(s.lotSize) || 100, d = {
       id, name: (e.byId.get(id) || {}).name || String(id), digits: num(s.digits) ?? 5, pipPosition: num(s.pipPosition),
       lotSize: lot, minVolume: num(s.minVolume) || 1, stepVolume: num(s.stepVolume) || 1, maxVolume: num(s.maxVolume) || 1e12,
-      unitsPerLot: lot / 100, minLots: (num(s.minVolume) || 1) / lot, stepLots: (num(s.stepVolume) || 1) / lot, maxLots: Math.min((num(s.maxVolume) || 1e12) / lot, this.maxLots),
+      unitsPerLot: lot / 100, minLots: (num(s.minVolume) || 1) / lot, stepLots: (num(s.stepVolume) || 1) / lot, maxLots: (num(s.maxVolume) || 1e12) / lot,       // the broker's own largest order
     };
     e.details.set(id, d); return d;
   }
@@ -281,8 +281,7 @@ export class CTraderDesk {
     const equity = balance + unreal;
     return { account: e.acct, accounts: e.accounts, currency: e.currency, balance: round(balance, 2), equity: round(equity, 2), unrealized: round(unreal, 2), margin: round(margin, 2),
       freeMargin: round(equity - margin, 2), marginLevel: margin > 0 ? round(equity / margin * 100, 1) : null, leverage: t.leverageInCents ? Number(t.leverageInCents) / 100 : null,
-      hedged: t.accountType === 0 || t.accountType === 'HEDGED', openPositions: positions.length, permission: e.canTrade ? 'trading' : 'read-only', broker: e.acct.broker || t.brokerName || '', mode: this.mode,
-      maxLots: this.maxLots };
+      hedged: t.accountType === 0 || t.accountType === 'HEDGED', openPositions: positions.length, permission: e.canTrade ? 'trading' : 'read-only', broker: e.acct.broker || t.brokerName || '', mode: this.mode };
   }
 
   // ---------------------------------------------------------------- TRADE ACTIONS
@@ -317,7 +316,6 @@ export class CTraderDesk {
       this.#gate(tgId, e);
       const d = await this.#detail(e, o.symbolId), lots = num(o.lots);
       if (lots === null || lots <= 0) throw bad('Enter the volume in lots.');
-      if (lots > this.maxLots + 1e-9) throw bad(`The volume limit is ${this.maxLots} lot(s) per order on this server.`);
       let volume = Math.round(lots * d.lotSize / d.stepVolume) * d.stepVolume;
       if (volume < d.minVolume) throw bad(`The smallest volume for ${d.name} is ${d.minLots} lot.`);
       if (volume > d.maxVolume) throw bad(`The largest volume for ${d.name} is ${round(d.maxVolume / d.lotSize, 4)} lot.`);

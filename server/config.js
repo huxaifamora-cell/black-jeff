@@ -67,9 +67,8 @@ export function loadConfig() {
     adminIds: (e.ADMIN_IDS || '').split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n !== 0),
     copyDemoFirst: Number.isInteger(Number(e.COPY_DEMO_FIRST)) && e.COPY_DEMO_FIRST !== undefined && e.COPY_DEMO_FIRST !== '' && Number(e.COPY_DEMO_FIRST) >= 0 ? Number(e.COPY_DEMO_FIRST) : 3,
     // Combat Station (Terminal > Combat Station): trading from the app on the person's own linked cTrader account.
-    // STATION_MODE: off = no orders, demo (default) = demo accounts only, live = live accounts too. STATION_MAX_LOTS = largest volume of one order, in lots.
+    // STATION_MODE: off = no orders, demo (default) = demo accounts only, live = live accounts too.
     stationMode: ['off', 'demo', 'live'].includes((e.STATION_MODE || '').trim().toLowerCase()) ? (e.STATION_MODE || '').trim().toLowerCase() : 'demo',
-    stationMaxLots: Number(e.STATION_MAX_LOTS) > 0 ? Number(e.STATION_MAX_LOTS) : 1,
     // cTrader price source: these symbols take their candles from cTrader instead of Deriv. Needs CTRADER_CLIENT_ID / CTRADER_CLIENT_SECRET and one access token:
     // CTRADER_DATA_TOKEN, or the linked cTrader login of CTRADER_DATA_USER (a Telegram id; default: the first ADMIN_IDS entry).
     ctraderSymbols: CTRADER_DEFAULT,                                                     // fixed in symbols.js, no environment variable
