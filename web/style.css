@@ -684,3 +684,28 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .st-sw button.on{background:var(--chipbg);color:var(--chipfg);box-shadow:inset 0 -3px 0 var(--gold)}
 .st-sw button.on[data-e=live]{background:#5a2316;color:#ffd9cf;box-shadow:inset 0 -3px 0 var(--down)}
 #tabs[data-page] button{font-size:11px;line-height:1.1;text-align:center}
+
+/* ---------------------------------------------------------------- TRADE ON THE CHART (web/trade.js) */
+.tr{margin:8px 0}
+.tr-head{display:flex;align-items:center;gap:10px;margin:0 0 6px}
+.tr-head .small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tr-line{margin:4px 0}
+.tr-box{padding:10px 12px;background:var(--card);border:1px solid var(--edge)}
+.tr-px{align-items:stretch}
+.tr-px>button{flex:1 1 0}
+.tr-px button[disabled]{opacity:.5}
+.tr-lots{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;flex:0 0 auto}
+.tr-lots small{font:700 11px var(--head);letter-spacing:3px;color:var(--gold)}
+.tr-lots .st-stp input{width:70px;background:var(--inner);color:var(--fg);border:1px solid var(--edge);padding:10px 2px;font:16px var(--mono);text-align:center;border-left:0;border-right:0}
+.tr-lots .st-stp button{height:auto;min-height:42px}
+.tr-draft{margin:6px 0;padding:8px 10px;background:var(--card);border:1px solid var(--edge)}
+.tr-tog{display:flex;gap:6px;margin:0 0 6px}
+.tr-tog button{flex:1;border:1px solid var(--edge);background:var(--inner);color:var(--hint);padding:8px 4px;font:700 12px var(--mono)}
+.tr-tog button:first-child.on{color:#ffd9cf;border-color:var(--down)}.tr-tog button:last-child.on{color:var(--up);border-color:#3e6a25}
+.tr-draft .row{display:flex;gap:8px;margin:8px 0 4px}
+.tr-go{flex:1;min-height:48px}.tr-go.buy{background:#24421a;border-color:var(--up)}.tr-go.sell{background:#5a2316;border-color:var(--down)}
+.tr-draft .btn.ghost{background:var(--inner);border-color:var(--edge);color:var(--fg)}
+.tr-sec{margin:10px 0 2px;font:700 11px var(--head);letter-spacing:3px;color:var(--gold)}
+.tr .st-pos .row{display:flex;gap:8px;margin-top:6px}
+.tr .btn.sm{padding:7px 14px;font-size:14px;min-height:38px}
+.tr .btn.danger{background:#5a2316;border-color:var(--down);color:#ffd9cf}

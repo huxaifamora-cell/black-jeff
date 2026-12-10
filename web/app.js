@@ -118,7 +118,7 @@ async function renderSymbols() {
 
 // ------------------------------------------------------------ symbol page
 function openSymbol(id) {
-  Radar.unmount(); current = id; tf = 'h1'; ZOOM = {}; liveCtx = null; showAlerts = showDetails = false; clearInterval(timer); Pos.open(id); PA.open(id); Snipe.open(id); SMC.open(id);
+  Radar.unmount(); current = id; tf = 'h1'; ZOOM = {}; liveCtx = null; showAlerts = showDetails = false; clearInterval(timer); Pos.open(id); Trade.open(id); PA.open(id); Snipe.open(id); SMC.open(id);
   if (tg) { tg.BackButton.show(); tg.BackButton.onClick(symBack); }
   loadSymbol(); timer = setInterval(loadSymbol, 3000);          // live: the chart refreshes every 3 s
 }
@@ -188,10 +188,10 @@ function drawSymbol(v, alerts) {
   const menu = `<div class="tmenu" role="group" aria-label="Symbol tools">${MENU.map(([k, name, d, on]) => `<button data-m="${k}" class="${on ? 'on' : ''}" aria-expanded="${on}">${ic(d)}<span>${name}</span></button>`).join('')}</div>`;
   h += `<div class="ctl"><div class="ctl-g"><small class="ctl-t">Timeframe</small><div class="pills" role="group" aria-label="Timeframe">${['m5', 'h1', 'h4'].map(x => `<button data-tf="${x}" class="${x === tf ? 'on' : ''}">${x.toUpperCase()}</button>`).join('')}</div></div>
       <div class="ctl-g zg"><small class="ctl-t">Chart zoom</small><div class="pills zbtns" role="group" aria-label="Chart zoom"><button data-z="out" aria-label="Zoom out">&minus;</button><button data-z="in" aria-label="Zoom in">+</button><button data-z="reset" aria-label="Reset zoom">&#8634;</button></div></div></div>
-    ${SMC.barHtml()}<canvas id="chart"></canvas><div class="small"><span class="livedot"></span>LIVE &middot; updated <span id="lvUp">${T(s.updated)}</span> &middot; hold the chart: price alert, position box or draw</div>` + menu +
+    ${SMC.barHtml()}<canvas id="chart"></canvas><div class="small"><span class="livedot"></span>LIVE &middot; updated <span id="lvUp">${T(s.updated)}</span> &middot; hold the chart: price alert, position box or draw</div>${Trade.barHtml()}` + menu +
     (showDetails ? `<div class="dtl"><div class="small">${done} of 4 steps cleared. ${nextWp ? `Next: <span class="px">${nextWp.k}</span> &middot; ${esc(nextWp.text)}` : 'All steps cleared.'}</div><div class="rts">${stp}</div>` + cards(s, d) + `</div>` : '') +
     (showAlerts ? `<h3>Alerts for this symbol</h3>` + symAlerts(alerts) + `<div class="row"><button class="btn" id="mute">Mute alerts for this symbol</button></div>` : '');
-  view.innerHTML = h; Pos.bind(); PA.bind(); Snipe.bind(); SMC.bind();
+  view.innerHTML = h; Pos.bind(); Trade.bind({ name: v.name, openStation: () => symTrade(v) }); PA.bind(); Snipe.bind(); SMC.bind();
   document.getElementById('back').onclick = goBack; document.getElementById('stTrade').onclick = () => symTrade(v);
   const redraw = () => chart(document.getElementById('chart'), s, tf, v.short);
   view.querySelectorAll('.pills button[data-tf]').forEach(b => b.onclick = () => { tf = b.dataset.tf; drawSymbol(v, alerts); });
@@ -281,9 +281,9 @@ function bindZoom(cv) {                                   // once per canvas ele
     const i = Math.round((x - g0.step / 2) / g0.step); if (i < 0 || i >= g0.cs.length || x > g0.plotW) return null; return { t: g0.cs[i][0], y }; };
   const showXh = (v) => { const c = cv._ctx; cv._xh = v; if (c) chart(cv, c.s, c.tf, c.name); };
   cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomBy(cv, e.deltaY > 0 ? 1.15 : 1 / 1.15, frac(e.clientX - r.left)); }, { passive: false });
-  cv.addEventListener('touchstart', e => { if (e.touches.length === 1 && (Pos.near(cv, e.touches[0]) || PA.near(cv, e.touches[0]) || Snipe.near(cv, e.touches[0]))) e.preventDefault(); }, { passive: false });   // finger on a handle: do not scroll the page
+  cv.addEventListener('touchstart', e => { if (e.touches.length === 1 && (Trade.near(cv, e.touches[0]) || Pos.near(cv, e.touches[0]) || PA.near(cv, e.touches[0]) || Snipe.near(cv, e.touches[0]))) e.preventDefault(); }, { passive: false });   // finger on a handle: do not scroll the page
   cv.addEventListener('pointerdown', e => {
-    const grabbed = Pos.down(cv, e) || PA.down(cv, e) || Snipe.down(cv, e);                                                          // grabbed a position box handle or a price alert tag
+    const grabbed = Trade.down(cv, e) || Pos.down(cv, e) || PA.down(cv, e) || Snipe.down(cv, e);                                                          // grabbed a position box handle or a price alert tag
     if (grabbed) { try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ } return; }
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     tapRec = pts.size === 1 ? { x: e.clientX, y: e.clientY, t: Date.now(), pid: e.pointerId } : null;
@@ -291,7 +291,7 @@ function bindZoom(cv) {                                   // once per canvas ele
     const now = Date.now(); if (pts.size === 1 && now - lastTap < 300) zoomReset(cv); if (pts.size === 1) lastTap = now;
   });
   cv.addEventListener('pointermove', e => {
-    if (Pos.move(cv, e) || PA.move(cv, e) || Snipe.move(cv, e)) return; if (e.pointerType === 'mouse' && !e.buttons) { Pos.hover(cv, e); if (!cv._xhPinned) { const h = candleAt(e); if (h && (!cv._xh || cv._xh.t !== h.t || Math.abs((cv._xh.y || 0) - h.y) > 1)) showXh(h); } }
+    if (Trade.move(cv, e) || Pos.move(cv, e) || PA.move(cv, e) || Snipe.move(cv, e)) return; if (e.pointerType === 'mouse' && !e.buttons) { if (!Trade.hover(cv, e)) Pos.hover(cv, e); if (!cv._xhPinned) { const h = candleAt(e); if (h && (!cv._xh || cv._xh.t !== h.t || Math.abs((cv._xh.y || 0) - h.y) > 1)) showXh(h); } }
     if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size === 2) {                                   // pinch: fingers apart = zoom in
       const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), r = cv.getBoundingClientRect();
@@ -302,7 +302,7 @@ function bindZoom(cv) {                                   // once per canvas ele
     if (whole) { acc += whole * stepPx; panBy(cv, whole); }
   });
   const up = e => {
-    Pos.up(cv, e); PA.up(cv, e); Snipe.up(cv, e); pts.delete(e.pointerId); pinch = 0; acc = 0;
+    Trade.up(cv, e); Pos.up(cv, e); PA.up(cv, e); Snipe.up(cv, e); pts.delete(e.pointerId); pinch = 0; acc = 0;
     if (e.type === 'pointerup' && tapRec && tapRec.pid === e.pointerId && Date.now() - tapRec.t < 350 && Math.hypot(e.clientX - tapRec.x, e.clientY - tapRec.y) < 6) {   // a tap (not a pan, not a hold): pin / move / hide the crosshair
       const h = candleAt(e), same = cv._xhPinned && cv._xh && h && cv._xh.t === h.t;
       if (!h || same) { cv._xhPinned = false; showXh(null); } else { cv._xhPinned = true; showXh(h); }
@@ -327,7 +327,7 @@ function chart(cv, s, tf, name) {
   const span = hi - lo || 1, ov = shown.filter(o => o.type === 'box' ? (o.hi >= lo - span * .3 && o.lo <= hi + span * .3)
     : (o.tf === tf && o.y >= lo - span * .3 && o.y <= hi + span * .3));
   ov.forEach(o => { lo = Math.min(lo, o.lo ?? o.y); hi = Math.max(hi, o.hi ?? o.y); });
-  if (main) { const pe = Pos.extent(cs[0][0] - ivl, cs[cs.length - 1][0] + ivl * 4); if (pe) { lo = Math.min(lo, pe[0]); hi = Math.max(hi, pe[1]); } }
+  if (main) { const pe = Pos.extent(cs[0][0] - ivl, cs[cs.length - 1][0] + ivl * 4); if (pe) { lo = Math.min(lo, pe[0]); hi = Math.max(hi, pe[1]); } const te = Trade.extent(); if (te) { lo = Math.min(lo, te[0]); hi = Math.max(hi, te[1]); } }
   const pad = (hi - lo) * .06; lo -= pad; hi += pad;
   if (main && cv._freeze) { lo = cv._freeze.lo; hi = cv._freeze.hi; }          // a position handle is being dragged: keep the price scale still
   const LH = FS + 4, GAP = 1, TH = FS + 7;
@@ -413,7 +413,7 @@ function chart(cv, s, tf, name) {
     g.fillStyle = trCol; g.fillText(trTxt, t.x + 7, t.y + t.h / 2 + .5); }
     g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`; }
   if (main) { const E = { marks: new Set(marks.map(o => o.t + '|' + o.label)), W, Hh, FS, LH, TH, MONO, plotW, step, ivl, cs0: cs[0][0], lo, hi, TOP, tf, taken, tw, Y, digits: s.digits ?? 3, price: s.price, last: cs[cs.length - 1][4], atr: s.atr,
-    rrPlan: s.k && s.k.active && s.k.active.plan && s.k.active.plan.rr, toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), toTime: x => Math.round(cs[0][0] + (x - step / 2) / step * ivl) }; SMC.draw(g, cv, E); Pos.draw(g, cv, E); Snipe.draw(g, cv, E); PA.draw(g, cv, E); }
+    rrPlan: s.k && s.k.active && s.k.active.plan && s.k.active.plan.rr, toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), toTime: x => Math.round(cs[0][0] + (x - step / 2) / step * ivl) }; SMC.draw(g, cv, E); Pos.draw(g, cv, E); Trade.draw(g, cv, E); Snipe.draw(g, cv, E); PA.draw(g, cv, E); }
   const free = r => !taken.some(t => hit(r, t)) && !solid.some(t => hit(r, t));
   const place = (l, w) => {
     const bandTop = 4, ys = [];

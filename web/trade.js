@@ -1,0 +1,291 @@
+// TRADE ON THE CHART: buy / sell the symbol you are looking at, with draggable stop loss and take profit lines, and your open trades drawn on the chart.
+//
+//  Uses the same cTrader link and server routes as the Combat Station (/api/station/*), so nothing new is needed on the server.
+//  1. Tap BUY or SELL under the chart. A draft appears: the live price, a red STOP LOSS line and a green TAKE PROFIT line. Drag the lines (tag on the line, or the price tag on the right edge).
+//  2. Tap PLACE. The trade opens at market with those stops (you confirm first, the account is shown: DEMO or LIVE).
+//  3. An open trade stays on the chart: a triangle on the candle where it was opened, a blue entry line with the profit / loss, and its SL / TP lines. Drag SL or TP and the change is sent to cTrader when you let go.
+//     Pending orders (limit / stop placed in the Combat Station) show too; drag their price, SL or TP. A trade without a stop shows +SL / +TP: tap it, then drag the line.
+//  Closing a trade or cancelling an order: the buttons in the list under the chart.
+//
+// app.js calls: open() when a symbol opens, barHtml() + bind() when its page is drawn, extent() and draw() from chart(), and down() / move() / up() / hover() / near() from the chart's pointer handlers.
+const Trade = (() => {
+  const GREEN = '#089981', RED = '#F23645', BLUE = '#4A7CFF', GREY = '#9598A1', UPTXT = '#26A69A', DNTXT = '#EF5350';
+  const num = Number.isFinite, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* blocked */ } } };
+  const sq = t => String(t).replace(/[\s()]/g, '').toLowerCase();
+  const token = () => 't' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+  const money = n => (n === null || n === undefined || !num(n) ? '-' : (n >= 0 ? '+' : '') + Number(n).toFixed(2));
+  const ask = (text, yes) => (typeof tg !== 'undefined' && tg && tg.showConfirm ? tg.showConfirm(text, ok => ok && yes()) : (confirm(text) && yes()));
+
+  let sym = null, name = '', started = false, onStation = null, seq = 0, tq = null, tb = null;
+  let env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo';
+  let st = null, list = null, ins = null, quote = null, status = 'loading', book = { positions: [], orders: [] }, sig = '';
+  let draft = null, drag = null, ovr = {}, lots = null, note = '', busy = false, amending = 0, rr = parseFloat(ls.get('bj_tr_rr')) > 0 ? parseFloat(ls.get('bj_tr_rr')) : 1;
+
+  const canvas = () => document.getElementById('chart');
+  const E_ = () => { const cv = canvas(); return cv && cv._tr && cv._tr.env; };
+  const redraw = () => { const cv = canvas(), c = cv && cv._ctx; if (c) chart(cv, c.s, c.tf, c.name); };
+  const alive = my => my === seq && !!canvas();
+  const url = (p, o = {}) => '/api/station/' + p + '?' + new URLSearchParams({ env, ...o }).toString();
+  const post = (p, b) => api('/api/station/' + p, { method: 'POST', body: JSON.stringify({ env, acct: '', ...b }) });
+  const digits = () => (ins ? ins.digits : 2);
+  const fmt = v => (num(v) ? Number(v).toFixed(digits()) : '-');
+  const live = () => st && st.mode === 'live';
+  const readOnly = () => !(st && st.canTrade && list && list.canTrade) || (env === 'live' && !live());
+  const acctRow = () => ((st && st.accounts) || []).filter(x => x.live === (env === 'live'))[0] || null;
+  const refOf = side => (quote ? (side === 'BUY' ? quote.ask : quote.bid) : (E_() ? (E_().price ?? E_().last) : NaN));
+
+  // ---------------------------------------------------------------- lifecycle
+  function open(id) {
+    sym = id; started = false; seq++; stopTimers(); status = 'loading'; ins = null; quote = null; book = { positions: [], orders: [] }; sig = '';
+    draft = null; drag = null; ovr = {}; note = ''; busy = false; amending = 0;
+  }
+  function stopTimers() { clearInterval(tq); clearInterval(tb); tq = tb = null; }
+  async function resolve(my) {
+    status = 'loading'; render();
+    try {
+      st = await api('/api/station/state'); if (my !== seq) return;
+      if (!st.linked) { status = 'unlinked'; return render(); }
+      if (!list || list.env !== env || Date.now() - list.at > 300000) { const l = await api(url('arsenal')); if (my !== seq) return; list = { ...l, env, at: Date.now() }; }
+      const s = list.symbols.find(x => sq(x.name) === sq(name));
+      if (!s) { status = 'missing'; return render(); }
+      const d = await api(url('instrument', { id: s.id })); if (my !== seq) return;
+      ins = d; quote = d.quote || null;
+      const saved = parseFloat(ls.get('bj_stn_lots'));
+      lots = clamp(num(saved) && saved > 0 ? saved : d.minLots, d.minLots, d.maxLots);
+      status = 'ready'; render(); await fetchBook(true); if (my !== seq) return;
+      tq = setInterval(() => pollQuote(my), 2000); tb = setInterval(() => fetchBook(false, my), 3000);
+    } catch (e) { if (my !== seq) return; status = 'error'; note = e.message; render(); }
+  }
+  async function pollQuote(my) {
+    if (!alive(my)) return stopTimers();
+    try {
+      const r = await api(url('quotes', { ids: String(ins.id) })), q = (r.quotes || {})[ins.id]; if (!q || !alive(my)) return;
+      quote = q; const b = document.getElementById('trBid'), a = document.getElementById('trAsk'); if (b) b.textContent = fmt(q.bid); if (a) a.textContent = fmt(q.ask);
+      if (draft && !drag) redraw();
+    } catch { /* next tick */ }
+  }
+  async function fetchBook(force, my = seq) {
+    if (!alive(my) || (!force && (drag || amending))) return;
+    try {
+      const r = await api(url('operations')); if (!alive(my) || drag || amending) return;
+      book = { positions: (r.positions || []).filter(p => p.symbolId === ins.id), orders: (r.orders || []).filter(o => o.symbolId === ins.id) };
+      const s2 = JSON.stringify([book.positions.map(p => [p.id, p.lots, p.sl, p.tp, p.entry]), book.orders.map(o => [o.id, o.lots, o.sl, o.tp, o.price])]);
+      if (s2 !== sig) { sig = s2; ovr = {}; render(); } else book.positions.forEach(p => { const el = document.querySelector(`[data-tpl="${p.id}"]`); if (el) { el.textContent = money(p.pnl); el.className = 'st-pl ' + (p.pnl > 0 ? 'up' : p.pnl < 0 ? 'down' : 'mut'); } });
+      redraw();
+    } catch { /* next tick */ }
+  }
+
+  // ---------------------------------------------------------------- the bar under the chart
+  const barHtml = () => '<div class="tr" id="trBar"></div>';
+  function bind(opts = {}) {
+    onStation = opts.openStation || null;
+    if (!started) { started = true; name = opts.name || name; resolve(seq); } else render();
+  }
+  function html() {
+    if (status === 'loading') return '<p class="small tr-line">Trading: connecting to your cTrader account...</p>';
+    if (status === 'unlinked') return `<div class="tr-box"><p class="small">Link your cTrader account to buy and sell right on the chart.</p><button class="btn sm" data-t="station">OPEN COMBAT STATION</button></div>`;
+    if (status === 'missing') return `<p class="small tr-line">${esc(name)} is not offered on your ${env} cTrader account, so it cannot be traded from here.</p>`;
+    if (status === 'error') return `<p class="small down tr-line">${esc(note || 'Trading is not available right now.')}</p>`;
+    const a = acctRow(), ro = readOnly(), d = ins, side = draft && draft.side, liveEnv = env === 'live';
+    let h = `<div class="tr-head"><span class="st-env${liveEnv ? ' live' : ''}">${liveEnv ? 'LIVE' : 'DEMO'}</span><span class="small">${a ? esc(a.broker || 'cTrader') + ' &middot; ' + esc(a.login) + (a.balance !== undefined ? ' &middot; ' + Number(a.balance).toFixed(2) + (a.currency ? ' ' + esc(a.currency) : '') : '') : 'no ' + env + ' account'}</span></div>`;
+    if (liveEnv) h += `<p class="st-warn tr-line">${live() ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>`;
+    else if (ro) h += '<p class="small tr-line">Read-only link: you can see prices and trades, but not trade. Allow trading in the Combat Station (Service profile).</p>';
+    h += `<div class="st-px2 tr-px"><button class="st-sell${side === 'SELL' ? ' on' : ''}" data-t="SELL"${ro ? ' disabled' : ''}><small>SELL</small><b id="trBid">${quote ? fmt(quote.bid) : '-'}</b></button>
+      <label class="tr-lots"><small>LOTS</small><span class="st-stp"><button type="button" data-l="-1" aria-label="Less">&minus;</button><input id="trLots" type="number" inputmode="decimal" step="${d.stepLots}" value="${lots}"><button type="button" data-l="1" aria-label="More">+</button></span></label>
+      <button class="st-buy${side === 'BUY' ? ' on' : ''}" data-t="BUY"${ro ? ' disabled' : ''}><small>BUY</small><b id="trAsk">${quote ? fmt(quote.ask) : '-'}</b></button></div>`;
+    if (draft) {
+      h += `<div class="tr-draft"><div class="tr-tog"><button data-t="usl" class="${draft.useSl ? 'on' : ''}">STOP LOSS ${draft.useSl ? fmt(draft.sl) : 'OFF'}</button><button data-t="utp" class="${draft.useTp ? 'on' : ''}">TAKE PROFIT ${draft.useTp ? fmt(draft.tp) : 'OFF'}</button></div>
+        <p class="small" id="trInfo">${draftInfo()}</p>
+        <div class="row"><button class="btn tr-go ${side === 'BUY' ? 'buy' : 'sell'}" data-t="place"${busy ? ' disabled' : ''}>${busy ? 'SENDING...' : `PLACE ${side} ${lots} ${esc(d.name)}`}</button><button class="btn ghost" data-t="cancel">CANCEL</button></div>
+        <p class="small">Drag the red and green lines on the chart to set your stop loss and take profit.</p></div>`;
+    } else h += '<p class="small tr-line">Tap BUY or SELL, then drag the stop loss and take profit lines on the chart.</p>';
+    if (note) h += `<p class="st-msg tr-note">${esc(note)}</p>`;
+    if (book.positions.length) h += '<div class="tr-sec">OPEN ON THIS SYMBOL</div>' + book.positions.map(p => `<div class="st-pos ${p.side === 'BUY' ? 'b' : 's'}"><div class="st-ph"><em class="st-side ${p.side === 'BUY' ? 'b' : 's'}">${p.side} ${p.lots}</em><span class="small">entry <span class="px">${fmt(p.entry)}</span> &middot; SL <span class="px">${p.sl ? fmt(p.sl) : 'none'}</span> &middot; TP <span class="px">${p.tp ? fmt(p.tp) : 'none'}</span></span><span class="st-pl ${p.pnl > 0 ? 'up' : p.pnl < 0 ? 'down' : 'mut'}" data-tpl="${p.id}">${money(p.pnl)}</span></div>
+      <div class="row"><button class="btn sm danger" data-t="close" data-id="${p.id}"${ro ? ' disabled' : ''}>CLOSE</button></div></div>`).join('');
+    if (book.orders.length) h += '<div class="tr-sec">PENDING ORDERS</div>' + book.orders.map(o => `<div class="st-pos ${o.side === 'BUY' ? 'b' : 's'}"><div class="st-ph"><em class="st-side ${o.side === 'BUY' ? 'b' : 's'}">${esc(o.type)} ${o.side} ${o.lots}</em><span class="small">at <span class="px">${fmt(o.price)}</span> &middot; SL <span class="px">${o.sl ? fmt(o.sl) : 'none'}</span> &middot; TP <span class="px">${o.tp ? fmt(o.tp) : 'none'}</span></span></div>
+      <div class="row"><button class="btn sm danger" data-t="ocancel" data-id="${o.id}"${ro ? ' disabled' : ''}>CANCEL ORDER</button></div></div>`).join('');
+    return h;
+  }
+  function draftInfo() {
+    if (!draft) return '';
+    const ref = refOf(draft.side); if (!num(ref)) return '';
+    const risk = draft.useSl ? Math.abs(ref - draft.sl) : null, reward = draft.useTp ? Math.abs(draft.tp - ref) : null;
+    let s = `${draft.side} at market (about ${fmt(ref)})`;
+    if (risk !== null) s += ` &middot; risk ${fmt(risk)}`;
+    if (reward !== null) s += ` &middot; reward ${fmt(reward)}`;
+    if (risk && reward) s += ` &middot; <b>1 : ${(reward / risk).toFixed(2)}</b>`;
+    return s;
+  }
+  function render() {
+    const el = document.getElementById('trBar'); if (!el) return;
+    const f = document.activeElement; if (f && f.tagName === 'INPUT' && el.contains(f)) return;      // do not pull the keyboard away while the lots are typed
+    el.innerHTML = html();
+    el.onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.dataset.l) return stepLots(Number(b.dataset.l)); if (b.dataset.t) act(b.dataset.t, b.dataset.id); };
+    const li = el.querySelector('#trLots'); if (li) li.oninput = () => { const v = parseFloat(li.value); if (num(v) && v > 0) { lots = v; const p = el.querySelector('[data-t=place]'); if (p && draft) p.textContent = `PLACE ${draft.side} ${lots} ${ins.name}`; } };
+  }
+  function stepLots(dir) {
+    const li = document.getElementById('trLots'), v = clamp((num(parseFloat(li.value)) ? parseFloat(li.value) : ins.minLots) + dir * ins.stepLots, ins.minLots, ins.maxLots);
+    lots = Number(v.toFixed(6)); li.value = lots; const p = document.querySelector('#trBar [data-t=place]'); if (p && draft) p.textContent = `PLACE ${draft.side} ${lots} ${ins.name}`;
+  }
+  function act(a, id) {
+    if (a === 'station') return onStation && onStation();
+    if (a === 'BUY' || a === 'SELL') return arm(a);
+    if (a === 'cancel') { draft = null; note = ''; render(); return redraw(); }
+    if (a === 'usl' || a === 'utp') { draft[a === 'usl' ? 'useSl' : 'useTp'] = !draft[a === 'usl' ? 'useSl' : 'useTp']; render(); return redraw(); }
+    if (a === 'place') return place();
+    if (a === 'close') { const p = book.positions.find(x => String(x.id) === String(id)); if (!p) return; return ask(`Close ${p.lots} lot ${p.symbol}?${env === 'live' ? '\nLIVE ACCOUNT (real money)' : ''}`, () => run(() => post('close', { positionId: p.id }), 'Closed.')); }
+    if (a === 'ocancel') return ask('Cancel this pending order?', () => run(() => post('cancel', { orderId: id }), 'Order cancelled.'));
+  }
+  async function run(fn, okMsg) {
+    amending++; note = '';
+    try { const r = await fn(); note = r.message || okMsg; } catch (e) { note = e.message; }
+    amending--; await fetchBook(true); render(); redraw();
+  }
+
+  // a draft: the live price as entry, one ATR of stop (never less than two label heights on screen), the target at the ratio you used last
+  function arm(side) {
+    const E = E_(); if (!E) { note = 'The chart is not ready yet.'; return render(); }
+    const dir = side === 'BUY' ? 1 : -1, ref = refOf(side), ppx = (E.hi - E.lo) / (E.Hh - 14 - E.TOP), risk = riskGuess(E, ppx);
+    if (!num(ref) || !num(risk)) { note = 'No live price yet.'; return render(); }
+    draft = { side, dir, sl: ref - dir * risk, tp: ref + dir * risk * rr, useSl: true, useTp: true }; note = ''; render(); redraw();
+  }
+  const riskGuess = (E, ppx) => Math.max((E.atr && E.atr[E.tf]) || 0, (ppx || (E.hi - E.lo) / (E.Hh - 14 - E.TOP)) * E.LH * 2);
+  function place() {
+    if (busy || !draft) return;
+    const d = draft, l = parseFloat(document.getElementById('trLots').value);
+    if (!(l > 0)) { note = 'Enter the volume in lots.'; return render(); }
+    lots = l; const sl = d.useSl ? Number(d.sl.toFixed(digits())) : null, tp = d.useTp ? Number(d.tp.toFixed(digits())) : null;
+    ask(`${d.side} MARKET ${lots} lot ${ins.name}\nStop loss ${sl ?? 'none'}, take profit ${tp ?? 'none'}\n${env === 'live' ? 'LIVE ACCOUNT (real money)' : 'DEMO account'}`, async () => {
+      busy = true; note = ''; render();
+      try {
+        const r = await post('order', { symbolId: ins.id, side: d.side, type: 'market', lots, sl, tp, token: token() });
+        ls.set('bj_stn_lots', String(lots)); if (sl && tp) { rr = Math.abs(tp - (r.price || refOf(d.side))) / Math.abs((r.price || refOf(d.side)) - sl); if (num(rr) && rr > 0) ls.set('bj_tr_rr', String(Math.round(rr * 100) / 100)); else rr = 1; }
+        note = r.message || 'Order sent.'; draft = null;
+      } catch (e) { note = e.message; }
+      busy = false; await fetchBook(true); render(); redraw();
+    });
+  }
+
+  // ---------------------------------------------------------------- chart hooks
+  // price range the draft and the trades need, so chart() keeps them on screen
+  function extent() {
+    if (status !== 'ready') return null; let lo = Infinity, hi = -Infinity; const add = v => { if (num(v) && v > 0) { lo = Math.min(lo, v); hi = Math.max(hi, v); } };
+    book.positions.forEach(p => { add(p.entry); add(p.sl); add(p.tp); }); book.orders.forEach(o => { add(o.price); add(o.sl); add(o.tp); });
+    if (draft) { add(refOf(draft.side)); if (draft.useSl) add(draft.sl); if (draft.useTp) add(draft.tp); }
+    return lo <= hi ? [lo, hi] : null;
+  }
+  const val = (kind, id, k, orig) => (ovr[`${kind}:${id}:${k}`] ?? orig);
+
+  function draw(g, cv, E) {
+    const geo = cv._tr = { env: E, hits: [] };
+    if (status !== 'ready' || !ins) return;
+    const { W, Hh, FS, LH, MONO, Y, taken, plotW, step, ivl, cs0 } = E, d = ins.digits;
+    const X = t => (t - cs0) / ivl * step + step / 2, f = v => Number(v).toFixed(d), H = LH + 2;
+    g.font = `${FS}px ${MONO}`; g.textBaseline = 'middle'; g.textAlign = 'left'; g.setLineDash([]);
+    const line = (y, x0, col, dash, w = 1.5) => { g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash); g.beginPath(); g.moveTo(x0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]); g.lineWidth = 1; };
+    const axisTag = (price, y, bg) => { const t = f(price), w = E.tw(t), top = clamp(y - H / 2, 1, Hh - H - 1), x = W - w - 2; g.fillStyle = bg; g.fillRect(x, top, w, H); g.fillStyle = '#fff'; g.fillText(t, x + 5, top + H / 2 + .5); taken.push({ x, y: top, w, h: H }); };
+    const pill = (text, x, y, col, fg) => {
+      const w = E.tw(text) + 2, top = clamp(y - H / 2, 1, Hh - H - 1), left = clamp(x, 2, Math.max(2, plotW - w - 2)), r = { x: left, y: top, w, h: H };
+      g.fillStyle = 'rgba(0,0,0,.88)'; g.fillRect(r.x, r.y, r.w, r.h); g.strokeStyle = col; g.lineWidth = 1.2; g.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1); g.lineWidth = 1;
+      g.fillStyle = fg || col; g.font = `700 ${FS}px ${MONO}`; g.fillText(text, r.x + 6, r.y + r.h / 2 + .5); g.font = `${FS}px ${MONO}`; taken.push(r); return r;
+    };
+    // one stop line (SL or TP) with its tag; `target` says what a drag changes
+    const stop = (k, price, base, dir, L, target, canAdd) => {
+      const col = k === 'sl' ? RED : GREEN;
+      if (!num(price)) { if (!canAdd) return; const r = pill('+' + k.toUpperCase(), L + 6 + (k === 'sl' ? 0 : 56), Y(base) + (k === 'sl' ? 1 : -1) * (H + 4), col); geo.hits.push({ k: 'add', stop: k, target, pill: r, y: r.y + r.h / 2 }); return; }
+      const y = Y(price); g.fillStyle = k === 'sl' ? 'rgba(242,54,69,.08)' : 'rgba(8,153,129,.08)'; g.fillRect(L, Math.min(y, Y(base)), W - L, Math.abs(y - Y(base)));
+      line(y, L, col, [6, 4]);
+      const r = pill(`${k.toUpperCase()} ${price - base >= 0 ? '+' : '-'}${Math.abs(price - base).toFixed(d)}`, L + 6, y, col); axisTag(price, y, col);
+      geo.hits.push({ k, target, pill: r, y });
+    };
+    // open trades
+    for (const p of book.positions) {
+      const dir = p.side === 'BUY' ? 1 : -1, tOpen = p.opened ? Math.floor(p.opened / 1000) : null, xo = tOpen ? X(tOpen) : 0, L = clamp(xo, 0, plotW), yE = Y(p.entry), tgt = { kind: 'pos', id: p.id, dir, base: p.entry };
+      line(yE, L, BLUE, [], 1.5);
+      if (tOpen && xo >= 0 && xo <= plotW) {                                          // where it was opened: a triangle on that candle, pointing the way of the trade
+        g.fillStyle = dir > 0 ? GREEN : RED; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.beginPath();
+        if (dir > 0) { g.moveTo(xo, yE - 3); g.lineTo(xo - 7, yE + 10); g.lineTo(xo + 7, yE + 10); } else { g.moveTo(xo, yE + 3); g.lineTo(xo - 7, yE - 10); g.lineTo(xo + 7, yE - 10); }
+        g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1;
+      } else if (tOpen && xo < 0) { g.fillStyle = BLUE; g.fillText('◀', 2, yE - 10); }
+      const pl = num(p.pnl) ? p.pnl : null, er = pill(`${p.side} ${p.lots}${pl === null ? '' : '  ' + money(pl)}`, L + (tOpen && xo >= 0 ? 12 : 6), yE, BLUE, pl === null ? '#fff' : pl >= 0 ? UPTXT : DNTXT);
+      axisTag(p.entry, yE, BLUE);
+      stop('sl', val('pos', p.id, 'sl', p.sl), p.entry, dir, L, tgt, true); stop('tp', val('pos', p.id, 'tp', p.tp), p.entry, dir, L, tgt, true);
+      void er;
+    }
+    // pending orders
+    for (const o of book.orders) {
+      const dir = o.side === 'BUY' ? 1 : -1, px = val('ord', o.id, 'px', o.price), tC = o.created ? Math.floor(o.created / 1000) : null, L = tC ? clamp(X(tC), 0, plotW) : 0, y = Y(px), tgt = { kind: 'ord', id: o.id, dir, base: px };
+      line(y, L, BLUE, [3, 4], 1.5); const r = pill(`${o.type} ${o.side} ${o.lots}`, L + 6, y, BLUE, '#fff'); axisTag(px, y, BLUE);
+      geo.hits.push({ k: 'px', target: { ...tgt, base: o.price }, pill: r, y });
+      stop('sl', val('ord', o.id, 'sl', o.sl), px, dir, L, tgt, true); stop('tp', val('ord', o.id, 'tp', o.tp), px, dir, L, tgt, true);
+    }
+    // the draft (not sent yet)
+    if (draft) {
+      const ref = refOf(draft.side); if (num(ref)) {
+        const y = Y(ref), tgt = { kind: 'draft', dir: draft.dir, base: ref };
+        line(y, 0, GREY, [2, 4], 1.2); pill(`${draft.side} ${lots} (market)`, 6, y, GREY, '#fff'); axisTag(ref, y, '#5a5e6a');
+        if (draft.useSl) stop('sl', draft.sl, ref, draft.dir, 0, tgt, false); if (draft.useTp) stop('tp', draft.tp, ref, draft.dir, 0, tgt, false);
+      }
+    }
+    g.lineWidth = 1; g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`;
+  }
+
+  // ---------------------------------------------------------------- pointer handling
+  function local(cv, e) { const E = cv._tr.env, r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - cv.clientLeft) * E.W / cv.clientWidth, y: (e.clientY - r.top - cv.clientTop) * E.Hh / cv.clientHeight }; }
+  const inRect = (pt, r, m) => pt.x >= r.x - m && pt.x <= r.x + r.w + m && pt.y >= r.y - m && pt.y <= r.y + r.h + m;
+  const reachFor = e => (e.pointerType === 'mouse' || e.type === 'mousemove' ? 11 : 22);
+  function pick(cv, pt, reach) {
+    const geo = cv._tr; if (!geo || status !== 'ready') return null; let best = null, bd = Infinity;
+    for (const h of geo.hits) {
+      if (h.k === 'add') { if (inRect(pt, h.pill, 6)) return h; continue; }
+      const hit = inRect(pt, h.pill, Math.max(0, reach - 12)) || (pt.x >= geo.env.plotW - 6 && Math.abs(pt.y - h.y) <= reach);
+      if (hit) { const dd = Math.abs(pt.y - h.y); if (dd < bd) { bd = dd; best = h; } }
+    }
+    return best;
+  }
+  const near = (cv, t) => { if (!cv._tr) return false; return !!pick(cv, local(cv, t), 24); };
+  function down(cv, e) {
+    if (!cv._tr || status !== 'ready') return false;
+    const h = pick(cv, local(cv, e), reachFor(e)); if (!h) return false;
+    if (h.k === 'add') { addStop(h); return true; }
+    if (h.target.kind !== 'draft' && readOnly()) { note = 'Read-only: trading is not allowed on this account.'; render(); return true; }
+    const E = cv._tr.env; drag = { h, pid: e.pointerId, val: null }; cv._freeze = { lo: E.lo, hi: E.hi }; return true;
+  }
+  function move(cv, e) {
+    if (!drag || e.pointerId !== drag.pid) return false;
+    const E = cv._tr && cv._tr.env; if (!E) { drag = null; return true; }
+    const { h } = drag, t = h.target, gap = Math.max(Math.pow(10, -E.digits), (E.hi - E.lo) * .002);
+    let v = E.toPrice(local(cv, e).y); v = Number(Math.max(v, Math.pow(10, -E.digits)).toFixed(E.digits));
+    const base = t.kind === 'draft' ? refOf(draft.side) : t.kind === 'ord' && h.k !== 'px' ? val('ord', t.id, 'px', t.base) : t.base;
+    if (h.k === 'sl') v = t.dir > 0 ? Math.min(v, base - gap) : Math.max(v, base + gap);
+    else if (h.k === 'tp') v = t.dir > 0 ? Math.max(v, base + gap) : Math.min(v, base - gap);
+    drag.val = v;
+    if (t.kind === 'draft') draft[h.k] = v; else ovr[`${t.kind}:${t.id}:${h.k}`] = v;
+    const inf = document.getElementById('trInfo'); if (inf && t.kind === 'draft') inf.innerHTML = draftInfo();
+    redraw(); return true;
+  }
+  function up(cv, e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    const d = drag; drag = null; cv._freeze = null;
+    if (d.h.target.kind === 'draft') { render(); return redraw(); }
+    if (d.val === null) return redraw();
+    const t = d.h.target, v = Number(d.val.toFixed(digits()));
+    if (t.kind === 'pos') run(() => post('amend', { positionId: t.id, [d.h.k]: v }), 'Stop loss and take profit updated.');
+    else run(() => post('amend-order', { orderId: t.id, [d.h.k === 'px' ? 'price' : d.h.k]: v }), 'Order updated.');
+  }
+  function hover(cv, e) {                                                          // mouse only: true when a trade line is under the pointer
+    if (!cv._tr || drag || status !== 'ready') return false;
+    const h = pick(cv, local(cv, e), 11); if (!h) return false;
+    cv.style.cursor = h.k === 'add' ? 'pointer' : 'ns-resize'; return true;
+  }
+  // "+SL" / "+TP" on a trade that has none: put a line one stop-distance away, then drag it
+  function addStop(h) {
+    const E = E_(), t = h.target; if (!E || readOnly()) return;
+    const risk = riskGuess(E), v = Number((t.base - (h.stop === 'sl' ? 1 : -1) * t.dir * risk * (h.stop === 'sl' ? 1 : rr)).toFixed(digits()));
+    if (t.kind === 'pos') run(() => post('amend', { positionId: t.id, [h.stop]: v }), 'Stop added.');
+    else run(() => post('amend-order', { orderId: t.id, [h.stop]: v }), 'Order updated.');
+  }
+
+  return { open, barHtml, bind, extent, draw, down, move, up, hover, near };
+})();
