@@ -17,8 +17,25 @@ const arrow = t => t === 1 ? '<span class="arr up" title="Uptrend">&#9650;</span
 
 document.getElementById('tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.pg) return PageNav.click(b.dataset.pg);
   setTab(b.dataset.tab);
 });
+// PAGE NAV: a page (the Combat Station is the first) puts ITS OWN menu on the bottom bar, in the place of the main menu, while it is open.
+// PageNav.set(items [key, label, svg paths], activeKey, pick(key), exit {label, go}) draws it; PageNav.clear() brings the main menu back (setTab and every unmount do this).
+const PageNav = (() => {
+  const nav = document.getElementById('tabs'), main = nav.innerHTML; let h = null;
+  const ARROW = '<path d="M15 5l-7 7 7 7"/>';
+  return {
+    set(items, active, pick, exit) {
+      h = { pick, exit }; nav.dataset.page = '1';
+      nav.innerHTML = (exit ? `<button data-pg="__exit" aria-label="Back to the main menu"><svg viewBox="0 0 24 24" aria-hidden="true">${ARROW}</svg>${exit.label}</button>` : '')
+        + items.map(([k, label, ic]) => `<button data-pg="${k}" class="${k === active ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${label}</button>`).join('');
+    },
+    active(k) { nav.querySelectorAll('[data-pg]').forEach(b => b.classList.toggle('on', b.dataset.pg === k)); },
+    click(k) { if (h) (k === '__exit' ? h.exit.go() : h.pick(k)); },
+    clear() { if (!h) return; h = null; delete nav.dataset.page; nav.innerHTML = main; nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === (tab === 'guide' ? 'barracks' : tab))); },
+  };
+})();
 function setTab(t) {
   tab = t; current = null; liveCtx = null; clearInterval(timer); symReturn = null; Station.unmount();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (t === 'guide' ? 'barracks' : t)));

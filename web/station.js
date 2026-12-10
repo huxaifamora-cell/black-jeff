@@ -54,33 +54,33 @@ const Station = (() => {
 
   // ---------------------------------------------------------------- frame
   function frame() {
-    host.innerHTML = `<div class="st"><div class="st-acct" id="stAcct"></div><div class="subtabs ld" id="stTabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" data-t="${k}">${svg(k)}${n}</button>`).join('')}</div>
+    host.innerHTML = `<div class="st"><div class="st-acct" id="stAcct"></div>
       <p class="st-msg" id="stMsg" style="display:none"></p><div id="stBody"><p class="mut">Loading...</p></div></div>`;
-    host.querySelectorAll('#stTabs button').forEach((b) => b.onclick = () => { scr = null; picking = false; unbindBack(); go(b.dataset.t); });
+    PageNav.set(TABS.map(([k, n]) => [k, n, IC[k]]), tabk, (k) => { scr = null; picking = false; unbindBack(); go(k); }, { label: 'Main', go: () => setTab('symbols') });   // the four tabs take the place of the main menu
   }
   function drawAcct() {
     const el = document.getElementById('stAcct'); if (!el) return;
     const a = acctRow(), many = ((st && st.accounts) || []).filter((x) => x.live === (env === 'live'));
     const live = env === 'live';
     el.className = 'st-acct' + (live ? ' live' : '');
-    el.innerHTML = `<div class="st-envs" role="group" aria-label="Environment"><button data-e="demo" class="${live ? '' : 'on'}">DEMO</button><button data-e="live" class="${live ? 'on' : ''}">LIVE</button></div>
+    el.innerHTML = `<span class="st-env${live ? ' live' : ''}">${live ? 'LIVE' : 'DEMO'}</span>
       <div class="st-who">${st && st.linked ? (a ? `<b>${esc(a.broker || 'cTrader')} &middot; ${esc(a.login)}</b><span class="px">${a.balance === undefined ? '' : plain(a.balance) + (a.currency ? ' ' + esc(a.currency) : '')}</span>` : `<span class="mut">no ${env} account on this login</span>`) : '<span class="mut">not linked</span>'}</div>
       ${many.length > 1 ? `<select id="stAcctSel" aria-label="Account">${many.map((x) => `<option value="${x.id}"${String(x.id) === String(acct || (a && a.id)) ? ' selected' : ''}>${esc(x.login)}</option>`).join('')}</select>` : ''}
       ${live ? `<p class="st-warn">${st && st.mode === 'live' ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>` : ''}`;
-    el.querySelectorAll('[data-e]').forEach((b) => b.onclick = () => { if (env === b.dataset.e) return; env = b.dataset.e; acct = ''; ls.set('bj_stn_env', env); list = null; ops = null; hist = null; prof = null; intel = null; quotes = {}; drawAcct(); go(scr ? tabk : tabk); });
     const sel = el.querySelector('#stAcctSel'); if (sel) sel.onchange = () => { acct = sel.value; list = null; ops = null; hist = null; prof = null; intel = null; quotes = {}; go(tabk); };
   }
+  function setEnv(e) { if (env === e) return; env = e; acct = ''; ls.set('bj_stn_env', env); list = null; ops = null; hist = null; prof = null; intel = null; quotes = {}; go(tabk); }
   async function loadState() { try { st = await api('/api/station/state'); } catch (e) { st = { linked: false, error: e.message }; } }
 
   async function go(k) {
     if (!alive()) return;
     stopTimer(); tabk = k; const my = ++seq;
-    host.querySelectorAll('#stTabs button').forEach((b) => { const on = b.dataset.t === k && !scr; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
-    document.getElementById('stTabs').style.display = scr || picking ? 'none' : '';
+    PageNav.active(k);
     drawAcct(); tell(flashMsg && !scr ? flashMsg : ''); flashMsg = '';                 // a result message shows once
     if (!st) { await loadState(); if (my !== seq || !alive()) return; drawAcct(); }
     if (!st.linked && k !== 'profile') { body().innerHTML = unlinked(); wireGo(body()); return; }
     try {
+      if (scr === 'settings') return openSettings();
       if (scr === 'ticket') return await drawTicket(my);
       if (picking) return await drawArsenal(my);
       ({ arsenal: drawArsenal, intel: drawIntel, operations: drawOps, profile: drawProfile })[k](my);
@@ -104,7 +104,7 @@ const Station = (() => {
   };
   // The second chip row: the sub-categories of the chosen group (e.g. Cryptocurrencies > Majors, Altcoins), shown only where the group has more than one.
   const subsOf = () => { if (grp === 'all' || grp === 'fav') return []; const m = new Map(); for (const s of list.symbols) if ((s.group || 'Other') === grp) m.set(s.sub || 'Other', (m.get(s.sub || 'Other') || 0) + 1); return m.size > 1 ? [...m].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true })) : []; };
-  const subChips = () => { const subs = subsOf(), n = list.symbols.filter((s) => (s.group || 'Other') === grp).length; return subs.length ? `<button class="${sub === 'all' ? 'on' : ''}" data-s="all">ALL ${n}</button>` + subs.map(([k, c]) => `<button class="${sub === k ? 'on' : ''}" data-s="${esc(k)}">${esc(k.toUpperCase())} ${c}</button>`).join('') : ''; };
+  const subChips = () => { const subs = subsOf(), n = list.symbols.filter((s) => (s.group || 'Other') === grp).length; return subs.length ? `<button class="${sub === 'all' ? 'on' : ''}" data-s="all"><span>ALL</span><span>${n}</span></button>` + subs.map(([k, c]) => `<button class="${sub === k ? 'on' : ''}" data-s="${esc(k)}"><span>${esc(k.toUpperCase())}</span><span>${c}</span></button>`).join('') : ''; };
   const rowHtml = (s) => { const b = (list.bot || {})[s.id], fav = favs.includes(s.id), pq = quotes[s.id];
     return `<div class="st-row" role="button" tabindex="0" data-id="${s.id}"><button class="st-star${fav ? ' on' : ''}" data-fav="${s.id}" aria-label="Favourite">${fav ? '&#9733;' : '&#9734;'}</button>
       <span class="st-nm"><b>${esc(s.name)}</b>${botBadge(b)}<small>${esc(s.description && s.description !== s.name ? s.description : s.sub || s.group)}</small></span>
@@ -116,7 +116,7 @@ const Station = (() => {
     body().innerHTML = `${picking ? `<div class="st-bar"><button class="st-back" id="stBk" aria-label="Back">${svg('back')}</button><b>PICK AN INSTRUMENT</b></div>` : ''}
       ${(!canTrade() && !picking) ? '<p class="small st-ro">Read-only link: you can look at prices, but not trade. Allow trading in Service profile.</p>' : ''}
       <div class="wlsearch"><input id="stQ" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search ${list.symbols.length} instruments (EURUSD, gold, V75)" value="${esc(q)}"></div>
-      <div class="pills st-chips" id="stGroups">${chip('all', 'ALL')}${chip('fav', '&#9733;')}${groups.map((g) => chip(g, esc(g.toUpperCase()))).join('')}</div><div class="pills st-chips st-subchips" id="stSubs"></div><div id="stList"></div>`;
+      <div class="pills st-chips" id="stGroups">${chip('all', 'ALL')}${chip('fav', '&#9733;')}${groups.map((g) => chip(g, esc(g.toUpperCase()))).join('')}</div><div class="st-subs2" id="stSubs"></div><div id="stList"></div>`;
     const drawSubs = () => {
       const el = document.getElementById('stSubs'); if (!el) return;
       el.innerHTML = subChips(); el.style.display = el.innerHTML ? '' : 'none';
@@ -156,7 +156,7 @@ const Station = (() => {
   // ---------------------------------------------------------------- ORDER TICKET
   async function openTicket(s, pre) {
     ins = s; scr = 'ticket'; bindBack(); stopTimer();
-    const lots = num(ls.get('bj_stn_lots')); tk = { plan: pre.plan || null, side: pre.side || '', type: pre.type || 'market', price: pre.price ?? null, sl: pre.sl ?? null, tp: pre.tp ?? null, lots, token: token(), d: null, busy: false };
+    const lots = num(ls.get('bj_stn_lots')); tk = { plan: pre.plan || null, side: pre.side || '', type: 'market', price: pre.price ?? null, sl: pre.sl ?? null, tp: pre.tp ?? null, lots, token: token(), d: null, busy: false };
     go('arsenal');
   }
   async function drawTicket(my) {
@@ -215,7 +215,7 @@ const Station = (() => {
   function planFill(b, d) {
     const p = quotes[ins.id], side = b.dir === 1 ? 'BUY' : 'SELL', entry = b.entry;
     let type = 'limit'; if (p) { const ref = side === 'BUY' ? p.ask : p.bid; if (Math.abs(ref - entry) <= (p.ask - p.bid) * 2) type = 'market'; else if (side === 'BUY') type = entry < p.ask ? 'limit' : 'stop'; else type = entry > p.bid ? 'limit' : 'stop'; }
-    tk.side = side; tk.type = type; tk.price = type === 'market' ? null : Number(entry.toFixed(d.digits)); tk.sl = b.sl ? Number(b.sl.toFixed(d.digits)) : null; tk.tp = b.tp ? Number(b.tp.toFixed(d.digits)) : null;
+    tk.side = side; tk.type = 'market'; tk.price = null; tk.sl = b.sl ? Number(b.sl.toFixed(d.digits)) : null; tk.tp = b.tp ? Number(b.tp.toFixed(d.digits)) : null;
   }
   function send(d) {
     if (tk.busy) return;
@@ -258,21 +258,10 @@ const Station = (() => {
     const my2 = my; await load(true); if (my2 !== seq) return; every(() => load(false), 8000);
   }
   function drawCards(r) {
-    const a = r.analysis, d = r.digits, f = (p) => fx(p, d), bot = r.bot;
-    const trendTxt = a ? { up: '&#9650; UPTREND', down: '&#9660; DOWNTREND', range: '&#9679; RANGE' }[a.trend] : '';
-    const el = document.getElementById('inCards'); if (!el) return;
-    el.innerHTML = `<div class="row st-go"><button class="st-sell" data-q="SELL"><small>SELL</small><b>${r.quote ? f(r.quote.bid) : '-'}</b></button><button class="st-buy" data-q="BUY"><small>BUY</small><b>${r.quote ? f(r.quote.ask) : '-'}</b></button></div>
-      ${bot ? `<div class="card"><h4>SORK read ${botBadge(bot)}</h4><p class="small">${bot.status === 'ready' ? `A setup is ready: ${bot.dir === 1 ? 'buy' : 'sell'} ${esc(bot.type || '')}${bot.entry ? ' at ' + f(bot.entry) : ''}.` : bot.status === 'building' ? 'The structure is valid and a setup is building.' : 'Quiet: no setup right now.'}</p>
-        <div class="row"><button class="btn" id="inSork">OPEN THE SORK ANALYSIS</button></div></div>` : ''}
-      <div class="card"><h4>Market read &middot; ${itf.toUpperCase()}</h4>${a ? `<p><b class="${a.trend === 'up' ? 'up' : a.trend === 'down' ? 'down' : 'mut'}">${trendTxt}</b></p>
-        <div class="st-grid"><div><small>RSI 14</small><b>${a.rsi}</b></div><div><small>ATR 14</small><b>${f(a.atr)}</b></div><div><small>SUPPORT</small><b>${a.support === null ? '-' : f(a.support)}</b></div><div><small>RESISTANCE</small><b>${a.resistance === null ? '-' : f(a.resistance)}</b></div>
-          <div><small>RANGE 24</small><b>${f(a.low)} - ${f(a.high)}</b></div><div><small>IN RANGE</small><b>${a.rangePos}%</b></div></div>
-        ${a.notes.map((n) => `<p class="small">&bull; ${esc(n)}</p>`).join('')}<p class="small">A quick read from the averages, RSI and swing points. It is not a signal.</p>` : '<p class="mut">Not enough candles for a read.</p>'}</div>`;
+    const f = (p) => fx(p, r.digits), el = document.getElementById('inCards'); if (!el) return;
+    el.innerHTML = `<div class="row st-go"><button class="st-sell" data-q="SELL"><small>SELL</small><b>${r.quote ? f(r.quote.bid) : '-'}</b></button><button class="st-buy" data-q="BUY"><small>BUY</small><b>${r.quote ? f(r.quote.ask) : '-'}</b></button></div>`;
     el.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { stopTimer(); openTicket(ins, { side: b.dataset.q }); });
-    const sk = document.getElementById('inSork'); if (sk) sk.onclick = () => { stopTimer(); openSork(bot.id); };
   }
-  // The SORK symbol page (chart with the zones, steps and alerts) is the bot's own: it opens as it always does, and its back button returns here.
-  function openSork(id) { symReturn = () => { termSub = 'station'; setTab('copy'); }; openSymbol(id); }
 
   // ---------------------------------------------------------------- OPERATIONS
   const posHtml = (p) => `<div class="st-pos ${p.side === 'BUY' ? 'b' : 's'}" data-pid="${p.id}"><div class="st-ph"><b>${esc(p.symbol)}</b><em class="st-side ${p.side === 'BUY' ? 'b' : 's'}">${p.side} ${p.lots}</em>${p.mine ? '<em class="st-bot">STATION</em>' : ''}<span class="st-pl ${cls(p.pnl)}" data-pl>${p.pnl === null ? '-' : money(p.pnl)}</span></div>
@@ -341,24 +330,23 @@ const Station = (() => {
 
   // ---------------------------------------------------------------- SERVICE PROFILE
   async function drawProfile(my) {
-    if (!st.linked) { body().innerHTML = '<div id="stAcctCard"></div>'; CTraderAcct.mount(document.getElementById('stAcctCard')); return; }
-    if (!prof) { body().innerHTML = '<p class="mut">Loading...</p>'; try { prof = await get('profile'); } catch (e) { if (my === seq && alive()) { body().innerHTML = `<p class="down">${esc(e.message)}</p><div id="stAcctCard"></div>`; CTraderAcct.mount(document.getElementById('stAcctCard')); } return; } if (my !== seq || !alive()) return; }
-    const p = prof, cur = p.currency ? ' ' + esc(p.currency) : '';
-    body().innerHTML = `<div class="card st-id"><h4>${p.account.live ? 'LIVE' : 'DEMO'} account</h4><p><b>${esc(p.broker || 'cTrader')}</b> &middot; login <span class="px">${esc(p.account.login)}</span></p>
-      <p class="small">${p.hedged ? 'Hedging account' : 'Netting account'} &middot; permission: <b>${esc(p.permission)}</b> &middot; trading from the station: <b>${esc(p.mode === 'off' ? 'off' : p.mode === 'live' ? 'demo and live' : 'demo only')}</b></p></div>
-      <div class="st-grid big"><div><small>BALANCE</small><b>${plain(p.balance)}${cur}</b></div><div><small>EQUITY</small><b>${plain(p.equity)}${cur}</b></div><div><small>FLOATING P/L</small><b class="${cls(p.unrealized)}">${money(p.unrealized)}</b></div>
-        <div><small>MARGIN USED</small><b>${plain(p.margin)}</b></div><div><small>FREE MARGIN</small><b>${plain(p.freeMargin)}</b></div><div><small>MARGIN LEVEL</small><b>${p.marginLevel === null ? '-' : p.marginLevel + '%'}</b></div>
-        <div><small>LEVERAGE</small><b>${p.leverage ? '1:' + p.leverage : '-'}</b></div><div><small>OPEN POSITIONS</small><b>${p.openPositions}</b></div></div>
-      <div class="row"><button class="btn" id="prRef">REFRESH</button></div>
-      <h3>Linked cTrader</h3><div id="stAcctCard"></div>`;
-    document.getElementById('prRef').onclick = () => { prof = null; drawProfile(++seq); };
-    CTraderAcct.mount(document.getElementById('stAcctCard'));
-    every(async () => { if (!alive() || tabk !== 'profile' || scr) return; try { prof = await get('profile'); } catch { return; } const g = body().querySelector('.st-grid.big'); if (g && prof) drawProfileFigures(g, prof); }, 5000);
+    if (!st.linked) { body().innerHTML = `<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to trade from the Combat Station.</p><div class="row"><button class="btn" id="prSet">LINK CTRADER</button></div></div>`; document.getElementById('prSet').onclick = openSettings; return; }
+    const a = acctRow(), live = env === 'live';
+    body().innerHTML = `<div class="card st-id"><small class="st-lab">BALANCE</small><div class="st-bal" id="prBal">${a && a.balance !== undefined ? plain(a.balance) : '-'}${a && a.currency ? ' <span>' + esc(a.currency) + '</span>' : ''}</div>
+        <p class="small">${a ? esc(a.broker || 'cTrader') + ' &middot; login <span class="px">' + esc(a.login) + '</span>' : 'No ' + env + ' account on this login.'}</p></div>
+      <div class="st-sw" role="group" aria-label="Demo or live"><button data-e="demo" class="${live ? '' : 'on'}">DEMO</button><button data-e="live" class="${live ? 'on' : ''}">LIVE</button></div>
+      ${live ? `<p class="st-warn">${st.mode === 'live' ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>` : ''}
+      <div class="row"><button class="btn ghost" id="prSet">SETTINGS</button></div>`;
+    body().querySelectorAll('[data-e]').forEach((b) => b.onclick = () => setEnv(b.dataset.e));
+    document.getElementById('prSet').onclick = openSettings;
+    every(async () => { if (!alive() || tabk !== 'profile' || scr) return; await loadState(); const x = acctRow(), el = document.getElementById('prBal'); if (el && x && x.balance !== undefined) el.firstChild.textContent = plain(x.balance); drawAcct(); }, 10000);
   }
-  function drawProfileFigures(g, p) {
-    const cur = p.currency ? ' ' + esc(p.currency) : '', v = g.querySelectorAll('b');
-    const vals = [plain(p.balance) + cur, plain(p.equity) + cur, money(p.unrealized), plain(p.margin), plain(p.freeMargin), p.marginLevel === null ? '-' : p.marginLevel + '%', p.leverage ? '1:' + p.leverage : '-', String(p.openPositions)];
-    vals.forEach((t, i) => { if (v[i]) v[i].innerHTML = t; }); v[2].className = cls(p.unrealized);
+  // Settings: the cTrader link card (link, allow trading, unlink), one tap behind Service profile.
+  function openSettings() {
+    stopTimer(); scr = 'settings'; bindBack();
+    body().innerHTML = `<div class="st-bar"><button class="st-back" id="stSetBk" aria-label="Back">${svg('back')}</button><b>SETTINGS</b></div><h3>Linked cTrader</h3><div id="stAcctCard"></div>`;
+    document.getElementById('stSetBk').onclick = () => { loadState().then(() => back()); };
+    CTraderAcct.mount(document.getElementById('stAcctCard'));
   }
 
   return {
@@ -372,7 +360,7 @@ const Station = (() => {
       }
       go(scr ? 'arsenal' : tabk);
     },
-    unmount() { stopTimer(); unbindBack(); host = null; },
+    unmount() { stopTimer(); unbindBack(); PageNav.clear(); host = null; },
     // Called from the SORK symbol page: open the order ticket for that symbol (by its Deriv / cTrader name), filled from a Battle plan box or the bot's setup.
     queue(name, pre) { queue = { name, pre: pre || {} }; scr = null; picking = false; },
   };

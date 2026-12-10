@@ -597,7 +597,6 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .st-msg{margin:0 0 10px;padding:10px 12px;background:#2a1d0c;border:1px solid #7a5a1c;color:#e9cf9a;font-size:14px}
 .st-ro{margin:0 0 8px}
 .st-empty .row{margin-top:10px}
-#stTabs{margin-bottom:12px}
 .st-bar{display:flex;align-items:center;gap:10px;margin:0 0 10px}
 .st-bar>b{font:700 15px var(--head);letter-spacing:2px;flex:1}
 .st-back{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:1px solid var(--edge);background:var(--inner);color:var(--fg);padding:0}
@@ -662,5 +661,18 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .st .btn.ghost{background:var(--inner);border-color:var(--edge);color:var(--fg)}
 #stChart{height:340px}
 .st-nm .st-bot{align-self:flex-start;margin:2px 0 1px}
-.st-subchips{margin-top:-2px}
-.st-subchips button{font-size:12px;padding:6px 10px;border-color:var(--tan)}
+/* v0.6.3: the DEMO / LIVE switch lives in Service profile; the top bar only shows which one is active. Sub-categories are a vertical list. */
+.st-env{padding:7px 14px;font:700 13px var(--head);letter-spacing:2px;background:var(--chipbg);color:var(--chipfg);border:1px solid var(--edge);box-shadow:inset 0 -2px 0 var(--gold)}
+.st-env.live{background:#5a2316;color:#ffd9cf;box-shadow:inset 0 -2px 0 var(--down)}
+.st-subs2{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}
+.st-subs2:empty{display:none}
+.st-subs2 button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:10px 14px;text-align:left;border:1px solid var(--tan);background:var(--inner);color:var(--fg);font:700 13px var(--head);letter-spacing:1.5px}
+.st-subs2 button span:last-child{color:var(--gold);font-family:var(--mono)}
+.st-subs2 button.on{background:var(--chipbg);color:var(--chipfg);box-shadow:inset 3px 0 0 var(--gold)}
+.st-lab{font:700 11px var(--mono);letter-spacing:2px;color:var(--hint)}
+.st-bal{font:700 34px var(--mono);margin:2px 0 6px}.st-bal span{font-size:16px;color:var(--gold)}
+.st-sw{display:flex;margin:12px 0;border:1px solid var(--edge);background:var(--inner)}
+.st-sw button{flex:1;border:0;background:none;color:var(--hint);padding:14px;font:700 16px var(--head);letter-spacing:3px}
+.st-sw button.on{background:var(--chipbg);color:var(--chipfg);box-shadow:inset 0 -3px 0 var(--gold)}
+.st-sw button.on[data-e=live]{background:#5a2316;color:#ffd9cf;box-shadow:inset 0 -3px 0 var(--down)}
+#tabs[data-page] button{font-size:11px;line-height:1.1;text-align:center}
