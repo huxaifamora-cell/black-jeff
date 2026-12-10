@@ -173,7 +173,6 @@ const Station = (() => {
       <div class="st-px2"><button class="st-sell${tk.side === 'SELL' ? ' on' : ''}" data-side="SELL"><small>SELL</small><b id="tkBid">${d.quote ? fmt(d.quote.bid) : '-'}</b></button>
         <button class="st-buy${tk.side === 'BUY' ? ' on' : ''}" data-side="BUY"><small>BUY</small><b id="tkAsk">${d.quote ? fmt(d.quote.ask) : '-'}</b></button></div>
       <div class="small st-spr" id="tkSpr"></div>
-      ${plan ? `<div class="row"><button class="btn" id="tkPlan">LOAD THE BOT'S PLAN</button></div>` : ''}
       <div class="st-form"><div class="pills st-type" role="group" aria-label="Order type">${['market', 'limit', 'stop'].map((t) => `<button data-ty="${t}" class="${tk.type === t ? 'on' : ''}">${t.toUpperCase()}</button>`).join('')}</div>
         <label class="st-f" id="tkPriceRow"${tk.type === 'market' ? ' hidden' : ''}><span>PRICE<small>where the order waits</small></span><input id="tkPrice" type="number" inputmode="decimal" step="${stepP}" value="${tk.price ?? ''}"></label>
         <label class="st-f"><span>VOLUME (LOTS)<small id="tkUnits"></small></span><span class="st-stp"><button type="button" data-l="-1" aria-label="Less">&minus;</button><input id="tkLots" type="number" inputmode="decimal" step="${d.stepLots}" value="${tk.lots}"><button type="button" data-l="1" aria-label="More">+</button></span></label>
@@ -203,7 +202,6 @@ const Station = (() => {
     document.getElementById('tkBk').onclick = back;
     document.getElementById('tkFav').onclick = () => { favs = favs.includes(ins.id) ? favs.filter((x) => x !== ins.id) : [...favs, ins.id]; saveFavs(); drawTicket(++seq); };
     document.getElementById('tkIntel').onclick = () => { scr = null; intel = null; unbindBack(); go('intel'); };
-    const pb = document.getElementById('tkPlan'); if (pb) pb.onclick = () => { planFill(plan, d); drawTicket(++seq); };
     document.getElementById('tkSend').onclick = () => send(d);
     refresh();
     every(async () => {                                                               // live price on the two big buttons
