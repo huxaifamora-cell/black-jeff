@@ -258,11 +258,12 @@ export class CTraderDesk {
     const e = await this.#entry(tgId, env, acct), to = this.now(), from = to - Math.min(7, Math.max(1, Number(days) || 7)) * 86400000;
     const r = await e.ses.ask(PT.DEAL_LIST_REQ, { ctidTraderAccountId: e.acct.id, fromTimestamp: from, toTimestamp: to, maxRows: 100 }, 20000);
     if (isError(r)) throw bad('Could not read your history: ' + errorText(r), 502);
-    const trades = [];
+    const trades = [], opens = new Map();                                      // when each position was opened = its earliest deal that is not a close (if that deal is inside the period)
+    for (const x of r.payload.deal || []) { if (x.closePositionDetail || x.positionId === undefined) continue; const k = String(x.positionId), t = num(x.executionTimestamp); if (t !== null && (!opens.has(k) || t < opens.get(k))) opens.set(k, t); }
     for (const x of r.payload.deal || []) {
       const c = x.closePositionDetail; if (!c) continue;
       const sid = Number(x.symbolId), d = await this.#detail(e, sid).catch(() => null), dg = Number(c.moneyDigits) || 2;
-      trades.push({ id: x.dealId, positionId: x.positionId, symbol: (e.byId.get(sid) || {}).name || String(sid), digits: d ? d.digits : 5,
+      trades.push({ id: x.dealId, positionId: x.positionId, symbolId: sid, opened: opens.get(String(x.positionId)) ?? null, symbol: (e.byId.get(sid) || {}).name || String(sid), digits: d ? d.digits : 5,
         side: SIDE_NAME[x.tradeSide] === 'BUY' ? 'SELL' : 'BUY',               // the deal that closes a trade goes the other way
         lots: Number(c.closedVolume) / (d ? d.lotSize : 100), entry: num(c.entryPrice), exit: num(x.executionPrice), time: num(x.executionTimestamp),
         pnl: round((Number(c.grossProfit) + Number(c.swap || 0) + Number(c.commission || 0)) / 10 ** dg, 2) });
