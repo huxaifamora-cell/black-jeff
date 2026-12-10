@@ -59,12 +59,12 @@ function fakeNet({ scope = 'trading' } = {}) {
   }
   net.WS = WS; return net;
 }
-async function mk({ mode = 'demo', scope = 'trading', maxLots = 1, botOf } = {}) {
+async function mk({ mode = 'demo', scope = 'trading', botOf } = {}) {
   const net = fakeNet({ scope });
   const link = new CTraderLink({ clientId: 'cid', clientSecret: 'SECRET', redirect: 'https://x/ctrader/callback', key: KEY, wsImpl: net.WS,
     fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ accessToken: 'ACC', refreshToken: 'REF', expiresIn: 3600 }) }) });
   await link.finish({ nonce: link.start(7, scope).nonce, code: 'c' });
-  const desk = new CTraderDesk({ link, mode, maxLots, botOf, settleMs: 500, log: { info() {}, warn() {}, error() {} } });
+  const desk = new CTraderDesk({ link, mode, botOf, settleMs: 500, log: { info() {}, warn() {}, error() {} } });
   return { net, link, desk, done: () => desk.shutdown() };
 }
 const order = (o = {}) => ({ symbolId: 1, side: 'buy', type: 'market', lots: 0.1, token: 't' + Math.random().toString(36).slice(2, 12), ...o });
@@ -119,16 +119,17 @@ test('pending orders carry their own stops; wrong side prices are refused before
   done();
 });
 
-test('safety: off mode, live without live mode, read-only login, lot cap, rate limit, duplicate token', async () => {
+test('safety: off mode, live without live mode, read-only login, no lot limit of ours, rate limit, duplicate token', async () => {
   let c = await mk({ mode: 'off' }); await assert.rejects(c.desk.place(7, 'demo', '', order()), /switched off/); c.done();
   c = await mk({ mode: 'demo' }); await assert.rejects(c.desk.place(7, 'live', '', order()), /Live trading is not switched on/);
   assert.equal(c.net.sent.filter((x) => x.type === PT.NEW_ORDER_REQ).length, 0); c.done();
   c = await mk({ scope: 'accounts' }); await assert.rejects(c.desk.place(7, 'demo', '', order()), /read-only/); c.done();
-  c = await mk({ maxLots: 0.5 }); await assert.rejects(c.desk.place(7, 'demo', '', order({ lots: 2 })), /limit is 0.5/); await sleep(1050);
+  c = await mk(); const big = await c.desk.place(7, 'demo', '', order({ lots: 25 })); assert.equal(big.lots, 25);   // no limit of ours: 25 lots go through
+  await sleep(1050); await assert.rejects(c.desk.place(7, 'demo', '', order({ lots: 5000 })), /largest volume/); await sleep(1050);
   await assert.rejects(c.desk.place(7, 'demo', '', order({ lots: 0.001 })), /smallest volume/);
   await sleep(1050); const o = order(); await c.desk.place(7, 'demo', '', o);
   const again = await c.desk.place(7, 'demo', '', o); assert.equal(again.duplicate, true);
-  assert.equal(c.net.sent.filter((x) => x.type === PT.NEW_ORDER_REQ).length, 1);
+  assert.equal(c.net.sent.filter((x) => x.type === PT.NEW_ORDER_REQ).length, 2);   // the 25 lot order and this one, the repeat was not sent
   await assert.rejects(c.desk.place(7, 'demo', '', order()), /One order per second/);
   await assert.rejects(c.desk.place(7, 'demo', '', { ...order(), token: 'x' }), /valid token/);
   c.done();
