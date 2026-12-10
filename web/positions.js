@@ -258,5 +258,5 @@ const Pos = (() => {
 
   const isOpen = () => panel;
   const close = () => { panel = false; sync(); };
-  return { open, isOpen, close, fromHold, toolsHtml, bind, sync, extent, draw, down, move, up, hover, near };
+  return { open, isOpen, close, fromHold, toolsHtml, bind, sync, extent, draw, down, move, up, hover, near, current: cur };   // current: the selected plan box (the Combat Station reads it)
 })();

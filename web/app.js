@@ -1,7 +1,7 @@
 const tg = window.Telegram && Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
 const view = document.getElementById('view');
-let tab = 'symbols', current = null, timer = null, tf = 'h1', concept = '', symConcept = '', kSub = 'K';
+let tab = 'symbols', termSub = 'copy', symReturn = null, current = null, timer = null, tf = 'h1', concept = '', symConcept = '', kSub = 'K';
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json',
@@ -20,7 +20,7 @@ document.getElementById('tabs').addEventListener('click', e => {
   setTab(b.dataset.tab);
 });
 function setTab(t) {
-  tab = t; current = null; liveCtx = null; clearInterval(timer);
+  tab = t; current = null; liveCtx = null; clearInterval(timer); symReturn = null; Station.unmount();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (t === 'guide' ? 'barracks' : t)));
   if (tg) tg.BackButton.hide();
   Radar.unmount();
@@ -101,8 +101,20 @@ async function renderSymbols() {
 // ------------------------------------------------------------ symbol page
 function openSymbol(id) {
   Radar.unmount(); current = id; tf = 'h1'; ZOOM = {}; liveCtx = null; showAlerts = showDetails = false; clearInterval(timer); Pos.open(id); PA.open(id); Snipe.open(id); SMC.open(id);
-  if (tg) { tg.BackButton.show(); tg.BackButton.onClick(() => setTab(tab === 'alerts' ? 'alerts' : 'symbols')); }
+  if (tg) { tg.BackButton.show(); tg.BackButton.onClick(symBack); }
   loadSymbol(); timer = setInterval(loadSymbol, 3000);          // live: the chart refreshes every 3 s
+}
+// Back from a symbol page: to the Alerts / Radar tab, or to wherever it was opened from (the Combat Station sets symReturn).
+function symBack() {
+  if (symReturn) { const f = symReturn; symReturn = null; clearInterval(timer); current = null; liveCtx = null; if (tg) tg.BackButton.hide(); f(); return; }
+  setTab(tab === 'alerts' ? 'alerts' : 'symbols');
+}
+// TRADE on a symbol page: open the Combat Station order ticket for this instrument, filled from the selected Battle plan box, else from the bot's ready setup.
+function symTrade(v) {
+  const box = Pos.current && Pos.current(), plan = v.plan && v.status === 'ready' ? v.plan : null;
+  const src = box ? { dir: box.dir, entry: box.entry, sl: box.sl, tp: box.tp } : plan && plan.entry ? plan : null;
+  const pre = src ? { plan: { dir: src.dir, entry: src.entry, sl: src.sl || null, tp: src.tp || null } } : {};
+  Station.queue(v.name, pre); termSub = 'station'; symReturn = null; clearInterval(timer); current = null; liveCtx = null; setTab('copy');
 }
 let showAlerts = false, showDetails = false;          // which sections of the mini menu are open
 let liveCtx = null;                                   // {id, tf, sig} of the page that is currently drawn
@@ -146,10 +158,10 @@ function symAlerts(alerts) {
 }
 function drawSymbol(v, alerts) {
   const s = v.state, d = s ? s.digits : 3;
-  let h = `<div class="row"><button class="back" id="back">&#8249; ${esc(v.short)}</button><span class="px" id="lvPx">${s && s.price != null ? N(s.price, d) : ''}</span>${arrow(s && s.s ? s.s.trend : null)}</div>`;
+  let h = `<div class="row"><button class="back" id="back">&#8249; ${esc(v.short)}</button><span class="px" id="lvPx">${s && s.price != null ? N(s.price, d) : ''}</span>${arrow(s && s.s ? s.s.trend : null)}<button class="btn sttrade" id="stTrade" title="Open the order ticket in the Combat Station">TRADE</button></div>`;
   if (!v.available) h += '<p class="down">This symbol was not found on Deriv, so it is not monitored.</p>';
-  const goBack = () => setTab(tab === 'alerts' ? 'alerts' : 'symbols');
-  if (!s) { view.innerHTML = h + '<p class="mut">Waiting for the first data...</p>'; document.getElementById('back').onclick = goBack; return; }
+  const goBack = symBack;
+  if (!s) { view.innerHTML = h + '<p class="mut">Waiting for the first data...</p>'; document.getElementById('back').onclick = goBack; document.getElementById('stTrade').onclick = () => symTrade(v); return; }
   const NAME = { S: 'STRUCTURE', O: 'ORDER FLOW', R: 'RECLAMATION', K: 'KEY LEVEL' }, COL = { done: '#5AFF64', now: '#E3C16A', todo: '#3A4A2A' };
   const done = v.steps.filter(x => x.state === 'done').length, nextWp = v.steps.find(x => x.state !== 'done');
   const stp = v.steps.map(x => `<div class="rt ${x.state}"><i>${x.state === 'done' ? '&#10003;' : x.state === 'now' ? '&#9679;' : '&#9675;'}</i><b>${x.k}</b> ${esc(x.text)}</div>`).join('');
@@ -165,7 +177,7 @@ function drawSymbol(v, alerts) {
     (showDetails ? `<div class="dtl"><div class="small">${done} of 4 steps cleared. ${nextWp ? `Next: <span class="px">${nextWp.k}</span> &middot; ${esc(nextWp.text)}` : 'All steps cleared.'}</div><div class="rts">${stp}</div>` + cards(s, d) + `</div>` : '') +
     (showAlerts ? `<h3>Alerts for this symbol</h3>` + symAlerts(alerts) + `<div class="row"><button class="btn" id="mute">Mute alerts for this symbol</button></div>` : '');
   view.innerHTML = h; Pos.bind(); PA.bind(); Snipe.bind(); SMC.bind();
-  document.getElementById('back').onclick = goBack;
+  document.getElementById('back').onclick = goBack; document.getElementById('stTrade').onclick = () => symTrade(v);
   const redraw = () => chart(document.getElementById('chart'), s, tf, v.short);
   view.querySelectorAll('.pills button[data-tf]').forEach(b => b.onclick = () => { tf = b.dataset.tf; drawSymbol(v, alerts); });
   view.querySelectorAll('.pills button[data-z]').forEach(b => b.onclick = () => { const cv = document.getElementById('chart'); if (b.dataset.z === 'reset') zoomReset(cv); else zoomBy(cv, b.dataset.z === 'in' ? 1 / 1.3 : 1.3); });
@@ -560,10 +572,18 @@ const BAR_TAB_ICON = {   // Posts = field radio mast (orders broadcast from comm
 };
 let bLinks = null;   // the channel / group links (fetched once)
 const BAR_GUIDE_ICON = '<path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2zM4 21V5"/>';
-// Copy Ops has its own tab in the main menu (web/copy.js). Going back from its home returns to Radar. The Field guide opens from Barracks (and from the Rank page), and Barracks stays lit while it is open.
+// The Terminal tab (web/copy.js and web/station.js) has exactly two sub-menus: Copy Trading and Combat Station (your own trades from the bot). Going back from the Copy home returns to Radar.
+// The sub-menu is only shown on the Copy home (not inside a Copy flow, where the screen has its own back button).
+const TERM_SUBS = [
+  ['copy', 'Copy trading', '<circle cx="12" cy="12" r="1.6"/><path d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/><path transform="rotate(120 12 12)" d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/><path transform="rotate(240 12 12)" d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/>'],
+  ['station', 'Combat station', '<path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="3.5"/><path d="M6 6l2 2M18 6l-2 2M6 18l2-2M18 18l-2-2"/>'],
+];
 function renderCopyOps() {
-  view.innerHTML = '<div id="chost"></div>';
-  CopyTab.mount(document.getElementById('chost'), { onExit: () => setTab('symbols') });
+  view.innerHTML = `<div class="subtabs" id="tsubs" role="tablist">${TERM_SUBS.map(([k, t, ic]) => `<button role="tab" data-ts="${k}" class="${k === termSub ? 'on' : ''}" aria-selected="${k === termSub}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${t}</button>`).join('')}</div><div id="chost"></div>`;
+  const host = document.getElementById('chost'), subs = document.getElementById('tsubs');
+  view.querySelectorAll('[data-ts]').forEach(b => b.onclick = () => { if (termSub === b.dataset.ts) return; termSub = b.dataset.ts; CopyTab.unmount(); Station.unmount(); renderCopyOps(); });
+  if (termSub === 'station') Station.mount(host);
+  else CopyTab.mount(host, { onExit: () => setTab('symbols'), onDepth: d => { subs.style.display = d > 1 ? 'none' : ''; } });
 }
 async function renderBarracks() {
   view.innerHTML = '<p class="mut">Loading...</p>';
@@ -596,7 +616,7 @@ const link = new URLSearchParams(location.search).get('p') || new URLSearchParam
 const [q, lc] = link.split('_');
 // A shared master link (?copy=12 or the Telegram start parameter copy_12) opens that master's page in the Copy Ops tab.
 const copyLink = new URLSearchParams(location.search).get('copy') || (/^copy_(\d+)$/.exec(link) || [])[1];
-if (copyLink && Number.isInteger(Number(copyLink))) { CopyTab.openMaster(Number(copyLink)); setTab('copy'); }
+if (copyLink && Number.isInteger(Number(copyLink))) { CopyTab.openMaster(Number(copyLink)); termSub = 'copy'; setTab('copy'); }
 else if (q) {
   if (lc === 'QML' || lc === 'ADV') { symConcept = 'K'; kSub = lc; } else if (['S', 'O', 'R', 'K'].includes(lc)) symConcept = lc;
   openSymbol(q);

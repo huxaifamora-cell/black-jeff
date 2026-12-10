@@ -3,7 +3,7 @@
 // Screens: home, discover (+ filter), master page (+ terms, promised vs delivered, results, recent, reviews), follow in 3 steps (kit, account, confirm),
 // my follows, rules per master (trade size, exits, extras, mode and account), account protection, live ops, Profile (accounts, symbols, roles, alerts, master page).
 const CopyTab = (() => {
-  let host = null, onExit = null, me = null, stack = [], pollT = null, pending = null, msg = '', seq = 0, win = 'd30';
+  let host = null, onExit = null, onDepth = null, me = null, stack = [], pollT = null, pending = null, msg = '', seq = 0, win = 'd30';
   const F = { q: '', sort: 'followers', days: 30, risk: '', style: '', fav: false, verified: false };      // Discover filters
   const IC = {
     mast: '<path d="M12 11v10M8 21h8"/><circle cx="12" cy="9" r="2"/><path d="M7.5 5.5a6.5 6.5 0 019 0M4.5 2.5a11 11 0 0115 0"/>',
@@ -93,6 +93,7 @@ const CopyTab = (() => {
   async function render() {
     if (!host || !host.isConnected) { unbindBack(); return; }
     const my = ++seq, s = cur(), def = S[s.name];
+    if (onDepth) onDepth(stack.length);
     if (!def) return go('home', {}, true);
     try { if (!me) await loadMe(); } catch (e) { host.innerHTML = `<p class="down">${esc(e.message)}</p>`; return; }
     let data = null;
@@ -932,7 +933,7 @@ const CopyTab = (() => {
   return {
     // onExit: called when the person goes back from the Copy Ops home (Barracks shows its own home then)
     mount(h, opts = {}) {
-      stopPoll(); host = h; onExit = opts.onExit || null; msg = ''; me = null; seq++; win = 'd' + F.days;
+      stopPoll(); host = h; onExit = opts.onExit || null; onDepth = opts.onDepth || null; msg = ''; me = null; seq++; win = 'd' + F.days;
       stack = [{ name: 'home', params: {} }];
       if (pending !== null) { stack.push({ name: 'profile', params: { id: pending } }); pending = null; }
       host.innerHTML = '<p class="mut">Loading...</p>'; render();
