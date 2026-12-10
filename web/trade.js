@@ -5,6 +5,7 @@
 //  2. Tap PLACE. The trade opens at market with those stops (you confirm first, the account is shown: DEMO or LIVE).
 //  3. An open trade stays on the chart: a triangle on the candle where it was opened, a blue entry line with the profit / loss, and its SL / TP lines. Drag SL or TP and the change is sent to cTrader when you let go.
 //     Pending orders (limit / stop placed in the Combat Station) show too; drag their price, SL or TP. A trade without a stop shows +SL / +TP: tap it, then drag the line.
+//  Trades closed in the last 7 days stay as markers: a triangle where it opened, a dot where it closed, a dotted line between and the result.
 //  Closing a trade or cancelling an order: the buttons in the list under the chart.
 //
 // app.js calls: open() when a symbol opens, barHtml() + bind() when its page is drawn, extent() and draw() from chart(), and down() / move() / up() / hover() / near() from the chart's pointer handlers.
@@ -19,7 +20,7 @@ const Trade = (() => {
 
   let sym = null, name = '', started = false, onStation = null, seq = 0, tq = null, tb = null;
   let env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo';
-  let st = null, list = null, ins = null, quote = null, status = 'loading', book = { positions: [], orders: [] }, sig = '';
+  let closed = [], closedAt = 0, st = null, list = null, ins = null, quote = null, status = 'loading', book = { positions: [], orders: [] }, sig = '';
   let draft = null, drag = null, ovr = {}, lots = null, note = '', busy = false, amending = 0, rr = parseFloat(ls.get('bj_tr_rr')) > 0 ? parseFloat(ls.get('bj_tr_rr')) : 1;
 
   const canvas = () => document.getElementById('chart');
@@ -53,7 +54,7 @@ const Trade = (() => {
       ins = d; quote = d.quote || null;
       const saved = parseFloat(ls.get('bj_stn_lots'));
       lots = clamp(num(saved) && saved > 0 ? saved : d.minLots, d.minLots, d.maxLots);
-      status = 'ready'; render(); await fetchBook(true); if (my !== seq) return;
+      status = 'ready'; render(); await fetchBook(true); if (my !== seq) return; loadClosed(my);
       tq = setInterval(() => pollQuote(my), 2000); tb = setInterval(() => fetchBook(false, my), 3000);
     } catch (e) { if (my !== seq) return; status = 'error'; note = e.message; render(); }
   }
@@ -65,13 +66,20 @@ const Trade = (() => {
       if (draft && !drag) redraw();
     } catch { /* next tick */ }
   }
+  // trades closed in the last 7 days on this symbol: they stay on the chart as a marker where they opened and where they closed
+  async function loadClosed(my = seq) {
+    closedAt = Date.now();
+    try { const r = await api(url('history', { days: 7 })); if (!alive(my)) return; closed = (r.trades || []).filter(t => t.symbolId === ins.id && num(t.entry) && num(t.exit)); redraw(); } catch { /* next time */ }
+  }
   async function fetchBook(force, my = seq) {
     if (!alive(my) || (!force && (drag || amending))) return;
     try {
       const r = await api(url('operations')); if (!alive(my) || drag || amending) return;
+      const before = book.positions.length;
       book = { positions: (r.positions || []).filter(p => p.symbolId === ins.id), orders: (r.orders || []).filter(o => o.symbolId === ins.id) };
       const s2 = JSON.stringify([book.positions.map(p => [p.id, p.lots, p.sl, p.tp, p.entry]), book.orders.map(o => [o.id, o.lots, o.sl, o.tp, o.price])]);
       if (s2 !== sig) { sig = s2; ovr = {}; render(); } else book.positions.forEach(p => { const el = document.querySelector(`[data-tpl="${p.id}"]`); if (el) { el.textContent = money(p.pnl); el.className = 'st-pl ' + (p.pnl > 0 ? 'up' : p.pnl < 0 ? 'down' : 'mut'); } });
+      if (book.positions.length < before || Date.now() - closedAt > 30000) loadClosed(my);          // a trade just closed (or 30 s passed): refresh the closed markers
       redraw();
     } catch { /* next tick */ }
   }
@@ -199,6 +207,17 @@ const Trade = (() => {
       const r = pill(`${k.toUpperCase()} ${price - base >= 0 ? '+' : '-'}${Math.abs(price - base).toFixed(d)}`, L + 6, y, col); axisTag(price, y, col);
       geo.hits.push({ k, target, pill: r, y });
     };
+    // closed trades (last 7 days): dim triangle where it opened, dot where it closed, a thin line between, and the result
+    for (const t of closed) {
+      const dir = t.side === 'BUY' ? 1 : -1, te = Math.floor(t.time / 1000), xe = X(te), win = t.pnl >= 0, col = win ? GREEN : RED, ye = Y(t.exit), yo = Y(t.entry), to = t.opened ? Math.floor(t.opened / 1000) : null, xo = to ? X(to) : null;
+      if ((xo === null ? xe : Math.max(xo, xe)) < 0 || (xo === null ? xe : Math.min(xo, xe)) > plotW) continue;
+      g.save(); g.globalAlpha = .85; g.strokeStyle = col; g.fillStyle = col;
+      if (xo !== null) { g.setLineDash([3, 3]); g.beginPath(); g.moveTo(xo, yo); g.lineTo(xe, ye); g.stroke(); g.setLineDash([]);
+        if (xo >= 0 && xo <= plotW) { g.strokeStyle = '#fff'; g.lineWidth = 1; g.beginPath(); if (dir > 0) { g.moveTo(xo, yo - 3); g.lineTo(xo - 6, yo + 8); g.lineTo(xo + 6, yo + 8); } else { g.moveTo(xo, yo + 3); g.lineTo(xo - 6, yo - 8); g.lineTo(xo + 6, yo - 8); } g.closePath(); g.fill(); g.stroke(); } }
+      if (xe >= 0 && xe <= plotW) { g.beginPath(); g.arc(xe, ye, 4, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1; g.stroke();
+        const lab = money(t.pnl), lw = E.tw(lab); g.font = `700 ${FS}px ${MONO}`; g.fillStyle = win ? UPTXT : DNTXT; g.fillText(lab, clamp(xe - lw / 2 + 5, 2, plotW - lw), clamp(ye + (dir > 0 ? -12 : 14), 8, Hh - 8)); g.font = `${FS}px ${MONO}`; }
+      g.restore();
+    }
     // open trades
     for (const p of book.positions) {
       const dir = p.side === 'BUY' ? 1 : -1, tOpen = p.opened ? Math.floor(p.opened / 1000) : null, xo = tOpen ? X(tOpen) : 0, L = clamp(xo, 0, plotW), yE = Y(p.entry), tgt = { kind: 'pos', id: p.id, dir, base: p.entry };
