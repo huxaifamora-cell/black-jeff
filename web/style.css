@@ -662,3 +662,5 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .st .btn.ghost{background:var(--inner);border-color:var(--edge);color:var(--fg)}
 #stChart{height:340px}
 .st-nm .st-bot{align-self:flex-start;margin:2px 0 1px}
+.st-subchips{margin-top:-2px}
+.st-subchips button{font-size:12px;padding:6px 10px;border-color:var(--tan)}

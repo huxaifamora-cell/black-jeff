@@ -18,7 +18,7 @@ const Station = (() => {
   // ---- state (kept while the person moves between tabs and to the SORK page and back)
   let host = null, st = null, tabk = 'arsenal', scr = null, env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo', acct = '';
   let list = null, listKey = '', ins = null, tk = null, ops = null, opsTab = 'positions', hist = null, ed = null, prof = null, intel = null, itf = ls.get('bj_stn_tf') || 'h1';
-  let q = '', grp = 'all', quotes = {}, timer = null, seq = 0, queue = null, flashMsg = '', picking = false;
+  let q = '', grp = 'all', sub = 'all', quotes = {}, timer = null, seq = 0, queue = null, flashMsg = '', picking = false;
   let favs = []; try { favs = JSON.parse(ls.get('bj_stn_fav') || '[]').filter(Number.isInteger); } catch { favs = []; }
 
   // ---- small helpers
@@ -97,11 +97,14 @@ const Station = (() => {
   const rowsOf = () => {
     const bot = list.bot || {}, needle = sq(q);
     let rows = list.symbols;
-    if (grp === 'fav') rows = rows.filter((s) => favs.includes(s.id)); else if (grp !== 'all') rows = rows.filter((s) => (s.group || 'Other') === grp);
+    if (grp === 'fav') rows = rows.filter((s) => favs.includes(s.id)); else if (grp !== 'all') rows = rows.filter((s) => (s.group || 'Other') === grp && (sub === 'all' || (s.sub || 'Other') === sub));
     if (needle) rows = rows.filter((s) => sq(s.name + '|' + s.description).includes(needle));
     rows = rows.slice().sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || ((bot[b.id] && bot[b.id].status === 'ready') - (bot[a.id] && bot[a.id].status === 'ready')));
     return rows;
   };
+  // The second chip row: the sub-categories of the chosen group (e.g. Cryptocurrencies > Majors, Altcoins), shown only where the group has more than one.
+  const subsOf = () => { if (grp === 'all' || grp === 'fav') return []; const m = new Map(); for (const s of list.symbols) if ((s.group || 'Other') === grp) m.set(s.sub || 'Other', (m.get(s.sub || 'Other') || 0) + 1); return m.size > 1 ? [...m].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true })) : []; };
+  const subChips = () => { const subs = subsOf(), n = list.symbols.filter((s) => (s.group || 'Other') === grp).length; return subs.length ? `<button class="${sub === 'all' ? 'on' : ''}" data-s="all">ALL ${n}</button>` + subs.map(([k, c]) => `<button class="${sub === k ? 'on' : ''}" data-s="${esc(k)}">${esc(k.toUpperCase())} ${c}</button>`).join('') : ''; };
   const rowHtml = (s) => { const b = (list.bot || {})[s.id], fav = favs.includes(s.id), pq = quotes[s.id];
     return `<div class="st-row" role="button" tabindex="0" data-id="${s.id}"><button class="st-star${fav ? ' on' : ''}" data-fav="${s.id}" aria-label="Favourite">${fav ? '&#9733;' : '&#9734;'}</button>
       <span class="st-nm"><b>${esc(s.name)}</b>${botBadge(b)}<small>${esc(s.description && s.description !== s.name ? s.description : s.sub || s.group)}</small></span>
@@ -113,16 +116,21 @@ const Station = (() => {
     body().innerHTML = `${picking ? `<div class="st-bar"><button class="st-back" id="stBk" aria-label="Back">${svg('back')}</button><b>PICK AN INSTRUMENT</b></div>` : ''}
       ${(!canTrade() && !picking) ? '<p class="small st-ro">Read-only link: you can look at prices, but not trade. Allow trading in Service profile.</p>' : ''}
       <div class="wlsearch"><input id="stQ" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search ${list.symbols.length} instruments (EURUSD, gold, V75)" value="${esc(q)}"></div>
-      <div class="pills st-chips">${chip('all', 'ALL')}${chip('fav', '&#9733;')}${groups.map((g) => chip(g, esc(g.toUpperCase()))).join('')}</div><div id="stList"></div>`;
+      <div class="pills st-chips" id="stGroups">${chip('all', 'ALL')}${chip('fav', '&#9733;')}${groups.map((g) => chip(g, esc(g.toUpperCase()))).join('')}</div><div class="pills st-chips st-subchips" id="stSubs"></div><div id="stList"></div>`;
+    const drawSubs = () => {
+      const el = document.getElementById('stSubs'); if (!el) return;
+      el.innerHTML = subChips(); el.style.display = el.innerHTML ? '' : 'none';
+      el.querySelectorAll('button').forEach((b) => b.onclick = () => { sub = b.dataset.s; drawSubs(); draw(); poll(); });
+    };
     const draw = () => {
       const rows = rowsOf(), el = document.getElementById('stList'); if (!el) return;
       el.innerHTML = rows.slice(0, 50).map(rowHtml).join('') + (rows.length > 50 ? `<p class="small">${rows.length - 50} more. Type in the search box to narrow it down.</p>` : '') + (rows.length ? '' : `<p class="mut">${grp === 'fav' && !q ? 'No favourites yet: tap the star on an instrument.' : 'No instrument matches.'}</p>`);
       el.querySelectorAll('.st-row').forEach((r) => { r.onclick = () => pick(Number(r.dataset.id)); r.onkeydown = (e) => { if (e.key === 'Enter') pick(Number(r.dataset.id)); }; });
       el.querySelectorAll('.st-star').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const id = Number(b.dataset.fav); favs = favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id]; saveFavs(); draw(); poll(); });
     };
-    draw();
+    drawSubs(); draw();
     document.getElementById('stQ').oninput = (e) => { q = e.target.value; draw(); poll(); };
-    body().querySelectorAll('.st-chips button').forEach((b) => b.onclick = () => { grp = b.dataset.g; body().querySelectorAll('.st-chips button').forEach((x) => x.classList.toggle('on', x === b)); draw(); poll(); });
+    body().querySelectorAll('#stGroups button').forEach((b) => b.onclick = () => { grp = b.dataset.g; sub = 'all'; body().querySelectorAll('#stGroups button').forEach((x) => x.classList.toggle('on', x === b)); drawSubs(); draw(); poll(); });
     const bk = document.getElementById('stBk'); if (bk) bk.onclick = back;
     const poll = async () => {
       if (!alive() || scr || tabk !== 'arsenal') return;
