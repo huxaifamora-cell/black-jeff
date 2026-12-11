@@ -16,6 +16,7 @@ import { CopyEngine } from './copyengine.js';
 import { CTraderCopyEngine } from './ctradercopy.js';
 import { CTraderLink } from './ctraderlink.js';
 import { CTraderDesk, DeskError, TIMEFRAMES } from './ctraderdesk.js';
+import { TrailGuard } from './trailguard.js';
 import { SYMBOLS, norm } from './symbols.js';
 import { demoTradeTest, demoWatch } from './derivprobe.js';
 import { Bot } from './telegram.js';
@@ -38,7 +39,7 @@ const sleep = (ms, signal) => new Promise((r) => { const t = setTimeout(r, ms); 
 
 const HELP = '<b>B-JEFF bot</b>\nOpen the B-Jeff terminal';
 
-export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, link, ctrader, social, engine, ctEngine, desk, log = console, background = true, ledger } = {}) {
+export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, link, ctrader, social, engine, ctEngine, desk, guards, log = console, background = true, ledger } = {}) {
   store ||= new Store(cfg.dbPath);
   svc ||= new Service(store, undefined, log);
   svc.smcAlerts = !!cfg.smcAlerts; svc.smcOnly = !!cfg.smcOnly; svc.smcParams = { swingLen: cfg.smcSwingLen || 3, internalLen: cfg.smcInternalLen || 2, earlySwingLen: cfg.smcEarlySwingLen };
@@ -79,6 +80,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     return { id: s.id, short: s.short, status: r ? r.status : 'quiet', dir: r && r.plan ? r.plan.dir : null, entry: r && r.plan ? r.plan.entry : null, sl: r && r.plan ? r.plan.sl : null, tp: r && r.plan ? r.plan.tp : null, type: r && r.plan ? r.plan.type : null, trend: r ? r.trend : null };
   };
   desk ||= new CTraderDesk({ link: ctrader, mode: cfg.stationMode || 'demo', botOf, copyOf: (uid, pos, comment) => (ctEngine.copyFor ? ctEngine.copyFor(uid, pos, comment) : null), log, settleMs: Number(cfg.probeSettleMs) > 0 ? Number(cfg.probeSettleMs) : 6000 });
+  guards ||= new TrailGuard({ store, desk, log, intervalMs: Number(cfg.trailGuardMs) >= 1000 ? Number(cfg.trailGuardMs) : 3000, notify: (uid, text) => (bot ? bot.send(uid, text) : null) });   // trailing SL / TP in percent, watched every few seconds
   const isAdmin = (id) => (cfg.adminIds || []).includes(id);
   // Messages from the social side (new follower, approvals) go out the same way as the engines' messages; each kind can be muted by the person.
   social.notify ||= (id, text, kind) => engine.notify(id, text, kind);
@@ -345,6 +347,8 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   };
   const cookieOf = (req, name) => ((req.headers.cookie || '').split(';').map((x) => x.trim()).find((x) => x.startsWith(name + '=')) || '').slice(name.length + 1);
   // ---- Combat Station: every answer is for the person who asks (their own link), on the environment they pick (?env=demo|live) and, if they have several, the account (?acct=).
+  const pctOrNull = (v) => { if (v === null || v === 0 || v === '') return null; const n = Number(v); return Number.isFinite(n) && n >= 0.01 && n <= 50 ? Math.round(n * 100) / 100 : undefined; };   // null = none, undefined = not a valid percentage
+  const guardView = (g) => ({ positionId: g.position_id, tsl: g.tsl, ttp: g.ttp, peak: g.peak });
   async function stationApi(path, req, res, user, q) {
     const sub = path.slice('/api/station/'.length), env = q.get('env') === 'live' ? 'live' : 'demo', acct = (q.get('acct') || '').replace(/\D/g, '').slice(0, 20), uid = user.id;
     try {
@@ -362,10 +366,23 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
         if (sub === 'operations') return json(res, 200, await desk.operations(uid, env, acct));
         if (sub === 'history') return json(res, 200, await desk.history(uid, env, acct, Number(q.get('days')) || 7));
         if (sub === 'profile') return json(res, 200, await desk.profile(uid, env, acct));
+        if (sub === 'guards') return json(res, 200, { guards: store.guardsFor(uid, env).map(guardView) });
       }
       if (req.method === 'POST') {
         const b = await readJson(req), benv = b.env === 'live' ? 'live' : 'demo', bacct = String(b.acct || '').replace(/\D/g, '').slice(0, 20);
-        if (sub === 'order') return json(res, 200, await desk.place(uid, benv, bacct, b));
+        if (sub === 'order') {
+          const r = await desk.place(uid, benv, bacct, b), t = b.trail || {};
+          if (r.positionId && (t.tsl > 0 || t.ttp > 0)) { const g = store.guardSet(uid, benv, bacct, r.positionId, b.symbolId, { tsl: pctOrNull(t.tsl), ttp: pctOrNull(t.ttp) }); if (g) r.guard = guardView(g); }
+          return json(res, 200, r);
+        }
+        if (sub === 'guard') {                                                  // set / change / remove a trailing stop loss (tsl) and trailing take profit (ttp) in percent on an open position: undefined keeps, null removes
+          const pos = (await desk.watch(uid, benv, bacct)).find((x) => x.id === String(b.positionId)); if (!pos) throw new DeskError(404, 'That position is already closed.');
+          await desk.check(uid, benv, bacct);
+          const pv = (v) => { if (v === undefined) return undefined; const n = pctOrNull(v); if (n === undefined) throw new DeskError(400, 'The percentage must be between 0.01 and 50.'); return n; };
+          const g = store.guardSet(uid, benv, bacct, pos.id, pos.symbolId, { tsl: pv(b.tsl), ttp: pv(b.ttp) });
+          if (g === false) throw new DeskError(400, 'Too many trailing guards. Remove one first.');
+          return json(res, 200, { ok: true, guard: g ? guardView(g) : null, message: g ? 'Trailing stop / take profit saved. The server watches it, even with the app closed.' : 'Trailing stop / take profit removed.' });
+        }
         if (sub === 'close') return json(res, 200, await desk.close(uid, benv, bacct, b));
         if (sub === 'close-all') return json(res, 200, await desk.closeAll(uid, benv, bacct));
         if (sub === 'amend') return json(res, 200, await desk.amend(uid, benv, bacct, b));
@@ -688,13 +705,13 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     }
     for (const id of cfg.alertChatIds || []) store.upsertUser(id, '');
     if (!backup) return;
-    store.importXp((backup.extra || {}).xp); store.importRanks((backup.extra || {}).ranks); store.importBalanceFloors((backup.extra || {}).bf); store.importPriceAlerts((backup.extra || {}).pa); store.importSniper((backup.extra || {}).sf);
+    store.importXp((backup.extra || {}).xp); store.importRanks((backup.extra || {}).ranks); store.importBalanceFloors((backup.extra || {}).bf); store.importPriceAlerts((backup.extra || {}).pa); store.importSniper((backup.extra || {}).sf); store.importGuards((backup.extra || {}).tg);
     log.info(`restored ${link.importLinks((backup.extra || {}).dl)} Deriv links (encrypted) from the Telegram backup`);
     log.info(`restored ${ctrader.importLinks((backup.extra || {}).ct)} cTrader links (encrypted) from the Telegram backup`);
     log.info(`restored ${ledger.importState((backup.extra || {}).cl)} copy-trading records from the Telegram backup`);
     log.info(`restored ${social.importState((backup.extra || {}).cs)} copy-trading profiles and ${engine.importState((backup.extra || {}).ce)} open copied trades and ${ctEngine.importState((backup.extra || {}).cc)} open cTrader copies from the Telegram backup`);
     // dl = the linked Deriv logins, ENCRYPTED with DERIV_LINK_KEY. Without that key the file is useless to anyone. With linking off, the saved ones are carried over untouched.
-    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), bf: store.exportBalanceFloors(), pa: store.exportPriceAlerts(), sf: store.exportSniper(), dl: link.enabled ? link.exportLinks() : ((backup.extra || {}).dl || {}), cs: social.exportState(), cl: ledger.exportState(), ce: engine.exportState(), cc: ctEngine.exportState(), ct: ctrader.enabled ? ctrader.exportLinks() : ((backup.extra || {}).ct || {}) });
+    const extra = () => ({ xp: store.exportXp(), ranks: store.exportRanks(), bf: store.exportBalanceFloors(), pa: store.exportPriceAlerts(), sf: store.exportSniper(), tg: store.exportGuards(), dl: link.enabled ? link.exportLinks() : ((backup.extra || {}).dl || {}), cs: social.exportState(), cl: ledger.exportState(), ce: engine.exportState(), cc: ctEngine.exportState(), ct: ctrader.enabled ? ctrader.exportLinks() : ((backup.extra || {}).ct || {}) });
     store.onUsersChanged = () => backup.schedule(() => store.exportUsers(), extra);
     link.onChange = () => { backup.schedule(() => store.exportUsers(), extra); resync(); };
     social.onChange = () => { backup.schedule(() => store.exportUsers(), extra); resync(); };
@@ -796,7 +813,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     await new Promise((r) => server.listen(port, '0.0.0.0', r));
     if (!background) return server.address().port;
     await restoreUsers();
-    engine.start(); ctEngine.start();                                            // after the backup is read, so open copies are known
+    engine.start(); ctEngine.start(); guards.start();                           // after the backup is read, so open copies and trail guards are known
     keepAlive();
     tasks.push(feedLoop());
     if (smc && smc.pinned.size) tasks.push(pinSmc());
@@ -811,7 +828,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   async function stop() {
     abort.abort();
     smc?.stop();
-    engine.stop(); ctEngine.stop(); desk.shutdown();
+    engine.stop(); ctEngine.stop(); guards.stop(); desk.shutdown();
     for (const r of sseClients) { try { r.end(); } catch { /* ignore */ } }
     bot?.stop();
     await backup?.flush();

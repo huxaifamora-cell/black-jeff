@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
 
 export const MAX_PRICE_ALERTS = 20;                 // per person
+const MAX_GUARDS = 50;                                   // trail guards per person
 export const MAX_SNIPER_FLOWS = 10;                 // per person (one per symbol)
 export const ALL_CONCEPTS = ['S', 'O', 'R', 'K', 'QML', 'ADV'];
 
@@ -22,6 +23,7 @@ CREATE INDEX IF NOT EXISTS price_alerts_symbol ON price_alerts(symbol);
 CREATE TABLE IF NOT EXISTS sniper_flows(id TEXT PRIMARY KEY, tg_id INTEGER, symbol TEXT, dir INTEGER, ind_lo REAL, ind_hi REAL, ind_t INTEGER,
   dis_lo REAL, dis_hi REAL, dis_t INTEGER, created INTEGER, status TEXT DEFAULT 'active', seen TEXT DEFAULT '[]');
 CREATE INDEX IF NOT EXISTS sniper_flows_symbol ON sniper_flows(symbol);
+CREATE TABLE IF NOT EXISTS trail_guards(id TEXT PRIMARY KEY, tg_id INTEGER, env TEXT, acct TEXT, position_id TEXT, symbol_id INTEGER, tsl REAL, ttp REAL, peak REAL DEFAULT 0, created INTEGER, UNIQUE(tg_id, env, position_id));
 CREATE TABLE IF NOT EXISTS balance_floor(tg_id INTEGER PRIMARY KEY, xp INTEGER DEFAULT 0, usd REAL DEFAULT 0, ts INTEGER);
 CREATE TABLE IF NOT EXISTS user_rank(tg_id INTEGER PRIMARY KEY, tag TEXT, applied INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS users(
@@ -198,6 +200,35 @@ export class Store {
     let n = 0;
     for (const x of Array.isArray(rows) ? rows : [])
       if (typeof x.id === 'string' && Number.isInteger(x.tg_id) && typeof x.symbol === 'string' && Number.isFinite(x.price) && (x.side === 1 || x.side === -1)) n += ins.run(x.id, x.tg_id, x.symbol, x.price, x.side, x.created || 0, [300, 3600, 14400].includes(x.tf) ? x.tf : 300).changes;
+    return n;
+  }
+
+  // ---- Trail guards (server/trailguard.js): a trailing stop loss (tsl) and / or a trailing take profit (ttp), both in percent, on one open cTrader position.
+  // The server watches them every few seconds, so they keep working with the app closed. `peak` = the best price the trade has seen since the guard was set.
+  // guardSet: undefined keeps a value, null / 0 removes it; with neither left the guard is deleted.
+  guardSet(tgId, env, acct, positionId, symbolId, { tsl, ttp } = {}, now = Math.floor(Date.now() / 1000)) {
+    const pct = (v) => (v === null || v === 0 ? null : v);
+    const cur = this.db.prepare('SELECT * FROM trail_guards WHERE tg_id=? AND env=? AND position_id=?').get(tgId, env, String(positionId));
+    const nt = tsl === undefined ? (cur ? cur.tsl : null) : pct(tsl), np = ttp === undefined ? (cur ? cur.ttp : null) : pct(ttp);
+    if (!(nt > 0) && !(np > 0)) { if (cur) { this.db.prepare('DELETE FROM trail_guards WHERE id=?').run(cur.id); this.onUsersChanged?.(); } return null; }
+    if (cur) this.db.prepare('UPDATE trail_guards SET tsl=?, ttp=? WHERE id=?').run(nt > 0 ? nt : null, np > 0 ? np : null, cur.id);
+    else {
+      if (this.db.prepare('SELECT COUNT(*) n FROM trail_guards WHERE tg_id=?').get(tgId).n >= MAX_GUARDS) return false;
+      this.db.prepare('INSERT INTO trail_guards(id,tg_id,env,acct,position_id,symbol_id,tsl,ttp,peak,created) VALUES(?,?,?,?,?,?,?,?,0,?)').run(randomBytes(5).toString('hex'), tgId, env, String(acct || ''), String(positionId), Number(symbolId) || 0, nt > 0 ? nt : null, np > 0 ? np : null, now);
+    }
+    this.onUsersChanged?.();
+    return this.db.prepare('SELECT * FROM trail_guards WHERE tg_id=? AND env=? AND position_id=?').get(tgId, env, String(positionId));
+  }
+  guardsFor(tgId, env) { return this.db.prepare('SELECT * FROM trail_guards WHERE tg_id=? AND env=?').all(tgId, env); }
+  guardsAll() { return this.db.prepare('SELECT * FROM trail_guards').all(); }
+  guardPeak(id, peak) { this.db.prepare('UPDATE trail_guards SET peak=? WHERE id=?').run(peak, id); }          // quiet: the peak moves all the time and is not worth a backup each time
+  guardDelete(id) { const r = this.db.prepare('DELETE FROM trail_guards WHERE id=?').run(id); if (r.changes) this.onUsersChanged?.(); return r.changes > 0; }
+  exportGuards() { return this.db.prepare('SELECT id, tg_id, env, acct, position_id, symbol_id, tsl, ttp, peak, created FROM trail_guards').all(); }
+  importGuards(rows) {
+    const ins = this.db.prepare('INSERT OR IGNORE INTO trail_guards(id,tg_id,env,acct,position_id,symbol_id,tsl,ttp,peak,created) VALUES(?,?,?,?,?,?,?,?,?,?)'); let n = 0;
+    for (const x of Array.isArray(rows) ? rows : [])
+      if (typeof x.id === 'string' && Number.isInteger(x.tg_id) && ['demo', 'live'].includes(x.env) && typeof x.position_id === 'string' && (x.tsl > 0 || x.ttp > 0))
+        n += ins.run(x.id, x.tg_id, x.env, String(x.acct || ''), x.position_id, Number(x.symbol_id) || 0, x.tsl > 0 ? x.tsl : null, x.ttp > 0 ? x.ttp : null, Number(x.peak) || 0, Number(x.created) || 0).changes;
     return n;
   }
 

@@ -69,6 +69,7 @@ export function loadConfig() {
     // Combat Station (Terminal > Combat Station): trading from the app on the person's own linked cTrader account.
     // STATION_MODE: off = no orders, demo (default) = demo accounts only, live = live accounts too.
     stationMode: ['off', 'demo', 'live'].includes((e.STATION_MODE || '').trim().toLowerCase()) ? (e.STATION_MODE || '').trim().toLowerCase() : 'demo',
+    trailGuardMs: Number(e.TRAIL_GUARD_MS) >= 1000 ? Number(e.TRAIL_GUARD_MS) : 3000,                       // how often the server checks trailing stop loss / take profit guards (ms)
     // cTrader price source: these symbols take their candles from cTrader instead of Deriv. Needs CTRADER_CLIENT_ID / CTRADER_CLIENT_SECRET and one access token:
     // CTRADER_DATA_TOKEN, or the linked cTrader login of CTRADER_DATA_USER (a Telegram id; default: the first ADMIN_IDS entry).
     ctraderSymbols: CTRADER_DEFAULT,                                                     // fixed in symbols.js, no environment variable
