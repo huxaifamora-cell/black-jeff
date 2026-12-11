@@ -270,12 +270,12 @@ function panBy(cv, dCandles) {
   const c = cv._ctx; if (!c) return; const total = (c.s.candles[c.tf] || []).length, z = zoomOf(c.tf);
   zoomSet(c.tf, total, z.n, z.off + dCandles); chart(cv, c.s, c.tf, c.name);
 }
-function zoomReset(cv) { const c = cv._ctx; if (!c) return; ZOOM[c.tf] = { n: ZOOM_DEF, off: 0 }; chart(cv, c.s, c.tf, c.name); }
+function zoomReset(cv) { const c = cv._ctx; if (!c) return; ZOOM[c.tf] = { n: ZOOM_DEF, off: 0 }; if (cv._panY) cv._panY[c.tf] = 0; chart(cv, c.s, c.tf, c.name); }
 function bindZoom(cv) {                                   // once per canvas element: wheel, drag to pan, pinch, double tap to reset
-  if (cv._zoomBound) return; cv._zoomBound = true; cv.style.touchAction = 'pan-y'; cv.style.cursor = 'grab'; cv.addEventListener('contextmenu', e => e.preventDefault());     // holding the chart starts a price alert / position box / draw, not a phone menu
+  if (cv._zoomBound) return; cv._zoomBound = true; cv.style.touchAction = 'none'; cv.style.cursor = 'grab'; cv.addEventListener('contextmenu', e => e.preventDefault());     // holding the chart starts a price alert / position box / draw, not a phone menu
   const geo = () => cv._geom || { plotW: cv.clientWidth, step: 6 };
   const frac = x => Math.max(0, Math.min(1, x / Math.max(1, geo().plotW)));
-  const pts = new Map(); let lastX = 0, pinch = 0, acc = 0, lastTap = 0, tapRec = null;
+  const pts = new Map(); let lastX = 0, lastY = 0, pinch = 0, acc = 0, lastTap = 0, tapRec = null;
   const candleAt = (e) => { const g0 = cv._geom, r = cv.getBoundingClientRect(); if (!g0 || !g0.cs || !g0.cs.length) return null;
     const x = e.clientX - r.left - cv.clientLeft, y = e.clientY - r.top - cv.clientTop;
     const i = Math.round((x - g0.step / 2) / g0.step); if (i < 0 || i >= g0.cs.length || x > g0.plotW) return null; return { t: g0.cs[i][0], y }; };
@@ -287,7 +287,7 @@ function bindZoom(cv) {                                   // once per canvas ele
     if (grabbed) { try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ } return; }
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     tapRec = pts.size === 1 ? { x: e.clientX, y: e.clientY, t: Date.now(), pid: e.pointerId } : null;
-    lastX = e.clientX; acc = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+    lastX = e.clientX; lastY = e.clientY; acc = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
     const now = Date.now(); if (pts.size === 1 && now - lastTap < 300) zoomReset(cv); if (pts.size === 1) lastTap = now;
   });
   cv.addEventListener('pointermove', e => {
@@ -297,6 +297,8 @@ function bindZoom(cv) {                                   // once per canvas ele
       const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), r = cv.getBoundingClientRect();
       if (pinch > 0 && d > 0) zoomBy(cv, pinch / d, frac((a.x + b.x) / 2 - r.left)); pinch = d; return;
     }
+    const dy = e.clientY - lastY; lastY = e.clientY;        // drag down = the chart follows your finger down (look at higher prices); the price window moves with it
+    if (dy && cv._ppx && cv._ctx) { const tfk = cv._ctx.tf; cv._panY = cv._panY || {}; cv._panY[tfk] = (cv._panY[tfk] || 0) + dy * cv._ppx; chart(cv, cv._ctx.s, tfk, cv._ctx.name); }
     acc += lastX - e.clientX; lastX = e.clientX;            // drag right = look at older candles
     const stepPx = geo().step || 6, whole = Math.trunc(-acc / stepPx);
     if (whole) { acc += whole * stepPx; panBy(cv, whole); }
@@ -329,6 +331,7 @@ function chart(cv, s, tf, name) {
   ov.forEach(o => { lo = Math.min(lo, o.lo ?? o.y); hi = Math.max(hi, o.hi ?? o.y); });
   if (main) { const pe = Pos.extent(cs[0][0] - ivl, cs[cs.length - 1][0] + ivl * 4); if (pe) { lo = Math.min(lo, pe[0]); hi = Math.max(hi, pe[1]); } const te = Trade.extent(); if (te) { lo = Math.min(lo, te[0]); hi = Math.max(hi, te[1]); } }
   const pad = (hi - lo) * .06; lo -= pad; hi += pad;
+  { const off = (cv._panY || {})[tf] || 0; lo += off; hi += off; }              // dragged up / down: the price window moves by this much (double tap resets)
   if (main && cv._freeze) { lo = cv._freeze.lo; hi = cv._freeze.hi; }          // a position handle is being dragged: keep the price scale still
   const LH = FS + 4, GAP = 1, TH = FS + 7;
   g.font = `${FS}px ${MONO}`;
@@ -475,7 +478,7 @@ function chart(cv, s, tf, name) {
       const ow = g.measureText(txt).width + 10; g.fillStyle = 'rgba(0,0,0,.85)'; g.fillRect(2, Hh - 14 - FS - 9, ow, FS + 6); g.fillStyle = up ? TV.upTxt : TV.dnTxt; g.fillText(txt, 7, Hh - 14 - FS / 2 - 6 + .5);
       g.textBaseline = 'alphabetic';
     } }
-  cv._geom = { plotW, step, cs };
+  cv._geom = { plotW, step, cs }; cv._ppx = (hi - lo) / Math.max(1, Hh - 14 - TOP);   // price per pixel, for the vertical drag
   return { toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), xOf: X, step, lo, hi };
 }
 
