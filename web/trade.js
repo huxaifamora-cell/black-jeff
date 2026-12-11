@@ -8,10 +8,12 @@
 //  Trades closed in the last 7 days stay as markers: a triangle where it opened, a dot where it closed, a dotted line between and the result.
 //  Closing a trade or cancelling an order: the buttons in the list under the chart.
 //
-//  STOPS ARE IN PERCENT and are set in two steps. SL always shows as a negative % (the loss side), TP as a positive %. A new or touched line is in EDIT mode: drag it, then tap the tiny tick to SET it (the trade
-//  is only changed at cTrader now) or the tiny X to cancel it and take it off the chart. Once set, the tick and X are gone and the line is locked: double tap its tag to edit it again.
-//  TRAILING: +TSL is a trailing stop loss (cTrader keeps it the same % behind the live price). +TTP is a trailing take profit: the TP level stays as the trigger and the dotted line below it is the % the price may give back.
-//  When the price touches the TP, the trade is not closed: a trailing stop that % behind takes over. The TP trigger is kept in this browser and is watched while this symbol's chart is open (see ttpGet / checkTtp).
+//  EVERY STOP LINE IS SET IN TWO STEPS. A new or touched line is in EDIT mode: drag it, then tap the tiny tick to SET it (the trade is only changed now) or the tiny X to cancel it and take it off the chart.
+//  Once set, the tick and X are gone and the line is locked: double tap its tag to edit it again. SL shows as a negative distance (the loss side), TP as a positive one: plain price distance, not percent.
+//  TRAILING lines are in PERCENT and are kept by the SERVER (server/trailguard.js), so they work with the app closed:
+//    +TSL  trailing stop loss: the stop follows the best price, x% behind it (only ever tightens).
+//    +TTP  trailing take profit: armed once the trade is x% in profit from its entry, then the trade is closed when the price gives x% back from its best. The % is the only trigger: no TP line is needed, and a normal TP works next to it.
+//  The line for TSL sits where the trailing stop is now (drag = the %); the TTP line sits x% in profit from the entry (the level that arms it), plus a dotted line where it would close once armed.
 //
 // app.js calls: open() when a symbol opens, barHtml() + bind() when its page is drawn, extent() and draw() from chart(), and down() / move() / up() / hover() / near() from the chart's pointer handlers.
 const Trade = (() => {
@@ -26,7 +28,7 @@ const Trade = (() => {
   let sym = null, name = '', started = false, onStation = null, seq = 0, tq = null, tb = null;
   let env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo';
   let closed = [], closedAt = 0, st = null, list = null, ins = null, quote = null, status = 'loading', book = { positions: [], orders: [] }, sig = '';
-  let editing = {}, lastTap = null, ttpBusy = false;
+  let editing = {}, lastTap = null;
   let draft = null, drag = null, ovr = {}, lots = null, note = '', busy = false, amending = 0, rr = parseFloat(ls.get('bj_tr_rr')) > 0 ? parseFloat(ls.get('bj_tr_rr')) : 1;
 
   const canvas = () => document.getElementById('chart');
@@ -43,14 +45,11 @@ const Trade = (() => {
   // the price a stop or target is judged against: the side that closes the trade (a buy closes at the bid, a sell at the ask), same as the server check
   const closeRef = p => { const q = quote && (p.side === 'BUY' ? quote.bid : quote.ask); return num(q) && q > 0 ? q : (num(p.price) && p.price > 0 ? p.price : p.entry); };
   // percent helpers: a stop's % is its distance from a base price, signed so that the losing side is always negative (a sell's stop above the entry is negative too)
-  const pctOf = (price, base, dir) => dir * (price - base) / base * 100;
-  const pct = v => (v >= 0 ? '+' : '-') + Math.abs(v).toFixed(2) + '%';
   const keyOf = (t, k) => `${t.kind}:${t.id ?? ''}:${k}`;
-  // trailing take profit triggers: { tp, pct } per position, kept in this browser (cTrader has no such order)
-  const TTP_KEY = 'bj_ttp_v1';
-  const ttpAll = () => { try { return JSON.parse(ls.get(TTP_KEY) || '{}') || {}; } catch { return {}; } };
-  const ttpGet = id => ttpAll()[env + ':' + id] || null;
-  const ttpSet = (id, v) => { const a = ttpAll(), k = env + ':' + id; if (v) a[k] = v; else delete a[k]; ls.set(TTP_KEY, JSON.stringify(a)); };
+  // trailing guards of this account, from the server: positionId -> { tsl, ttp, peak } (percent, percent, best price so far)
+  let guards = {};
+  const gOf = id => guards[String(id)] || {};
+  const sd = (price, base, dir) => { const v = dir * (price - base); return (v >= 0 ? '+' : '-') + Math.abs(v).toFixed(digits()); };      // plain price distance from the base, the loss side negative
   // a refresh from cTrader keeps the lines you are still editing
   const pruneOvr = () => { for (const k of Object.keys(ovr)) { const [kind, id, f] = k.split(':'), live = f === 'trail' ? editing[`${kind}:${id}:sl`] : editing[k]; if (!live) delete ovr[k]; } };
   const refOf = side => (quote ? (side === 'BUY' ? quote.ask : quote.bid) : (E_() ? (E_().price ?? E_().last) : NaN));
@@ -82,7 +81,7 @@ const Trade = (() => {
     try {
       const r = await api(url('quotes', { ids: String(ins.id) })), q = (r.quotes || {})[ins.id]; if (!q || !alive(my)) return;
       quote = q; const b = document.getElementById('trBid'), a = document.getElementById('trAsk'); if (b) b.textContent = fmt(q.bid); if (a) a.textContent = fmt(q.ask);
-      if (draft && !drag) redraw(); checkTtp();
+      if (draft && !drag) redraw();
     } catch { /* next tick */ }
   }
   // trades closed in the last 7 days on this symbol: they stay on the chart as a marker where they opened and where they closed
@@ -94,29 +93,15 @@ const Trade = (() => {
     if (!alive(my) || (!force && (drag || amending))) return;
     try {
       const r = await api(url('operations')); if (!alive(my) || drag || amending) return;
-      const before = book.positions.length, allIds = new Set((r.positions || []).map(p => String(p.id)));
-      const ta = ttpAll(); let tchg = false; for (const k of Object.keys(ta)) if (k.startsWith(env + ':') && !allIds.has(k.slice(env.length + 1))) { delete ta[k]; tchg = true; }          // a closed trade's trailing take profit is forgotten
-      if (tchg) ls.set(TTP_KEY, JSON.stringify(ta));
+      const before = book.positions.length;
+      try { const gr = await api(url('guards')); guards = {}; for (const x of gr.guards || []) guards[String(x.positionId)] = x; } catch { /* keep the last ones */ }
       book = { positions: (r.positions || []).filter(p => p.symbolId === ins.id), orders: (r.orders || []).filter(o => o.symbolId === ins.id) };
-      const s2 = JSON.stringify([book.positions.map(p => [p.id, p.lots, p.sl, p.tp, p.entry, p.trailing, JSON.stringify(ttpGet(p.id))]), book.orders.map(o => [o.id, o.lots, o.sl, o.tp, o.price])]);
+      const s2 = JSON.stringify([book.positions.map(p => [p.id, p.lots, p.sl, p.tp, p.entry, JSON.stringify(gOf(p.id))]), book.orders.map(o => [o.id, o.lots, o.sl, o.tp, o.price])]);
       if (s2 !== sig) { sig = s2; pruneOvr(); render(); } else book.positions.forEach(p => { const el = document.querySelector(`[data-tpl="${p.id}"]`); if (el) { el.textContent = money(p.pnl); el.className = 'st-pl ' + (p.pnl > 0 ? 'up' : p.pnl < 0 ? 'down' : 'mut'); } });
       if (book.positions.length < before || Date.now() - closedAt > 30000) loadClosed(my);          // a trade just closed (or 30 s passed): refresh the closed markers
-      redraw(); checkTtp();
+      redraw();
     } catch { /* next tick */ }
   }
-  // trailing take profit: when the price touches the TP trigger, the trade is not closed: the TP is dropped and a trailing stop loss, `pct` % behind the price, takes over (cTrader trails it from then on)
-  async function checkTtp() {
-    if (ttpBusy || drag || amending || readOnly() || !ins) return;
-    for (const p of book.positions) {
-      const t = ttpGet(p.id); if (!t || editing[`pos:${p.id}:tp`] || editing[`pos:${p.id}:ttp`]) continue;
-      const dir = p.side === 'BUY' ? 1 : -1, ref = closeRef(p); if (!(dir > 0 ? ref >= t.tp : ref <= t.tp)) continue;
-      ttpBusy = true; const sl = Number((ref * (1 - dir * t.pct / 100)).toFixed(digits()));
-      try { await post('amend', { positionId: p.id, sl, tp: null, trailing: true }); ttpSet(p.id, null); note = `Trailing take profit reached on ${p.side} ${p.lots}: a trailing stop ${t.pct}% behind the price now runs the trade.`; }
-      catch (e) { note = 'Trailing take profit reached but the stop could not be set: ' + e.message; }
-      ttpBusy = false; await fetchBook(true); render(); redraw(); return;
-    }
-  }
-
   // ---------------------------------------------------------------- the bar under the chart
   const barHtml = () => '<div class="tr" id="trBar"></div>';
   function bind(opts = {}) {
@@ -136,27 +121,29 @@ const Trade = (() => {
       <label class="tr-lots"><small>LOTS</small><span class="st-stp"><button type="button" data-l="-1" aria-label="Less">&minus;</button><input id="trLots" type="number" inputmode="decimal" step="${d.stepLots}" value="${lots}"><button type="button" data-l="1" aria-label="More">+</button></span></label>
       <button class="st-buy${side === 'BUY' ? ' on' : ''}" data-t="BUY"${ro ? ' disabled' : ''}><small>BUY</small><b id="trAsk">${quote ? fmt(quote.ask) : '-'}</b></button></div>`;
     if (draft) {
-      h += `<div class="tr-draft"><div class="tr-tog"><button data-t="usl" class="${draft.useSl ? 'on' : ''}">${draft.trail ? 'TRAILING ' : ''}STOP LOSS ${draft.useSl ? dpct('sl') : 'OFF'}</button><button data-t="utp" class="${draft.useTp ? 'on' : ''}">TAKE PROFIT ${draft.useTp ? dpct('tp') : 'OFF'}</button></div>
+      h += `<div class="tr-draft"><div class="tr-tog"><button data-t="usl" class="${draft.useSl ? 'on' : ''}">STOP LOSS ${draft.useSl ? dsd('sl') : 'OFF'}</button><button data-t="utp" class="${draft.useTp ? 'on' : ''}">TAKE PROFIT ${draft.useTp ? dsd('tp') : 'OFF'}</button></div>
         <p class="small" id="trInfo">${draftInfo()}</p>
         <div class="row"><button class="btn tr-go ${side === 'BUY' ? 'buy' : 'sell'}" data-t="place"${busy ? ' disabled' : ''}>${busy ? 'SENDING...' : `PLACE ${side} ${lots} ${esc(d.name)}`}</button><button class="btn ghost" data-t="cancel">CANCEL</button></div>
-        <p class="small">Drag the red and green lines on the chart, then tap the tiny tick on a line to set it (X removes it). +TSL and +TTP add a trailing stop loss and a trailing take profit. Double tap a set line to change it.</p></div>`;
+        <p class="small">Drag the red and green lines on the chart, then tap the tiny tick on a line to set it (X removes it). +TSL and +TTP add a trailing stop loss and a trailing take profit in %, kept by the server. Double tap a set line to change it.</p></div>`;
     } else h += '<p class="small tr-line">Tap BUY or SELL, then drag the stop loss and take profit lines on the chart (in %). Tap the tiny tick on a line to set it; double tap a set line to change it.</p>';
     if (note) h += `<p class="st-msg tr-note">${esc(note)}</p>`;
-    if (book.positions.length) h += '<div class="tr-sec">OPEN ON THIS SYMBOL</div>' + book.positions.map(p => `<div class="st-pos ${p.side === 'BUY' ? 'b' : 's'}"><div class="st-ph"><em class="st-side ${p.side === 'BUY' ? 'b' : 's'}">${p.side} ${p.lots}</em><span class="small">entry <span class="px">${fmt(p.entry)}</span> &middot; ${p.trailing ? 'trailing ' : ''}SL <span class="px">${p.sl ? fmt(p.sl) : 'none'}</span> &middot; ${ttpGet(p.id) ? `trailing TP <span class="px">${fmt(ttpGet(p.id).tp)}</span> (${ttpGet(p.id).pct}% give-back)` : `TP <span class="px">${p.tp ? fmt(p.tp) : 'none'}</span>`}</span><span class="st-pl ${p.pnl > 0 ? 'up' : p.pnl < 0 ? 'down' : 'mut'}" data-tpl="${p.id}">${money(p.pnl)}</span></div>
+    if (book.positions.length) h += '<div class="tr-sec">OPEN ON THIS SYMBOL</div>' + book.positions.map(p => `<div class="st-pos ${p.side === 'BUY' ? 'b' : 's'}"><div class="st-ph"><em class="st-side ${p.side === 'BUY' ? 'b' : 's'}">${p.side} ${p.lots}</em><span class="small">entry <span class="px">${fmt(p.entry)}</span> &middot; SL <span class="px">${p.sl ? fmt(p.sl) : 'none'}</span> &middot; TP <span class="px">${p.tp ? fmt(p.tp) : 'none'}</span>${gOf(p.id).tsl ? ` &middot; trailing SL ${gOf(p.id).tsl}%` : ''}${gOf(p.id).ttp ? ` &middot; trailing TP ${gOf(p.id).ttp}%` : ''}</span><span class="st-pl ${p.pnl > 0 ? 'up' : p.pnl < 0 ? 'down' : 'mut'}" data-tpl="${p.id}">${money(p.pnl)}</span></div>
       <div class="row"><button class="btn sm danger" data-t="close" data-id="${p.id}"${ro ? ' disabled' : ''}>CLOSE</button></div></div>`).join('');
     if (book.orders.length) h += '<div class="tr-sec">PENDING ORDERS</div>' + book.orders.map(o => `<div class="st-pos ${o.side === 'BUY' ? 'b' : 's'}"><div class="st-ph"><em class="st-side ${o.side === 'BUY' ? 'b' : 's'}">${esc(o.type)} ${o.side} ${o.lots}</em><span class="small">at <span class="px">${fmt(o.price)}</span> &middot; SL <span class="px">${o.sl ? fmt(o.sl) : 'none'}</span> &middot; TP <span class="px">${o.tp ? fmt(o.tp) : 'none'}</span></span></div>
       <div class="row"><button class="btn sm danger" data-t="ocancel" data-id="${o.id}"${ro ? ' disabled' : ''}>CANCEL ORDER</button></div></div>`).join('');
     return h;
   }
-  const dpct = k => { const ref = refOf(draft.side); return num(ref) ? pct(pctOf(draft[k], ref, draft.dir)) : fmt(draft[k]); };
+  const dsd = k => { const ref = refOf(draft.side); return num(ref) ? sd(draft[k], ref, draft.dir) : fmt(draft[k]); };
   function draftInfo() {
     if (!draft) return '';
     const ref = refOf(draft.side); if (!num(ref)) return '';
     const risk = draft.useSl ? Math.abs(ref - draft.sl) : null, reward = draft.useTp ? Math.abs(draft.tp - ref) : null;
     let s = `${draft.side} at market (about ${fmt(ref)})`;
-    if (risk !== null) s += ` &middot; ${draft.trail ? 'trailing ' : ''}SL ${pct(pctOf(draft.sl, ref, draft.dir))}`;
-    if (reward !== null) s += ` &middot; TP ${pct(pctOf(draft.tp, ref, draft.dir))}${draft.ttp ? ` (trailing, ${draft.ttp.toFixed(2)}% give-back)` : ''}`;
+    if (risk !== null) s += ` &middot; SL ${sd(draft.sl, ref, draft.dir)}`;
+    if (reward !== null) s += ` &middot; TP ${sd(draft.tp, ref, draft.dir)}`;
     if (risk && reward) s += ` &middot; <b>1 : ${(reward / risk).toFixed(2)}</b>`;
+    if (draft.tsl) s += ` &middot; trailing SL ${draft.tsl.toFixed(2)}%`;
+    if (draft.ttp) s += ` &middot; trailing TP ${draft.ttp.toFixed(2)}%`;
     return s;
   }
   function render() {
@@ -174,7 +161,7 @@ const Trade = (() => {
     if (a === 'station') return onStation && onStation();
     if (a === 'BUY' || a === 'SELL') return arm(a);
     if (a === 'cancel') { draft = null; dropDraftEditing(); note = ''; render(); return redraw(); }
-    if (a === 'usl' || a === 'utp') { const u = a === 'usl' ? 'useSl' : 'useTp'; draft[u] = !draft[u]; if (draft[u]) editing[a === 'usl' ? 'draft::sl' : 'draft::tp'] = true; else if (a === 'usl') draft.trail = false; else { draft.ttp = null; editing['draft::ttp'] = false; } render(); return redraw(); }
+    if (a === 'usl' || a === 'utp') { const u = a === 'usl' ? 'useSl' : 'useTp'; draft[u] = !draft[u]; if (draft[u]) editing[a === 'usl' ? 'draft::sl' : 'draft::tp'] = true; render(); return redraw(); }
     if (a === 'place') return place();
     if (a === 'close') { const p = book.positions.find(x => String(x.id) === String(id)); if (!p) return; return ask(`Close ${p.lots} lot ${p.symbol}?${env === 'live' ? '\nLIVE ACCOUNT (real money)' : ''}`, () => run(() => post('close', { positionId: p.id }), 'Closed.')); }
     if (a === 'ocancel') return ask('Cancel this pending order?', () => run(() => post('cancel', { orderId: id }), 'Order cancelled.'));
@@ -191,19 +178,19 @@ const Trade = (() => {
     const E = E_(); if (!E) { note = 'The chart is not ready yet.'; return render(); }
     const dir = side === 'BUY' ? 1 : -1, ref = refOf(side), ppx = (E.hi - E.lo) / (E.Hh - 14 - E.TOP), risk = riskGuess(E, ppx);
     if (!num(ref) || !num(risk)) { note = 'No live price yet.'; return render(); }
-    draft = { side, dir, sl: ref - dir * risk, tp: ref + dir * risk * rr, useSl: true, useTp: true, trail: false, ttp: null }; dropDraftEditing(); editing['draft::sl'] = editing['draft::tp'] = true; note = ''; render(); redraw();   // both lines start in edit mode: drag, then tick to set
+    draft = { side, dir, sl: ref - dir * risk, tp: ref + dir * risk * rr, useSl: true, useTp: true, tsl: null, ttp: null }; dropDraftEditing(); editing['draft::sl'] = editing['draft::tp'] = true; note = ''; render(); redraw();   // both lines start in edit mode: drag, then tick to set
   }
   const riskGuess = (E, ppx) => Math.max((E.atr && E.atr[E.tf]) || 0, (ppx || (E.hi - E.lo) / (E.Hh - 14 - E.TOP)) * E.LH * 2);
   function place() {
     if (busy || !draft) return;
     const d = draft, l = parseFloat(document.getElementById('trLots').value);
     if (!(l > 0)) { note = 'Enter the volume in lots.'; return render(); }
-    lots = l; const sl = d.useSl ? Number(d.sl.toFixed(digits())) : null, tp = d.useTp ? Number(d.tp.toFixed(digits())) : null, trailing = !!(sl && d.trail), ttp = tp && d.ttp > 0 ? Number(d.ttp.toFixed(2)) : null;
-    ask(`${d.side} MARKET ${lots} lot ${ins.name}\n${trailing ? 'Trailing stop loss' : 'Stop loss'} ${sl ?? 'none'}, ${ttp ? 'trailing take profit ' + tp + ' (' + ttp + '% give-back, watched in this app)' : 'take profit ' + (tp ?? 'none')}\n${env === 'live' ? 'LIVE ACCOUNT (real money)' : 'DEMO account'}`, async () => {
+    lots = l; const sl = d.useSl ? Number(d.sl.toFixed(digits())) : null, tp = d.useTp ? Number(d.tp.toFixed(digits())) : null, tsl = d.tsl > 0 ? Number(d.tsl.toFixed(2)) : null, ttp = d.ttp > 0 ? Number(d.ttp.toFixed(2)) : null;
+    ask(`${d.side} MARKET ${lots} lot ${ins.name}\nStop loss ${sl ?? 'none'}, take profit ${tp ?? 'none'}${tsl ? '\nTrailing stop loss ' + tsl + '% (kept by the server)' : ''}${ttp ? '\nTrailing take profit ' + ttp + '% (kept by the server)' : ''}\n${env === 'live' ? 'LIVE ACCOUNT (real money)' : 'DEMO account'}`, async () => {
       busy = true; note = ''; render();
       try {
-        const r = await post('order', { symbolId: ins.id, side: d.side, type: 'market', lots, sl, tp: ttp ? null : tp, trailing, token: token() });
-        if (ttp) { if (r.positionId) ttpSet(r.positionId, { tp, pct: ttp }); else note = 'The trailing take profit was not set: the order has no fill yet.'; }
+        const r = await post('order', { symbolId: ins.id, side: d.side, type: 'market', lots, sl, tp, trail: { tsl, ttp }, token: token() });
+        if ((tsl || ttp) && !r.guard) note = 'The trade opened but the trailing stop / take profit was not set (no fill yet, or too many guards).';
         ls.set('bj_stn_lots', String(lots)); if (sl && tp) { rr = Math.abs(tp - (r.price || refOf(d.side))) / Math.abs((r.price || refOf(d.side)) - sl); if (num(rr) && rr > 0) ls.set('bj_tr_rr', String(Math.round(rr * 100) / 100)); else rr = 1; }
         note = note || r.message || 'Order sent.'; draft = null; dropDraftEditing();
       } catch (e) { note = e.message; }
@@ -215,8 +202,8 @@ const Trade = (() => {
   // price range the draft and the trades need, so chart() keeps them on screen
   function extent() {
     if (status !== 'ready') return null; let lo = Infinity, hi = -Infinity; const add = v => { if (num(v) && v > 0) { lo = Math.min(lo, v); hi = Math.max(hi, v); } };
-    book.positions.forEach(p => { add(p.entry); add(p.sl); add(p.tp); const t = ttpGet(p.id), dr = p.side === 'BUY' ? 1 : -1; if (t) { add(t.tp); add(t.tp * (1 - dr * t.pct / 100)); } }); book.orders.forEach(o => { add(o.price); add(o.sl); add(o.tp); });
-    if (draft) { add(refOf(draft.side)); if (draft.useSl) add(draft.sl); if (draft.useTp) { add(draft.tp); if (draft.ttp) add(draft.tp * (1 - draft.dir * draft.ttp / 100)); } }
+    book.positions.forEach(p => { add(p.entry); add(p.sl); add(p.tp); const gg = gOf(p.id), dr = p.side === 'BUY' ? 1 : -1; if (gg.ttp) add(p.entry * (1 + dr * gg.ttp / 100)); if (gg.tsl && gg.peak) add(gg.peak * (1 - dr * gg.tsl / 100)); }); book.orders.forEach(o => { add(o.price); add(o.sl); add(o.tp); });
+    if (draft) { add(refOf(draft.side)); if (draft.useSl) add(draft.sl); if (draft.useTp) add(draft.tp); const rf = refOf(draft.side); if (draft.ttp) add(rf * (1 + draft.dir * draft.ttp / 100)); if (draft.tsl) add(rf * (1 - draft.dir * draft.tsl / 100)); }
     return lo <= hi ? [lo, hi] : null;
   }
   const val = (kind, id, k, orig) => (ovr[`${kind}:${id}:${k}`] ?? orig);
@@ -234,6 +221,14 @@ const Trade = (() => {
       g.fillStyle = 'rgba(0,0,0,.88)'; g.fillRect(r.x, r.y, r.w, r.h); g.strokeStyle = col; g.lineWidth = 1.2; g.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1); g.lineWidth = 1;
       g.fillStyle = fg || col; g.font = `700 ${FS}px ${MONO}`; g.fillText(text, r.x + 6, r.y + r.h / 2 + .5); g.font = `${FS}px ${MONO}`; taken.push(r); return r;
     };
+    let pend = null;
+    // the "+SL / +TSL" pills sit on the losing side of the entry, "+TP / +TTP" on the winning side; only the lines the trade does not have yet get a pill
+    const flushAdd = () => {
+      if (!pend) return; const { t, base, dir, has, trail } = pend;
+      const row = (side, list) => { let x = 2; const y0 = Y(base) + side * (H + 4); for (const nm of list) { const a = pill('+' + nm.toUpperCase(), x, y0, nm === 'sl' || nm === 'tsl' ? RED : GREEN); geo.hits.push({ k: 'add', stop: nm, target: t, pill: a, y: a.y + a.h / 2 }); x = a.x + a.w + 6; } };
+      row(dir, ['sl', ...(trail ? ['tsl'] : [])].filter(n => !has[n])); row(-dir, ['tp', ...(trail ? ['ttp'] : [])].filter(n => !has[n]));
+      pend = null;
+    };
     // tiny buttons next to a line's tag while it is in edit mode: the tick sets it, the X cancels it and takes it off the chart
     const small = (x, y, sz, col, glyph) => {
       const r = { x, y, w: sz, h: sz }; g.fillStyle = glyph === 'ok' ? 'rgba(8,153,129,.95)' : 'rgba(0,0,0,.88)'; g.fillRect(r.x, r.y, r.w, r.h); g.strokeStyle = glyph === 'ok' ? '#fff' : col; g.lineWidth = 1; g.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1);
@@ -245,24 +240,24 @@ const Trade = (() => {
       const sz = Math.max(13, r.h - 3), y0 = r.y + (r.h - sz) / 2, ok = small(r.x + r.w + 4, y0, sz, col, 'ok'), no = small(ok.x + ok.w + 4, y0, sz, col, 'x');
       geo.hits.push({ k: 'ok', key, stop: stopName, target: t, pill: ok, y: ok.y + sz / 2 }); geo.hits.push({ k: 'del', key, stop: stopName, target: t, pill: no, y: no.y + sz / 2 });
     };
-    // one stop line (SL or TP) with its tag, in percent from `base` (a trailing stop: from the live price). A line being edited can be dragged and has the tick / X; a set line is locked until its tag is double tapped.
-    // o: trail (this SL trails), live (live price), ttp (trailing take profit give-back %), canAdd, noTrail (no trailing here: pending orders)
+    // one stop line (SL or TP) with its tag: its plain price distance from `base` (SL negative, TP positive). A line being edited can be dragged and has the tick / X; a set line is locked until its tag is double tapped.
     const stop = (k, price, base, dir, t, o = {}) => {
-      const col = k === 'sl' ? RED : GREEN, key = keyOf(t, k), ed = !!editing[key], trail = k === 'sl' && !!o.trail;
-      if (!num(price)) {                                                                  // no stop set: "+SL" (and "+TSL") sit on the losing side of the entry, "+TP" on the winning side
-        if (!o.canAdd) return; const y0 = Y(base) + (k === 'sl' ? dir : -dir) * (H + 4), a = pill('+' + k.toUpperCase(), 2, y0, col); geo.hits.push({ k: 'add', stop: k, target: t, pill: a, y: a.y + a.h / 2 });
-        if (k === 'sl' && !o.noTrail) { const b = pill('+TSL', a.x + a.w + 6, y0, col); geo.hits.push({ k: 'add', stop: 'tsl', target: t, pill: b, y: b.y + b.h / 2 }); }
-        return; }
+      const col = k === 'sl' ? RED : GREEN, key = keyOf(t, k), ed = !!editing[key];
+      if (!num(price)) return;
       const y = Y(price); g.fillStyle = k === 'sl' ? 'rgba(242,54,69,.08)' : 'rgba(8,153,129,.08)'; g.fillRect(0, Math.min(y, Y(base)), W, Math.abs(y - Y(base)));
-      line(y, 0, col, trail ? [10, 3, 2, 3] : [6, 4]);
-      const r = pill(`${trail ? 'T' : ''}${k.toUpperCase()} ${pct(pctOf(price, trail && num(o.live) ? o.live : base, dir))}`, 2, y, col); axisTag(price, y, col);
+      line(y, 0, col, [6, 4]);
+      const r = pill(`${k.toUpperCase()} ${sd(price, base, dir)}`, 2, y, col); axisTag(price, y, col);
       geo.hits.push({ k, key, target: t, pill: r, y, locked: !ed });
       if (ed) buttons(r, key, t, k, col);
-      else if (!o.noTrail && !(k === 'tp' && num(o.ttp)) && !trail && (k === 'tp' || k === 'sl')) { const b = pill(k === 'sl' ? '+TSL' : '+TTP', r.x + r.w + 6, y, col); geo.hits.push({ k: 'add', stop: k === 'sl' ? 'tsl' : 'ttp', target: t, pill: b, y: b.y + b.h / 2 }); }
-      if (k === 'tp' && !o.noTrail && num(o.ttp) && o.ttp > 0) {                      // trailing take profit: a dotted line the give-back % behind the TP
-        const tp2 = price * (1 - dir * o.ttp / 100), ty = Y(tp2), tk = keyOf(t, 'ttp'), te = !!editing[tk];
-        line(ty, 0, GREEN, [1, 4]); const tr = pill(`TTP -${Number(o.ttp).toFixed(2)}%`, 2, ty, GREEN); axisTag(tp2, ty, GREEN);
-        geo.hits.push({ k: 'ttp', key: tk, target: t, pill: tr, y: ty, locked: !te, tp: price }); if (te) buttons(tr, tk, t, 'ttp', GREEN);
+    };
+    // a trailing line (percent): tsl = the trailing stop, ttp = the level x% in profit that arms the trailing take profit. `pbase` is the price its % is measured from; `at` the price it is drawn at.
+    const trailLine = (k, at, pctV, pbase, dir, t, o = {}) => {
+      const col = k === 'tsl' ? RED : GREEN, key = keyOf(t, k), ed = !!editing[key], y = Y(at);
+      line(y, 0, col, k === 'tsl' ? [10, 3, 2, 3] : [1, 4], 1.8);
+      const r = pill(`${k.toUpperCase()} ${k === 'tsl' ? '-' : '+'}${Number(pctV).toFixed(2)}%`, 2, y, col); axisTag(at, y, col);
+      geo.hits.push({ k, key, target: t, pill: r, y, locked: !ed, pbase, dir }); if (ed) buttons(r, key, t, k, col);
+      if (k === 'ttp' && num(o.peak) && o.peak > 0 && dir * (o.peak - pbase) / pbase * 100 >= pctV) {   // armed: the dotted level where it would close
+        const cy = Y(o.peak * (1 - dir * pctV / 100)); g.save(); g.globalAlpha = .6; line(cy, 0, col, [2, 3], 1); g.restore(); pill('TTP closes', 2, cy, col);
       }
     };
     // closed trades (last 7 days): dim triangle where it opened, dot where it closed, a thin line between, and the result
@@ -287,10 +282,13 @@ const Trade = (() => {
       }
       const pl = num(p.pnl) ? p.pnl : null, er = pill(`${p.side} ${p.lots}${pl === null ? '' : '  ' + money(pl)}`, 2, yE, BLUE, pl === null ? '#fff' : pl >= 0 ? UPTXT : DNTXT);
       axisTag(p.entry, yE, BLUE);
-      const pk = f => `pos:${p.id}:${f}`, ts = ttpGet(p.id), tpct = ovr[pk('ttp')] !== undefined ? ovr[pk('ttp')] : (ts ? ts.pct : null);
-      const tpV = tpct !== null ? (ovr[pk('tp')] ?? (ts ? ts.tp : p.tp)) : val('pos', p.id, 'tp', p.tp);
-      stop('sl', val('pos', p.id, 'sl', p.sl), p.entry, dir, tgt, { trail: ovr[pk('trail')] ?? p.trailing, live: closeRef(p), canAdd: true });
-      stop('tp', tpV, p.entry, dir, tgt, { ttp: tpct, canAdd: true });
+      const pk = f => `pos:${p.id}:${f}`, gg = gOf(p.id), live = closeRef(p);
+      const tsl = ovr[pk('tsl')] !== undefined ? ovr[pk('tsl')] : (gg.tsl || null), ttp = ovr[pk('ttp')] !== undefined ? ovr[pk('ttp')] : (gg.ttp || null);
+      pend = { t: tgt, base: p.entry, dir, has: { sl: num(val('pos', p.id, 'sl', p.sl)), tp: num(val('pos', p.id, 'tp', p.tp)), tsl: tsl !== null, ttp: ttp !== null }, trail: true };
+      stop('sl', val('pos', p.id, 'sl', p.sl), p.entry, dir, tgt); stop('tp', val('pos', p.id, 'tp', p.tp), p.entry, dir, tgt);
+      if (tsl !== null) trailLine('tsl', editing[pk('tsl')] || !(gg.peak > 0) ? live * (1 - dir * tsl / 100) : gg.peak * (1 - dir * tsl / 100), tsl, live, dir, tgt);
+      if (ttp !== null) trailLine('ttp', p.entry * (1 + dir * ttp / 100), ttp, p.entry, dir, tgt, { peak: gg.peak });
+      flushAdd();
       void er;
     }
     // pending orders
@@ -298,14 +296,19 @@ const Trade = (() => {
       const dir = o.side === 'BUY' ? 1 : -1, px = val('ord', o.id, 'px', o.price), tC = o.created ? Math.floor(o.created / 1000) : null, L = 0, y = Y(px), tgt = { kind: 'ord', id: o.id, dir, base: px };
       line(y, L, BLUE, [3, 4], 1.5); const r = pill(`${o.type} ${o.side} ${o.lots}`, 2, y, BLUE, '#fff'); axisTag(px, y, BLUE);
       geo.hits.push({ k: 'px', target: { ...tgt, base: o.price }, pill: r, y, locked: false });
-      stop('sl', val('ord', o.id, 'sl', o.sl), px, dir, tgt, { canAdd: true, noTrail: true }); stop('tp', val('ord', o.id, 'tp', o.tp), px, dir, tgt, { canAdd: true, noTrail: true });
+      pend = { t: tgt, base: px, dir, has: { sl: num(val('ord', o.id, 'sl', o.sl)), tp: num(val('ord', o.id, 'tp', o.tp)) }, trail: false };
+      stop('sl', val('ord', o.id, 'sl', o.sl), px, dir, tgt); stop('tp', val('ord', o.id, 'tp', o.tp), px, dir, tgt); flushAdd();
     }
     // the draft (not sent yet)
     if (draft) {
       const ref = refOf(draft.side); if (num(ref)) {
         const y = Y(ref), tgt = { kind: 'draft', dir: draft.dir, base: ref };
         line(y, 0, GREY, [2, 4], 1.2); pill(`${draft.side} ${lots} (market)`, 2, y, GREY, '#fff'); axisTag(ref, y, '#5a5e6a');
-        stop('sl', draft.useSl ? draft.sl : null, ref, draft.dir, tgt, { trail: draft.trail, live: ref, canAdd: true }); stop('tp', draft.useTp ? draft.tp : null, ref, draft.dir, tgt, { ttp: draft.ttp, canAdd: true });
+        pend = { t: tgt, base: ref, dir: draft.dir, has: { sl: draft.useSl, tp: draft.useTp, tsl: !!draft.tsl, ttp: !!draft.ttp }, trail: true };
+        stop('sl', draft.useSl ? draft.sl : null, ref, draft.dir, tgt); stop('tp', draft.useTp ? draft.tp : null, ref, draft.dir, tgt);
+        if (draft.tsl) trailLine('tsl', ref * (1 - draft.dir * draft.tsl / 100), draft.tsl, ref, draft.dir, tgt);
+        if (draft.ttp) trailLine('ttp', ref * (1 + draft.dir * draft.ttp / 100), draft.ttp, ref, draft.dir, tgt);
+        flushAdd();
       }
     }
     g.lineWidth = 1; g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`;
@@ -355,7 +358,8 @@ const Trade = (() => {
     let v = E.toPrice(local(cv, e).y); v = Number(Math.max(v, Math.pow(10, -E.digits)).toFixed(E.digits));
     const P = t.kind === 'pos' ? book.positions.find(x => x.id === t.id) : null;
     const base = t.kind === 'draft' ? refOf(draft.side) : P ? closeRef(P) : t.kind === 'ord' && h.k !== 'px' ? val('ord', t.id, 'px', t.base) : t.base;   // open trade: the live price (a buy's stop can sit above its entry once in profit, never above the price)
-    if (h.k === 'ttp') v = Number(clamp(t.dir * (h.tp - v) / h.tp * 100, 0.01, 50).toFixed(2));         // the give-back line: its distance behind the TP, in percent
+    if (h.k === 'tsl') v = Number(clamp(h.dir * (h.pbase - v) / h.pbase * 100, 0.01, 50).toFixed(2));          // trailing lines are in percent: the stop's distance behind the price,
+    else if (h.k === 'ttp') v = Number(clamp(h.dir * (v - h.pbase) / h.pbase * 100, 0.01, 50).toFixed(2));    // or the profit % from the entry that arms the trailing take profit
     else if (h.k === 'sl') v = t.dir > 0 ? Math.min(v, base - gap) : Math.max(v, base + gap);
     else if (h.k === 'tp') v = t.dir > 0 ? Math.max(v, base + gap) : Math.min(v, base - gap);
     drag.val = v;
@@ -375,20 +379,20 @@ const Trade = (() => {
     const h = pick(cv, local(cv, e), 11); if (!h) return false;
     cv.style.cursor = isBtn(h) || h.locked ? 'pointer' : 'ns-resize'; return true;
   }
-  // "+SL" / "+TSL" / "+TP" / "+TTP": put a line one stop-distance away on the correct side of the live price in EDIT mode (SL on the negative side, TP on the positive side); nothing is sent until you tap the tick
+  // "+SL" / "+TSL" / "+TP" / "+TTP": put a line on the correct side of the live price in EDIT mode (SL on the negative side, TP on the positive side); nothing is sent until you tap the tick
   function addStop(h) {
     const E = E_(), t = h.target; if (!E) return;
-    const risk = riskGuess(E), P = t.kind === 'pos' ? book.positions.find(x => x.id === t.id) : null, ref = t.kind === 'draft' ? refOf(draft.side) : P ? closeRef(P) : t.base;
-    const nm = h.stop, f = nm === 'tsl' ? 'sl' : nm, tr = nm === 'tsl';
-    const v = Number((ref - (f === 'sl' ? 1 : -1) * t.dir * risk * (f === 'sl' ? 1 : rr)).toFixed(digits()));
-    const give = Number(clamp(Math.round(risk / ref * 50 * 100) / 100, 0.05, 50).toFixed(2));          // first give-back: half the stop distance, in percent
-    if (nm === 'ttp') {
-      if (t.kind === 'draft') draft.ttp = give; else ovr[keyOf(t, 'ttp')] = give; editing[keyOf(t, 'ttp')] = true; if (t.kind === 'draft') render(); return redraw();
+    const risk = riskGuess(E), P = t.kind === 'pos' ? book.positions.find(x => x.id === t.id) : null, ref = t.kind === 'draft' ? refOf(draft.side) : P ? closeRef(P) : t.base, nm = h.stop;
+    const first = Number(clamp(Math.round(risk / ref * 100 * 100) / 100, 0.05, 50).toFixed(2));              // first trailing %: the stop distance, in percent of the price
+    if (nm === 'tsl' || nm === 'ttp') {
+      if (t.kind === 'draft') { draft[nm] = first; render(); } else ovr[keyOf(t, nm)] = first;
+      editing[keyOf(t, nm)] = true; return redraw();
     }
-    if (t.kind === 'draft') { draft[f] = v; draft[f === 'sl' ? 'useSl' : 'useTp'] = true; if (f === 'sl') draft.trail = tr; editing[keyOf(t, f)] = true; render(); return redraw(); }
-    ovr[keyOf(t, f)] = v; if (f === 'sl') ovr[keyOf(t, 'trail')] = tr; editing[keyOf(t, f)] = true; redraw();
+    const v = Number((ref - (nm === 'sl' ? 1 : -1) * t.dir * risk * (nm === 'sl' ? 1 : rr)).toFixed(digits()));
+    if (t.kind === 'draft') { draft[nm] = v; draft[nm === 'sl' ? 'useSl' : 'useTp'] = true; editing[keyOf(t, nm)] = true; render(); return redraw(); }
+    ovr[keyOf(t, nm)] = v; editing[keyOf(t, nm)] = true; redraw();
   }
-  // the tiny tick: set the line. A draft just locks it; an open trade or order is amended at cTrader now (a trailing take profit is kept in this browser and the broker TP is dropped)
+  // the tiny tick: set the line. A draft just locks it; an open trade or order is amended at cTrader now; a trailing line is saved on the server, which then watches it
   function okStop(h) {
     const t = h.target, k = h.stop; editing[h.key] = false;
     if (t.kind === 'draft') { render(); return redraw(); }
@@ -396,36 +400,28 @@ const Trade = (() => {
     const P = t.kind === 'pos' ? book.positions.find(x => x.id === t.id) : null, O = t.kind === 'ord' ? book.orders.find(x => x.id === t.id) : null, dg = digits();
     if (!P && !O) return redraw();
     const g2 = f => ovr[keyOf(t, f)], clr = f => { delete ovr[keyOf(t, f)]; };
-    if (O) { const v = g2(k); clr(k); if (v === undefined) return redraw(); return run(() => post('amend-order', { orderId: t.id, [k]: Number(v.toFixed(dg)) }), 'Order updated.'); }
-    if (k === 'sl') {
-      const v = g2('sl'), tr = g2('trail'); clr('sl'); clr('trail'); if (v === undefined && tr === undefined) return redraw();
-      const trailing = tr ?? !!P.trailing; return run(() => post('amend', { positionId: t.id, sl: Number((v ?? P.sl).toFixed(dg)), trailing }), trailing ? 'Trailing stop loss set.' : 'Stop loss updated.');
+    if (k === 'tsl' || k === 'ttp') {
+      const v = g2(k); clr(k); if (v === undefined || !P) return redraw();
+      return run(() => post('guard', { positionId: t.id, [k]: v }), k === 'tsl' ? `Trailing stop loss ${v}% set. The server keeps it, even with the app closed.` : `Trailing take profit ${v}% set. The server keeps it, even with the app closed.`);
     }
-    const ts = ttpGet(t.id), pc = g2('ttp'), tpv = g2('tp'); clr('tp'); clr('ttp'); editing[keyOf(t, 'tp')] = false; editing[keyOf(t, 'ttp')] = false;
-    const tpNew = tpv ?? (ts ? ts.tp : P.tp), pcNew = pc !== undefined ? pc : (ts ? ts.pct : null);
-    if (num(pcNew) && num(tpNew)) {                                                    // trailing take profit: the trigger lives here, cTrader keeps no TP that would close the trade early
-      ttpSet(t.id, { tp: Number(tpNew.toFixed(dg)), pct: pcNew }); note = 'Trailing take profit set. It is watched while this symbol is open in the app.';
-      if (P.tp) return run(() => post('amend', { positionId: t.id, tp: null }), note); render(); return redraw();
-    }
-    if (tpv === undefined) return redraw();
-    return run(() => post('amend', { positionId: t.id, tp: Number(tpNew.toFixed(dg)) }), 'Take profit updated.');
+    const v = g2(k); clr(k); if (v === undefined) return redraw();
+    if (O) return run(() => post('amend-order', { orderId: t.id, [k]: Number(v.toFixed(dg)) }), 'Order updated.');
+    return run(() => post('amend', { positionId: t.id, [k]: Number(v.toFixed(dg)) }), k === 'sl' ? 'Stop loss updated.' : 'Take profit updated.');
   }
-  // the tiny X: cancel the line and take it off the chart (a draft just drops it; an open trade or order is amended at cTrader; a trailing take profit is dropped from here)
+  // the tiny X: cancel the line and take it off the chart (a draft just drops it; an open trade or order is amended at cTrader; a trailing line is removed from the server)
   function delStop(h) {
     const t = h.target, k = h.stop; editing[h.key] = false;
     if (t.kind === 'draft') {
-      if (k === 'sl') { draft.useSl = false; draft.trail = false; } else if (k === 'tp') { draft.useTp = false; draft.ttp = null; editing['draft::ttp'] = false; } else draft.ttp = null;
+      if (k === 'sl') draft.useSl = false; else if (k === 'tp') draft.useTp = false; else draft[k] = null;
       render(); return redraw();
     }
-    const P = t.kind === 'pos' ? book.positions.find(x => x.id === t.id) : null, O = t.kind === 'ord' ? book.orders.find(x => x.id === t.id) : null, ts = P ? ttpGet(t.id) : null;
-    const clr = f => { delete ovr[keyOf(t, f)]; };
+    const P = t.kind === 'pos' ? book.positions.find(x => x.id === t.id) : null, O = t.kind === 'ord' ? book.orders.find(x => x.id === t.id) : null;
+    delete ovr[keyOf(t, k)];
     const sent = (kindLabel, fn, msg) => { if (readOnly()) { note = 'Read-only: trading is not allowed on this account.'; render(); return; }
       if (env === 'live') ask(`Remove the ${kindLabel}?\nLIVE ACCOUNT (real money)`, () => run(fn, msg)); else run(fn, msg); };           // demo: one tap; live: confirm first
-    if (k === 'ttp') { clr('ttp'); if (ts) { ttpSet(t.id, null); const tp = ts.tp; return sent('trailing take profit', () => post('amend', { positionId: t.id, tp }), 'Trailing take profit removed: it is a normal take profit again.'); } return redraw(); }
-    if (k === 'tp' && ts) { clr('tp'); clr('ttp'); editing[keyOf(t, 'ttp')] = false; ttpSet(t.id, null); note = 'Take profit removed.'; if (P.tp) return sent('take profit', () => post('amend', { positionId: t.id, tp: null }), 'Take profit removed.'); render(); return redraw(); }
-    clr(k); if (k === 'sl') clr('trail'); if (k === 'tp') { clr('ttp'); editing[keyOf(t, 'ttp')] = false; }
-    const cur = (P || O)[k]; if (!cur) return redraw();                               // it was only drawn here, never sent
-    const label = k === 'sl' ? (P && P.trailing ? 'trailing stop loss' : 'stop loss') : 'take profit';
+    if (k === 'tsl' || k === 'ttp') { if (!(P && gOf(P.id)[k])) return redraw(); const lab = k === 'tsl' ? 'trailing stop loss' : 'trailing take profit'; return sent(lab, () => post('guard', { positionId: t.id, [k]: null }), `${lab[0].toUpperCase() + lab.slice(1)} removed.`); }
+    const cur = (P || O) && (P || O)[k]; if (!cur) return redraw();                  // it was only drawn here, never sent
+    const label = k === 'sl' ? 'stop loss' : 'take profit';
     if (P) return sent(label, () => post('amend', { positionId: t.id, [k]: null }), `${label[0].toUpperCase() + label.slice(1)} removed.`);
     return sent(label, () => post('amend-order', { orderId: t.id, [k]: null }), `${label[0].toUpperCase() + label.slice(1)} removed.`);
   }
