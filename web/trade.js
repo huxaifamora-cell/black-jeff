@@ -34,6 +34,8 @@ const Trade = (() => {
   const live = () => st && st.mode === 'live';
   const readOnly = () => !(st && st.canTrade && list && list.canTrade) || (env === 'live' && !live());
   const acctRow = () => ((st && st.accounts) || []).filter(x => x.live === (env === 'live'))[0] || null;
+  // the price a stop or target is judged against: the side that closes the trade (a buy closes at the bid, a sell at the ask), same as the server check
+  const closeRef = p => { const q = quote && (p.side === 'BUY' ? quote.bid : quote.ask); return num(q) && q > 0 ? q : (num(p.price) && p.price > 0 ? p.price : p.entry); };
   const refOf = side => (quote ? (side === 'BUY' ? quote.ask : quote.bid) : (E_() ? (E_().price ?? E_().last) : NaN));
 
   // ---------------------------------------------------------------- lifecycle
@@ -198,14 +200,19 @@ const Trade = (() => {
       g.fillStyle = 'rgba(0,0,0,.88)'; g.fillRect(r.x, r.y, r.w, r.h); g.strokeStyle = col; g.lineWidth = 1.2; g.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1); g.lineWidth = 1;
       g.fillStyle = fg || col; g.font = `700 ${FS}px ${MONO}`; g.fillText(text, r.x + 6, r.y + r.h / 2 + .5); g.font = `${FS}px ${MONO}`; taken.push(r); return r;
     };
-    // one stop line (SL or TP) with its tag; `target` says what a drag changes
+    // one stop line (SL or TP) with its tag; `target` says what a drag changes. Every label sits at the far left edge of the chart; the small X next to SL / TP removes it.
     const stop = (k, price, base, dir, L, target, canAdd) => {
       const col = k === 'sl' ? RED : GREEN;
-      if (!num(price)) { if (!canAdd) return; const r = pill('+' + k.toUpperCase(), L + 6 + (k === 'sl' ? 0 : 56), Y(base) + (k === 'sl' ? 1 : -1) * (H + 4), col); geo.hits.push({ k: 'add', stop: k, target, pill: r, y: r.y + r.h / 2 }); return; }
-      const y = Y(price); g.fillStyle = k === 'sl' ? 'rgba(242,54,69,.08)' : 'rgba(8,153,129,.08)'; g.fillRect(L, Math.min(y, Y(base)), W - L, Math.abs(y - Y(base)));
-      line(y, L, col, [6, 4]);
-      const r = pill(`${k.toUpperCase()} ${price - base >= 0 ? '+' : '-'}${Math.abs(price - base).toFixed(d)}`, L + 6, y, col); axisTag(price, y, col);
-      geo.hits.push({ k, target, pill: r, y });
+      if (!num(price)) {                                                                  // no stop set: "+SL" sits on the losing side of the entry, "+TP" on the winning side
+        if (!canAdd) return; const r = pill('+' + k.toUpperCase(), 2, Y(base) + (k === 'sl' ? dir : -dir) * (H + 4), col); geo.hits.push({ k: 'add', stop: k, target, pill: r, y: r.y + r.h / 2 }); return; }
+      const y = Y(price); g.fillStyle = k === 'sl' ? 'rgba(242,54,69,.08)' : 'rgba(8,153,129,.08)'; g.fillRect(0, Math.min(y, Y(base)), W, Math.abs(y - Y(base)));
+      line(y, 0, col, [6, 4]);
+      const r = pill(`${k.toUpperCase()} ${price - base >= 0 ? '+' : '-'}${Math.abs(price - base).toFixed(d)}`, 2, y, col); axisTag(price, y, col);
+      const xb = { x: r.x + r.w + 4, y: r.y, w: r.h, h: r.h };                           // the small X
+      g.fillStyle = 'rgba(0,0,0,.88)'; g.fillRect(xb.x, xb.y, xb.w, xb.h); g.strokeStyle = col; g.lineWidth = 1.2; g.strokeRect(xb.x + .5, xb.y + .5, xb.w - 1, xb.h - 1); g.lineWidth = 1;
+      g.strokeStyle = col; g.lineWidth = 1.6; const m = Math.max(4, Math.round(xb.h / 4)), cx = xb.x + xb.w / 2, cy = xb.y + xb.h / 2;
+      g.beginPath(); g.moveTo(cx - m + 1, cy - m + 1); g.lineTo(cx + m - 1, cy + m - 1); g.moveTo(cx + m - 1, cy - m + 1); g.lineTo(cx - m + 1, cy + m - 1); g.stroke(); g.lineWidth = 1; taken.push(xb);
+      geo.hits.push({ k, target, pill: r, y }); geo.hits.push({ k: 'del', stop: k, target, pill: xb, y: xb.y + xb.h / 2 });
     };
     // closed trades (last 7 days): dim triangle where it opened, dot where it closed, a thin line between, and the result
     for (const t of closed) {
@@ -220,22 +227,22 @@ const Trade = (() => {
     }
     // open trades
     for (const p of book.positions) {
-      const dir = p.side === 'BUY' ? 1 : -1, tOpen = p.opened ? Math.floor(p.opened / 1000) : null, xo = tOpen ? X(tOpen) : 0, L = clamp(xo, 0, plotW), yE = Y(p.entry), tgt = { kind: 'pos', id: p.id, dir, base: p.entry };
+      const dir = p.side === 'BUY' ? 1 : -1, tOpen = p.opened ? Math.floor(p.opened / 1000) : null, xo = tOpen ? X(tOpen) : 0, L = 0, yE = Y(p.entry), tgt = { kind: 'pos', id: p.id, dir, base: p.entry };
       line(yE, L, BLUE, [], 1.5);
       if (tOpen && xo >= 0 && xo <= plotW) {                                          // where it was opened: a triangle on that candle, pointing the way of the trade
         g.fillStyle = dir > 0 ? GREEN : RED; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.beginPath();
         if (dir > 0) { g.moveTo(xo, yE - 3); g.lineTo(xo - 7, yE + 10); g.lineTo(xo + 7, yE + 10); } else { g.moveTo(xo, yE + 3); g.lineTo(xo - 7, yE - 10); g.lineTo(xo + 7, yE - 10); }
         g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1;
-      } else if (tOpen && xo < 0) { g.fillStyle = BLUE; g.fillText('◀', 2, yE - 10); }
-      const pl = num(p.pnl) ? p.pnl : null, er = pill(`${p.side} ${p.lots}${pl === null ? '' : '  ' + money(pl)}`, L + (tOpen && xo >= 0 ? 12 : 6), yE, BLUE, pl === null ? '#fff' : pl >= 0 ? UPTXT : DNTXT);
+      }
+      const pl = num(p.pnl) ? p.pnl : null, er = pill(`${p.side} ${p.lots}${pl === null ? '' : '  ' + money(pl)}`, 2, yE, BLUE, pl === null ? '#fff' : pl >= 0 ? UPTXT : DNTXT);
       axisTag(p.entry, yE, BLUE);
       stop('sl', val('pos', p.id, 'sl', p.sl), p.entry, dir, L, tgt, true); stop('tp', val('pos', p.id, 'tp', p.tp), p.entry, dir, L, tgt, true);
       void er;
     }
     // pending orders
     for (const o of book.orders) {
-      const dir = o.side === 'BUY' ? 1 : -1, px = val('ord', o.id, 'px', o.price), tC = o.created ? Math.floor(o.created / 1000) : null, L = tC ? clamp(X(tC), 0, plotW) : 0, y = Y(px), tgt = { kind: 'ord', id: o.id, dir, base: px };
-      line(y, L, BLUE, [3, 4], 1.5); const r = pill(`${o.type} ${o.side} ${o.lots}`, L + 6, y, BLUE, '#fff'); axisTag(px, y, BLUE);
+      const dir = o.side === 'BUY' ? 1 : -1, px = val('ord', o.id, 'px', o.price), tC = o.created ? Math.floor(o.created / 1000) : null, L = 0, y = Y(px), tgt = { kind: 'ord', id: o.id, dir, base: px };
+      line(y, L, BLUE, [3, 4], 1.5); const r = pill(`${o.type} ${o.side} ${o.lots}`, 2, y, BLUE, '#fff'); axisTag(px, y, BLUE);
       geo.hits.push({ k: 'px', target: { ...tgt, base: o.price }, pill: r, y });
       stop('sl', val('ord', o.id, 'sl', o.sl), px, dir, L, tgt, true); stop('tp', val('ord', o.id, 'tp', o.tp), px, dir, L, tgt, true);
     }
@@ -243,8 +250,8 @@ const Trade = (() => {
     if (draft) {
       const ref = refOf(draft.side); if (num(ref)) {
         const y = Y(ref), tgt = { kind: 'draft', dir: draft.dir, base: ref };
-        line(y, 0, GREY, [2, 4], 1.2); pill(`${draft.side} ${lots} (market)`, 6, y, GREY, '#fff'); axisTag(ref, y, '#5a5e6a');
-        if (draft.useSl) stop('sl', draft.sl, ref, draft.dir, 0, tgt, false); if (draft.useTp) stop('tp', draft.tp, ref, draft.dir, 0, tgt, false);
+        line(y, 0, GREY, [2, 4], 1.2); pill(`${draft.side} ${lots} (market)`, 2, y, GREY, '#fff'); axisTag(ref, y, '#5a5e6a');
+        stop('sl', draft.useSl ? draft.sl : null, ref, draft.dir, 0, tgt, true); stop('tp', draft.useTp ? draft.tp : null, ref, draft.dir, 0, tgt, true);
       }
     }
     g.lineWidth = 1; g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`;
@@ -256,8 +263,9 @@ const Trade = (() => {
   const reachFor = e => (e.pointerType === 'mouse' || e.type === 'mousemove' ? 11 : 22);
   function pick(cv, pt, reach) {
     const geo = cv._tr; if (!geo || status !== 'ready') return null; let best = null, bd = Infinity;
+    for (const h of geo.hits) if ((h.k === 'add' || h.k === 'del') && inRect(pt, h.pill, h.k === 'del' ? (reach > 12 ? 8 : 3) : 6)) return h;
     for (const h of geo.hits) {
-      if (h.k === 'add') { if (inRect(pt, h.pill, 6)) return h; continue; }
+      if (h.k === 'add' || h.k === 'del') continue;
       const hit = inRect(pt, h.pill, Math.max(0, reach - 12)) || (pt.x >= geo.env.plotW - 6 && Math.abs(pt.y - h.y) <= reach);
       if (hit) { const dd = Math.abs(pt.y - h.y); if (dd < bd) { bd = dd; best = h; } }
     }
@@ -268,6 +276,7 @@ const Trade = (() => {
     if (!cv._tr || status !== 'ready') return false;
     const h = pick(cv, local(cv, e), reachFor(e)); if (!h) return false;
     if (h.k === 'add') { addStop(h); return true; }
+    if (h.k === 'del') { delStop(h); return true; }
     if (h.target.kind !== 'draft' && readOnly()) { note = 'Read-only: trading is not allowed on this account.'; render(); return true; }
     const E = cv._tr.env; drag = { h, pid: e.pointerId, val: null }; cv._freeze = { lo: E.lo, hi: E.hi }; return true;
   }
@@ -276,7 +285,8 @@ const Trade = (() => {
     const E = cv._tr && cv._tr.env; if (!E) { drag = null; return true; }
     const { h } = drag, t = h.target, gap = Math.max(Math.pow(10, -E.digits), (E.hi - E.lo) * .002);
     let v = E.toPrice(local(cv, e).y); v = Number(Math.max(v, Math.pow(10, -E.digits)).toFixed(E.digits));
-    const base = t.kind === 'draft' ? refOf(draft.side) : t.kind === 'ord' && h.k !== 'px' ? val('ord', t.id, 'px', t.base) : t.base;
+    const P = t.kind === 'pos' ? book.positions.find(x => x.id === t.id) : null;
+    const base = t.kind === 'draft' ? refOf(draft.side) : P ? closeRef(P) : t.kind === 'ord' && h.k !== 'px' ? val('ord', t.id, 'px', t.base) : t.base;   // open trade: the live price (a buy's stop can sit above its entry once in profit, never above the price)
     if (h.k === 'sl') v = t.dir > 0 ? Math.min(v, base - gap) : Math.max(v, base + gap);
     else if (h.k === 'tp') v = t.dir > 0 ? Math.max(v, base + gap) : Math.min(v, base - gap);
     drag.val = v;
@@ -296,14 +306,27 @@ const Trade = (() => {
   function hover(cv, e) {                                                          // mouse only: true when a trade line is under the pointer
     if (!cv._tr || drag || status !== 'ready') return false;
     const h = pick(cv, local(cv, e), 11); if (!h) return false;
-    cv.style.cursor = h.k === 'add' ? 'pointer' : 'ns-resize'; return true;
+    cv.style.cursor = h.k === 'add' || h.k === 'del' ? 'pointer' : 'ns-resize'; return true;
   }
-  // "+SL" / "+TP" on a trade that has none: put a line one stop-distance away, then drag it
+  // "+SL" / "+TP" on a trade that has none: put a line one stop-distance away on the correct side of the live price, then drag it
   function addStop(h) {
-    const E = E_(), t = h.target; if (!E || readOnly()) return;
-    const risk = riskGuess(E), v = Number((t.base - (h.stop === 'sl' ? 1 : -1) * t.dir * risk * (h.stop === 'sl' ? 1 : rr)).toFixed(digits()));
+    const E = E_(), t = h.target; if (!E) return;
+    const risk = riskGuess(E), P = t.kind === 'pos' ? book.positions.find(x => x.id === t.id) : null, ref = t.kind === 'draft' ? refOf(draft.side) : P ? closeRef(P) : t.base;
+    const v = Number((ref - (h.stop === 'sl' ? 1 : -1) * t.dir * risk * (h.stop === 'sl' ? 1 : rr)).toFixed(digits()));
+    if (t.kind === 'draft') { draft[h.stop] = v; draft[h.stop === 'sl' ? 'useSl' : 'useTp'] = true; render(); return redraw(); }
+    if (readOnly()) return;
     if (t.kind === 'pos') run(() => post('amend', { positionId: t.id, [h.stop]: v }), 'Stop added.');
     else run(() => post('amend-order', { orderId: t.id, [h.stop]: v }), 'Order updated.');
+  }
+  // the small X on a stop line: take that stop off the chart (a draft just drops it; an open trade or order is amended at cTrader)
+  function delStop(h) {
+    const t = h.target;
+    if (t.kind === 'draft') { draft[h.stop === 'sl' ? 'useSl' : 'useTp'] = false; render(); return redraw(); }
+    if (readOnly()) { note = 'Read-only: trading is not allowed on this account.'; render(); return; }
+    delete ovr[`${t.kind}:${t.id}:${h.stop}`];
+    const label = h.stop === 'sl' ? 'stop loss' : 'take profit';
+    const go = () => { const msg = `${label[0].toUpperCase() + label.slice(1)} removed.`; if (t.kind === 'pos') run(() => post('amend', { positionId: t.id, [h.stop]: null }), msg); else run(() => post('amend-order', { orderId: t.id, [h.stop]: null }), msg); };
+    if (env === 'live') ask(`Remove the ${label}?\nLIVE ACCOUNT (real money)`, go); else go();          // demo: one tap; live: confirm first
   }
 
   return { open, barHtml, bind, extent, draw, down, move, up, hover, near };
