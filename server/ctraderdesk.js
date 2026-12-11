@@ -240,7 +240,7 @@ export class CTraderDesk {
     for (const p of positions) {
       const td = p.tradeData || {}, sid = Number(td.symbolId), d = await this.#detail(e, sid).catch(() => null), side = SIDE_NAME[td.tradeSide] || '', q = this.#quote(e, sid);
       const lot = d ? d.lotSize : 100, dg = Number(p.moneyDigits) || 2, profit = pnl.has(String(p.positionId)) ? pnl.get(String(p.positionId)) : null;
-      const row = { id: p.positionId, symbolId: sid, symbol: (e.byId.get(sid) || {}).name || String(sid), digits: d ? d.digits : 5, side, lots: Number(td.volume) / lot, entry: num(p.price), sl: num(p.stopLoss) || null, tp: num(p.takeProfit) || null,
+      const row = { id: p.positionId, symbolId: sid, symbol: (e.byId.get(sid) || {}).name || String(sid), digits: d ? d.digits : 5, side, lots: Number(td.volume) / lot, entry: num(p.price), sl: num(p.stopLoss) || null, tp: num(p.takeProfit) || null, trailing: !!p.trailingStopLoss,
         price: q ? (side === 'BUY' ? q.bid : q.ask) : null, pnl: profit, swap: p.swap !== undefined ? Number(p.swap) / 10 ** dg : null, opened: num(td.openTimestamp), label: td.label || '', mine: td.label === STATION_LABEL, ...this.#origin(tgId, p.positionId, td),
         margin: p.usedMargin !== undefined ? Number(p.usedMargin) / 10 ** dg : null };
       out.positions.push(row); if (profit !== null) out.pnl += profit; if (row.margin !== null) out.margin += row.margin;
@@ -339,7 +339,7 @@ export class CTraderDesk {
       if (volume > d.maxVolume) throw bad(`The largest volume for ${d.name} is ${round(d.maxVolume / d.lotSize, 4)} lot.`);
       await this.#subscribe(e, [d.id]);
       const q = this.#quote(e, d.id); if (!q) throw bad('No live price for this instrument right now (market closed?).', 409);
-      const price = num(o.price), sl = num(o.sl) || null, tp = num(o.tp) || null, ask = q.ask, bid = q.bid;
+      const price = num(o.price), sl = num(o.sl) || null, tp = num(o.tp) || null, ask = q.ask, bid = q.bid, trailing = o.trailing === true && sl !== null;   // trailing: cTrader moves the stop with the price, keeping the distance
       let ref = side === 'BUY' ? ask : bid;
       if (type !== 'market') {
         if (price === null || price <= 0) throw bad('Enter the order price.');
@@ -364,8 +364,8 @@ export class CTraderDesk {
       if (!fill) { out.pending = true; out.message = 'The order was accepted but no fill came back yet. Check Operations.'; return this.#remember(tgId, o.token, out); }
       const pos = fill.payload.position; out.positionId = pos.positionId; out.price = num(pos.price); out.message = `${side} ${d.name} filled at ${out.price}.`;
       if (sl !== null || tp !== null) {
-        const am = await e.ses.ask(PT.AMEND_POSITION_SLTP_REQ, { ctidTraderAccountId: e.acct.id, positionId: pos.positionId, ...(sl !== null ? { stopLoss: round(sl, d.digits) } : {}), ...(tp !== null ? { takeProfit: round(tp, d.digits) } : {}) });
-        if (isError(am)) { out.stopsFailed = errorText(am); out.message += ' The trade is open but the stop loss / take profit were NOT set: ' + out.stopsFailed; } else { out.sl = sl; out.tp = tp; }
+        const am = await e.ses.ask(PT.AMEND_POSITION_SLTP_REQ, { ctidTraderAccountId: e.acct.id, positionId: pos.positionId, ...(sl !== null ? { stopLoss: round(sl, d.digits) } : {}), ...(tp !== null ? { takeProfit: round(tp, d.digits) } : {}), ...(trailing ? { trailingStopLoss: true } : {}) });
+        if (isError(am)) { out.stopsFailed = errorText(am); out.message += ' The trade is open but the stop loss / take profit were NOT set: ' + out.stopsFailed; } else { out.sl = sl; out.tp = tp; out.trailing = trailing; }
       }
       return this.#remember(tgId, o.token, out);
     } catch (err) { forget(); throw err; }                                // nothing was sent: the same screen may try again with the same token
@@ -399,17 +399,18 @@ export class CTraderDesk {
     }
     return { ok: failed === 0, closed, failed, profit: round(profit, 2), message: `Closed ${closed} position(s)${failed ? `, ${failed} could not be closed` : ''}.` };
   }
-  async amend(tgId, env, acct, { positionId, sl, tp } = {}) {
+  async amend(tgId, env, acct, { positionId, sl, tp, trailing } = {}) {
     const e = await this.#entry(tgId, env, acct); this.#gate(tgId, e);
     const { positions } = await this.#book(e), p = positions.find((x) => String(x.positionId) === String(positionId));
     if (!p) throw bad('That position is already closed.', 404);
     const d = await this.#detail(e, p.tradeData.symbolId), side = SIDE_NAME[p.tradeData.tradeSide];
     const pick = (v, cur) => v === undefined ? (num(cur) || null) : v === null || v === '' || Number(v) === 0 ? null : num(v);   // undefined keeps it, null / 0 removes it
-    const nsl = pick(sl, p.stopLoss), ntp = pick(tp, p.takeProfit);
-    this.#sideCheck(side, num(p.price), nsl, ntp);
-    const r = await e.ses.ask(PT.AMEND_POSITION_SLTP_REQ, { ctidTraderAccountId: e.acct.id, positionId: p.positionId, ...(nsl !== null ? { stopLoss: round(nsl, d.digits) } : {}), ...(ntp !== null ? { takeProfit: round(ntp, d.digits) } : {}) });
+    const nsl = pick(sl, p.stopLoss), ntp = pick(tp, p.takeProfit), trail = nsl !== null && (trailing === undefined ? !!p.trailingStopLoss : trailing === true);   // omitted keeps the trailing flag; no stop means no trailing
+    await this.#subscribe(e, [d.id]); const q = this.#quote(e, d.id), live = q ? (side === 'BUY' ? q.bid : q.ask) : null;   // judged against the price that closes the trade (a trailing stop can sit past the entry once in profit); the entry only if there is no quote
+    this.#sideCheck(side, live > 0 ? live : num(p.price), nsl, ntp);
+    const r = await e.ses.ask(PT.AMEND_POSITION_SLTP_REQ, { ctidTraderAccountId: e.acct.id, positionId: p.positionId, ...(nsl !== null ? { stopLoss: round(nsl, d.digits) } : {}), ...(ntp !== null ? { takeProfit: round(ntp, d.digits) } : {}), ...(trail ? { trailingStopLoss: true } : {}) });
     if (isError(r)) throw bad('cTrader refused the change: ' + errorText(r), 422);
-    return { ok: true, sl: nsl, tp: ntp, message: 'Stop loss and take profit updated.' };
+    return { ok: true, sl: nsl, tp: ntp, trailing: trail, message: trail ? 'Trailing stop loss and take profit updated.' : 'Stop loss and take profit updated.' };
   }
   async cancelOrder(tgId, env, acct, { orderId } = {}) {
     const e = await this.#entry(tgId, env, acct); this.#gate(tgId, e);
