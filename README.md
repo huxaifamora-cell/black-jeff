@@ -36,6 +36,15 @@ Under the symbol chart (`web/trade.js`, same cTrader link and `/api/station/*` r
 - **Pending orders** for the symbol show too (drag price, SL, TP). **CLOSE** and **CANCEL ORDER** are in the list under the chart.
 - The symbol must exist on the linked cTrader account under the same name (as for the Combat Station's TRADE button). Trading follows the station mode (`STATION_MODE`, demo by default).
 
+### Set / cancel buttons, trailing SL and trailing TP
+
+- Every SL / TP line is set in two steps: a new or touched line is in **edit** mode (drag it); the tiny **tick** sets it (only then is the trade changed at cTrader), the tiny **X** cancels it and removes it from the chart. Once set, the buttons disappear and the line is locked: **double tap its tag** to edit it again. SL shows as a negative distance, TP as a positive one (plain price distance).
+- **+TSL** (trailing stop loss) and **+TTP** (trailing take profit) are in **percent** and are kept by the **server** (`server/trailguard.js`), so they work with the app closed. They are saved in the `trail_guards` table (and in the Telegram backup file, key `tg`) and checked every `TRAIL_GUARD_MS` (default 3000 ms).
+  - TSL x%: the stop is kept x% behind the best price the trade has seen since the guard was set; it only tightens, and never replaces a tighter stop you already have. It is a normal cTrader stop loss.
+  - TTP x%: armed once the trade is x% in profit from its entry; then the trade is closed at market when the price gives x% back from its best. The percentage is the only trigger (no TP line needed); a normal TP works independently next to it. You get a Telegram message when it closes the trade.
+  - Routes: `GET /api/station/guards`, `POST /api/station/guard` (`tsl` / `ttp` in %, `null` removes), and `trail: { tsl, ttp }` on `POST /api/station/order`.
+- Drag the chart up and down as well as left and right (double tap resets).
+
 ## SMC indicator (market structure, BOS, CHoCH, inducement, liquidity sweeps)
 
 A second overlay on the symbol chart, separate from the SORK engine. It maps **market structure** (HH / HL / LH / LL), **BOS**, **CHoCH**, **inducement (IDM)**,
