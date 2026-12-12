@@ -46,6 +46,7 @@ Under the symbol chart (`web/trade.js`, same cTrader link and `/api/station/*` r
   - TSL: the stop is kept x% behind the best price; it only tightens and never replaces a tighter stop you already have. It is a normal cTrader stop loss.
   - TTP: when the price falls x% back from its best price, the trade is closed at market and you get a Telegram message. The normal TP works independently next to it. If x% is bigger than the profit already made, the close can land below the entry, so pick a trigger that fits the percentage.
   - Routes: `GET /api/station/guards`, `POST /api/station/guard` (`tsl` / `tslAt` / `ttp` / `ttpAt`; `null` removes), and `trail: { tsl, tslAt, ttp, ttpAt }` on `POST /api/station/order`.
+- The same trailing guards are in the **Combat Station > Arsenal** order ticket (market orders): TRAILING STOP LOSS % / TRAILING SL STARTS AT PROFIT, TRAILING TAKE PROFIT % / TRAILING TP STARTS AT PROFIT. They are sent with the order and the server starts watching the trade once it fills.
 - Drag the chart up and down as well as left and right (double tap resets).
 
 ## SMC indicator (market structure, BOS, CHoCH, inducement, liquidity sweeps)
