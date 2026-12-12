@@ -23,7 +23,8 @@ CREATE INDEX IF NOT EXISTS price_alerts_symbol ON price_alerts(symbol);
 CREATE TABLE IF NOT EXISTS sniper_flows(id TEXT PRIMARY KEY, tg_id INTEGER, symbol TEXT, dir INTEGER, ind_lo REAL, ind_hi REAL, ind_t INTEGER,
   dis_lo REAL, dis_hi REAL, dis_t INTEGER, created INTEGER, status TEXT DEFAULT 'active', seen TEXT DEFAULT '[]');
 CREATE INDEX IF NOT EXISTS sniper_flows_symbol ON sniper_flows(symbol);
-CREATE TABLE IF NOT EXISTS trail_guards(id TEXT PRIMARY KEY, tg_id INTEGER, env TEXT, acct TEXT, position_id TEXT, symbol_id INTEGER, tsl REAL, ttp REAL, peak REAL DEFAULT 0, created INTEGER, UNIQUE(tg_id, env, position_id));
+CREATE TABLE IF NOT EXISTS trail_guards(id TEXT PRIMARY KEY, tg_id INTEGER, env TEXT, acct TEXT, position_id TEXT, symbol_id INTEGER, tsl REAL, ttp REAL, peak REAL DEFAULT 0, created INTEGER,
+  tsl_at REAL DEFAULT 0, tsl_on INTEGER DEFAULT 0, tsl_peak REAL DEFAULT 0, ttp_at REAL DEFAULT 0, ttp_on INTEGER DEFAULT 0, ttp_peak REAL DEFAULT 0, UNIQUE(tg_id, env, position_id));
 CREATE TABLE IF NOT EXISTS balance_floor(tg_id INTEGER PRIMARY KEY, xp INTEGER DEFAULT 0, usd REAL DEFAULT 0, ts INTEGER);
 CREATE TABLE IF NOT EXISTS user_rank(tg_id INTEGER PRIMARY KEY, tag TEXT, applied INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS users(
@@ -38,6 +39,8 @@ export class Store {
     this.db.exec(SCHEMA);
     try { this.db.exec("ALTER TABLE users ADD COLUMN private_alerts TEXT DEFAULT '[]'"); } catch { /* column already there */ }   // databases made before private alerts
     try { this.db.exec("ALTER TABLE users ADD COLUMN private_symbols_off TEXT DEFAULT '[]'"); } catch { /* column already there */ }   // databases made before symbol-specific private alerts
+    for (const c of ['tsl_at REAL DEFAULT 0', 'tsl_on INTEGER DEFAULT 0', 'tsl_peak REAL DEFAULT 0', 'ttp_at REAL DEFAULT 0', 'ttp_on INTEGER DEFAULT 0', 'ttp_peak REAL DEFAULT 0'])
+      try { this.db.exec('ALTER TABLE trail_guards ADD COLUMN ' + c); } catch { /* column already there */ }   // guards made before the profit triggers
     this.onUsersChanged = null;                       // set by the app to back users up
   }
 
@@ -203,32 +206,44 @@ export class Store {
     return n;
   }
 
-  // ---- Trail guards (server/trailguard.js): a trailing stop loss (tsl) and / or a trailing take profit (ttp), both in percent, on one open cTrader position.
-  // The server watches them every few seconds, so they keep working with the app closed. `peak` = the best price the trade has seen since the guard was set.
-  // guardSet: undefined keeps a value, null / 0 removes it; with neither left the guard is deleted.
-  guardSet(tgId, env, acct, positionId, symbolId, { tsl, ttp } = {}, now = Math.floor(Date.now() / 1000)) {
-    const pct = (v) => (v === null || v === 0 ? null : v);
+  // ---- Trail guards (server/trailguard.js): a trailing stop loss (tsl) and / or a trailing take profit (ttp) on one open cTrader position.
+  // Each has a PROFIT TRIGGER in money (tslAt / ttpAt: it starts once the trade is that much in profit) and a PERCENT (tsl / ttp: how closely it then trails the best price).
+  // The server watches them every few seconds, so they keep working with the app closed. *_on = the trigger was reached (it stays on), *_peak = the best price since it turned on.
+  // guardSet: undefined keeps a value, null / 0 removes it (tsl / ttp null removes that whole feature); with neither feature left the guard is deleted.
+  // Changing a trigger (or setting a feature anew) starts it again: it is off until the profit reaches the trigger.
+  guardSet(tgId, env, acct, positionId, symbolId, v = {}, now = Math.floor(Date.now() / 1000)) {
     const cur = this.db.prepare('SELECT * FROM trail_guards WHERE tg_id=? AND env=? AND position_id=?').get(tgId, env, String(positionId));
-    const nt = tsl === undefined ? (cur ? cur.tsl : null) : pct(tsl), np = ttp === undefined ? (cur ? cur.ttp : null) : pct(ttp);
-    if (!(nt > 0) && !(np > 0)) { if (cur) { this.db.prepare('DELETE FROM trail_guards WHERE id=?').run(cur.id); this.onUsersChanged?.(); } return null; }
-    if (cur) this.db.prepare('UPDATE trail_guards SET tsl=?, ttp=? WHERE id=?').run(nt > 0 ? nt : null, np > 0 ? np : null, cur.id);
+    const pc = (x) => (x === null || x === 0 ? null : x), money = (x) => (x === null ? 0 : x);
+    const f = { tsl: cur ? cur.tsl : null, tsl_at: cur ? cur.tsl_at : 0, tsl_on: cur ? cur.tsl_on : 0, tsl_peak: cur ? cur.tsl_peak : 0, ttp: cur ? cur.ttp : null, ttp_at: cur ? cur.ttp_at : 0, ttp_on: cur ? cur.ttp_on : 0, ttp_peak: cur ? cur.ttp_peak : 0 };
+    for (const k of ['tsl', 'ttp']) {
+      const was = f[k], at = v[k + 'At'];
+      if (v[k] !== undefined) f[k] = pc(v[k]);
+      if (!(f[k] > 0)) { f[k] = null; f[k + '_at'] = 0; f[k + '_on'] = 0; f[k + '_peak'] = 0; continue; }
+      const newAt = at === undefined ? (was > 0 ? f[k + '_at'] : 0) : money(at);
+      if (!(was > 0) || newAt !== f[k + '_at']) { f[k + '_on'] = 0; f[k + '_peak'] = 0; }          // new, or a new trigger: starts again from off
+      f[k + '_at'] = newAt;
+    }
+    if (!(f.tsl > 0) && !(f.ttp > 0)) { if (cur) { this.db.prepare('DELETE FROM trail_guards WHERE id=?').run(cur.id); this.onUsersChanged?.(); } return null; }
+    if (cur) this.db.prepare('UPDATE trail_guards SET tsl=?, tsl_at=?, tsl_on=?, tsl_peak=?, ttp=?, ttp_at=?, ttp_on=?, ttp_peak=? WHERE id=?').run(f.tsl, f.tsl_at, f.tsl_on, f.tsl_peak, f.ttp, f.ttp_at, f.ttp_on, f.ttp_peak, cur.id);
     else {
       if (this.db.prepare('SELECT COUNT(*) n FROM trail_guards WHERE tg_id=?').get(tgId).n >= MAX_GUARDS) return false;
-      this.db.prepare('INSERT INTO trail_guards(id,tg_id,env,acct,position_id,symbol_id,tsl,ttp,peak,created) VALUES(?,?,?,?,?,?,?,?,0,?)').run(randomBytes(5).toString('hex'), tgId, env, String(acct || ''), String(positionId), Number(symbolId) || 0, nt > 0 ? nt : null, np > 0 ? np : null, now);
+      this.db.prepare('INSERT INTO trail_guards(id,tg_id,env,acct,position_id,symbol_id,tsl,tsl_at,tsl_on,tsl_peak,ttp,ttp_at,ttp_on,ttp_peak,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(randomBytes(5).toString('hex'), tgId, env, String(acct || ''), String(positionId), Number(symbolId) || 0, f.tsl, f.tsl_at, f.tsl_on, f.tsl_peak, f.ttp, f.ttp_at, f.ttp_on, f.ttp_peak, now);
     }
     this.onUsersChanged?.();
     return this.db.prepare('SELECT * FROM trail_guards WHERE tg_id=? AND env=? AND position_id=?').get(tgId, env, String(positionId));
   }
   guardsFor(tgId, env) { return this.db.prepare('SELECT * FROM trail_guards WHERE tg_id=? AND env=?').all(tgId, env); }
   guardsAll() { return this.db.prepare('SELECT * FROM trail_guards').all(); }
-  guardPeak(id, peak) { this.db.prepare('UPDATE trail_guards SET peak=? WHERE id=?').run(peak, id); }          // quiet: the peak moves all the time and is not worth a backup each time
+  guardState(id, s) { this.db.prepare('UPDATE trail_guards SET tsl_on=?, tsl_peak=?, ttp_on=?, ttp_peak=? WHERE id=?').run(s.tsl_on ? 1 : 0, s.tsl_peak || 0, s.ttp_on ? 1 : 0, s.ttp_peak || 0, id); }   // quiet: the peaks move all the time and are not worth a backup each time
   guardDelete(id) { const r = this.db.prepare('DELETE FROM trail_guards WHERE id=?').run(id); if (r.changes) this.onUsersChanged?.(); return r.changes > 0; }
-  exportGuards() { return this.db.prepare('SELECT id, tg_id, env, acct, position_id, symbol_id, tsl, ttp, peak, created FROM trail_guards').all(); }
+  exportGuards() { return this.db.prepare('SELECT id, tg_id, env, acct, position_id, symbol_id, tsl, tsl_at, tsl_on, tsl_peak, ttp, ttp_at, ttp_on, ttp_peak, created FROM trail_guards').all(); }
   importGuards(rows) {
-    const ins = this.db.prepare('INSERT OR IGNORE INTO trail_guards(id,tg_id,env,acct,position_id,symbol_id,tsl,ttp,peak,created) VALUES(?,?,?,?,?,?,?,?,?,?)'); let n = 0;
+    const ins = this.db.prepare('INSERT OR IGNORE INTO trail_guards(id,tg_id,env,acct,position_id,symbol_id,tsl,tsl_at,tsl_on,tsl_peak,ttp,ttp_at,ttp_on,ttp_peak,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'); let n = 0;
+    const m = (x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : 0);
     for (const x of Array.isArray(rows) ? rows : [])
       if (typeof x.id === 'string' && Number.isInteger(x.tg_id) && ['demo', 'live'].includes(x.env) && typeof x.position_id === 'string' && (x.tsl > 0 || x.ttp > 0))
-        n += ins.run(x.id, x.tg_id, x.env, String(x.acct || ''), x.position_id, Number(x.symbol_id) || 0, x.tsl > 0 ? x.tsl : null, x.ttp > 0 ? x.ttp : null, Number(x.peak) || 0, Number(x.created) || 0).changes;
+        n += ins.run(x.id, x.tg_id, x.env, String(x.acct || ''), x.position_id, Number(x.symbol_id) || 0, x.tsl > 0 ? x.tsl : null, m(x.tsl_at), x.tsl_on ? 1 : 0, m(x.tsl_peak), x.ttp > 0 ? x.ttp : null, m(x.ttp_at), x.ttp_on ? 1 : 0, m(x.ttp_peak), Number(x.created) || 0).changes;
     return n;
   }
 

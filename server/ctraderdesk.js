@@ -232,14 +232,14 @@ export class CTraderDesk {
     const copied = label === COPY_LABEL || !!cp;
     return { copied, master: copied && cp ? cp.masterName : null };
   }
-  // For the trail guards (server/trailguard.js): the open positions with the price that closes each one (a buy closes at the bid, a sell at the ask). Reading only; it keeps the session and the prices alive.
+  // For the trail guards (server/trailguard.js): the open positions with the price that closes each one (a buy closes at the bid, a sell at the ask) and its profit in money. Reading only; it keeps the session and the prices alive.
   async watch(tgId, env, acct) {
     const e = await this.#entry(tgId, env, acct), { positions } = await this.#book(e);
     await this.#subscribe(e, positions.map((p) => Number((p.tradeData || {}).symbolId)));
-    const out = [];
+    const pnl = await this.#pnl(e), out = [];
     for (const p of positions) {
       const td = p.tradeData || {}, sid = Number(td.symbolId), d = await this.#detail(e, sid).catch(() => null), side = SIDE_NAME[td.tradeSide] || '', q = this.#quote(e, sid);
-      out.push({ id: String(p.positionId), symbolId: sid, symbol: (e.byId.get(sid) || {}).name || String(sid), side, entry: num(p.price), sl: num(p.stopLoss) || null, tp: num(p.takeProfit) || null, digits: d ? d.digits : 5, price: q ? (side === 'BUY' ? q.bid : q.ask) : null });
+      out.push({ id: String(p.positionId), symbolId: sid, symbol: (e.byId.get(sid) || {}).name || String(sid), side, entry: num(p.price), sl: num(p.stopLoss) || null, tp: num(p.takeProfit) || null, digits: d ? d.digits : 5, price: q ? (side === 'BUY' ? q.bid : q.ask) : null, pnl: pnl.has(String(p.positionId)) ? pnl.get(String(p.positionId)) : null });   // pnl: the trade's profit in account money, for the profit triggers
     }
     return out;
   }

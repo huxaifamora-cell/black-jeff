@@ -1,33 +1,39 @@
-// TRAIL GUARDS: a trailing stop loss and a trailing take profit on an open cTrader position, both in PERCENT, watched by the server every few seconds.
+// TRAIL GUARDS: a trailing stop loss and a trailing take profit on an open cTrader position, watched by the server every few seconds.
 // They keep working with the app closed (the guard lives in the store, the cTrader session is kept alive by the watching).
 //
-//  peak     the best price the trade has seen since the guard was set (a buy: the highest bid, a sell: the lowest ask), checked on every pass.
-//  TSL x%   trailing stop loss. The stop is kept x% behind the peak: stop = peak * (1 -/+ x%). It only ever moves the trade's way, never loosens, and never replaces a tighter stop you already have.
-//           The stop is a normal cTrader stop loss, so it also protects the trade if this server is down for a while. (Passes can miss a spike between two checks: the peak is sampled, not every tick.)
-//  TTP x%   trailing take profit. Armed once the trade is x% in profit from its entry (measured at the peak). From then on, when the price falls x% back from the peak, the trade is closed at market.
-//           x is the only number: it does not depend on the TP line, and the normal TP and a TTP work independently of each other (whichever is reached first ends the trade).
-//           Because it only arms after x% of profit and closes after x% of give-back, it always closes at or above the entry (before spread / commission).
+// Each one has two numbers: a PROFIT TRIGGER in money and a PERCENT.
+//   trigger  (tslAt / ttpAt)  the trade must be that much in profit (account money, from cTrader's own profit figure) before the trailing starts. Once reached it stays on, even if the profit falls back.
+//                              A trailing stop loss may have trigger 0 = it trails from the start. A trailing take profit always needs a trigger.
+//   percent  (tsl / ttp)      once on, how closely it trails the best price: x% behind it. The best price starts as the price at the moment the trigger is reached (the "current price"), then follows the trade.
+//  TSL      once on, the stop is kept x% behind the best price: stop = best * (1 -/+ x%). It only ever tightens and never replaces a tighter stop you already have.
+//           The stop is a normal cTrader stop loss, so it also protects the trade if this server is down for a while. (Passes can miss a spike between two checks: the best price is sampled, not every tick.)
+//  TTP      once on, when the price falls x% back from the best price, the trade is closed at market (a take profit that follows the price up). The normal TP is independent: whichever is reached first ends the trade.
+//           Note: if x% is larger than the profit already made, the close can land below the entry; choose a trigger big enough for the percentage you use.
 //
 // decide() is pure (tested without a network); TrailGuard runs it for every guard: one watch per person + environment + account per pass, one amend or close per guard that needs it.
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
 
-// g: { tsl, ttp, peak } (percent, percent, price); p: { side, entry, sl, price, digits }.  Returns { peak, action: null | 'sl' | 'close', sl?, why? }
+// g: guard row { tsl, tsl_at, tsl_on, tsl_peak, ttp, ttp_at, ttp_on, ttp_peak }; p: { side, entry, sl, price, digits, pnl }.
+// Returns { state: { tsl_on, tsl_peak, ttp_on, ttp_peak }, action: null | 'sl' | 'close', sl?, why? }
 export function decide(g, p) {
-  const dir = p.side === 'BUY' ? 1 : p.side === 'SELL' ? -1 : 0, price = num(p.price), entry = num(p.entry);
-  if (!dir || !(price > 0) || !(entry > 0)) return { peak: num(g.peak) || 0, action: null };
-  const had = num(g.peak) > 0 ? Number(g.peak) : price;
-  const peak = dir > 0 ? Math.max(had, price) : Math.min(had, price);
-  if (g.ttp > 0) {
-    const armed = dir * (peak - entry) / entry * 100 >= g.ttp, back = dir * (peak - price) / peak * 100;
-    if (armed && back >= g.ttp) return { peak, action: 'close', why: `trailing take profit ${g.ttp}%: price gave back ${back.toFixed(2)}% from its best (${peak})` };
+  const dir = p.side === 'BUY' ? 1 : p.side === 'SELL' ? -1 : 0, price = num(p.price), pnl = num(p.pnl);
+  const state = { tsl_on: g.tsl_on ? 1 : 0, tsl_peak: num(g.tsl_peak) || 0, ttp_on: g.ttp_on ? 1 : 0, ttp_peak: num(g.ttp_peak) || 0 };
+  if (!dir || !(price > 0)) return { state, action: null };
+  const follow = (on, peak) => (on ? (peak > 0 ? (dir > 0 ? Math.max(peak, price) : Math.min(peak, price)) : price) : 0);
+  const reached = (pct, at, on) => on || (pct > 0 && (at > 0 ? pnl !== null && pnl >= at : true));          // the trigger (no trigger = on from the start)
+  if (g.ttp > 0) { state.ttp_on = reached(g.ttp, g.ttp_at > 0 ? g.ttp_at : Infinity, state.ttp_on) ? 1 : 0; state.ttp_peak = follow(state.ttp_on, state.ttp_peak); }
+  if (g.tsl > 0) { state.tsl_on = reached(g.tsl, g.tsl_at, state.tsl_on) ? 1 : 0; state.tsl_peak = follow(state.tsl_on, state.tsl_peak); }
+  if (state.ttp_on) {
+    const best = state.ttp_peak, back = dir * (best - price) / best * 100;
+    if (back >= g.ttp) return { state, action: 'close', why: `trailing take profit: price fell ${back.toFixed(2)}% from its best (${best}), trailing ${g.ttp}% once the profit reached ${g.ttp_at}` };
   }
-  if (g.tsl > 0) {
-    const d = Number.isInteger(p.digits) ? p.digits : 5, tick = 10 ** -d, want = Number((peak * (1 - dir * g.tsl / 100)).toFixed(d));
+  if (state.tsl_on) {
+    const d = Number.isInteger(p.digits) ? p.digits : 5, tick = 10 ** -d, want = Number((state.tsl_peak * (1 - dir * g.tsl / 100)).toFixed(d));
     const tighter = !(p.sl > 0) || dir * (want - p.sl) >= tick - 1e-12;                 // only ever tighten
     const valid = dir * (price - want) > 0;                                          // on the losing side of the price that closes the trade, or cTrader refuses it
-    if (tighter && valid) return { peak, action: 'sl', sl: want, why: `trailing stop loss ${g.tsl}% behind the best price (${peak})` };
+    if (tighter && valid) return { state, action: 'sl', sl: want, why: `trailing stop loss ${g.tsl}% behind the best price (${state.tsl_peak})` };
   }
-  return { peak, action: null };
+  return { state, action: null };
 }
 
 export class TrailGuard {
@@ -56,7 +62,7 @@ export class TrailGuard {
       if (!p) { this.store.guardDelete(g.id); continue; }                           // the trade is closed (stop, target, by hand): its guard is done
       if (!(p.price > 0)) continue;                                                // no live price right now (market closed)
       const d = decide(g, p);
-      if (d.peak !== g.peak) { this.store.guardPeak(g.id, d.peak); g.peak = d.peak; }
+      if (d.state.tsl_on !== (g.tsl_on ? 1 : 0) || d.state.tsl_peak !== g.tsl_peak || d.state.ttp_on !== (g.ttp_on ? 1 : 0) || d.state.ttp_peak !== g.ttp_peak) { this.store.guardState(g.id, d.state); Object.assign(g, d.state); }
       if (d.action === 'sl') {
         try { await this.desk.amend(tg, env, acct, { positionId: p.id, sl: d.sl }, { quiet: true }); }
         catch (e) { this.#warn('a' + g.id, `could not move the stop of ${p.symbol} ${p.side} to ${d.sl}: ${e.message}`); }
