@@ -38,6 +38,7 @@ Under the symbol chart (`web/trade.js`, same cTrader link and `/api/station/*` r
 
 ### Set / cancel buttons, trailing SL and trailing TP
 
+- A line that is not set has **no label on the chart**. Add one with the buttons under the chart (+ SL, + TP, + TRAILING SL, + TRAILING TP on each open trade; SL / TP on pending orders; toggles while you arm a BUY / SELL). SL and trailing SL start on the negative side of the entry, TP and trailing TP on the positive side.
 - Every SL / TP line is set in two steps: a new or touched line is in **edit** mode (drag it); the tiny **tick** sets it (only then is the trade changed at cTrader), the tiny **X** cancels it and removes it from the chart. Once set, the buttons disappear and the line is locked: **double tap its tag** to edit it again. SL shows as a negative distance, TP as a positive one (plain price distance).
 - **+TSL** (trailing stop loss) and **+TTP** (trailing take profit) are kept by the **server** (`server/trailguard.js`), so they work with the app closed. They are saved in the `trail_guards` table (and in the Telegram backup file, key `tg`) and checked every `TRAIL_GUARD_MS` (default 3000 ms). Each has two numbers, drawn as two lines on the chart:
   - a **profit trigger** in money (e.g. 10.00): the trailing only starts once the trade is that much in profit (cTrader's own profit figure for the trade). Once reached it stays on. A TSL may have trigger 0 (trails from the start); a TTP always needs one.
