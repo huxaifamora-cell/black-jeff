@@ -155,7 +155,7 @@ const Station = (() => {
   // ---------------------------------------------------------------- ORDER TICKET
   async function openTicket(s, pre) {
     ins = s; scr = 'ticket'; bindBack(); stopTimer();
-    const lots = num(ls.get('bj_stn_lots')); tk = { side: pre.side || '', type: 'market', price: pre.price ?? null, sl: pre.sl ?? null, tp: pre.tp ?? null, lots, token: token(), d: null, busy: false };
+    const lots = num(ls.get('bj_stn_lots')); tk = { side: pre.side || '', type: 'market', price: pre.price ?? null, sl: pre.sl ?? null, tp: pre.tp ?? null, tsl: null, tslAt: null, ttp: null, ttpAt: null, lots, token: token(), d: null, busy: false };
     go('arsenal');
   }
   async function drawTicket(my) {
@@ -174,6 +174,12 @@ const Station = (() => {
         <label class="st-f"><span>VOLUME (LOTS)<small id="tkUnits"></small></span><span class="st-stp"><button type="button" data-l="-1" aria-label="Less">&minus;</button><input id="tkLots" type="number" inputmode="decimal" step="${d.stepLots}" value="${tk.lots}"><button type="button" data-l="1" aria-label="More">+</button></span></label>
         <label class="st-f"><span>STOP LOSS<small>where you admit you are wrong</small></span><input id="tkSl" type="number" inputmode="decimal" step="${stepP}" value="${tk.sl ?? ''}" placeholder="none"></label>
         <label class="st-f"><span>TAKE PROFIT<small>where you cash out</small></span><input id="tkTp" type="number" inputmode="decimal" step="${stepP}" value="${tk.tp ?? ''}" placeholder="none"></label>
+        <div id="tkTrail"${tk.type === 'market' ? '' : ' hidden'}>
+          <label class="st-f"><span>TRAILING STOP LOSS %<small>keeps the stop x% behind the best price, once the trigger below is reached</small></span><input id="tkTsl" type="number" inputmode="decimal" step="0.01" min="0.01" max="50" value="${tk.tsl ?? ''}" placeholder="none"></label>
+          <label class="st-f"><span>TRAILING SL STARTS AT PROFIT<small>money, e.g. 10. Empty = trails from the start</small></span><input id="tkTslAt" type="number" inputmode="decimal" step="any" min="0" value="${tk.tslAt ?? ''}" placeholder="from the start"></label>
+          <label class="st-f"><span>TRAILING TAKE PROFIT %<small>closes the trade when the price falls x% from its best, once the trigger below is reached</small></span><input id="tkTtp" type="number" inputmode="decimal" step="0.01" min="0.01" max="50" value="${tk.ttp ?? ''}" placeholder="none"></label>
+          <label class="st-f"><span>TRAILING TP STARTS AT PROFIT<small>money, e.g. 10. Needed for a trailing take profit</small></span><input id="tkTtpAt" type="number" inputmode="decimal" step="any" min="0" value="${tk.ttpAt ?? ''}" placeholder="required"></label>
+          <p class="small">Kept by the server and watched every few seconds, even with the app closed. Market orders only: a limit / stop order has no trade yet.</p></div>
         <p class="small" id="tkInfo"></p></div>
       <button class="btn st-send" id="tkSend"></button>
       <p class="small">Trades from here carry the label <span class="px">bjeff-station</span> in cTrader.</p>`;
@@ -183,6 +189,8 @@ const Station = (() => {
       const q0 = quotes[ins.id], ref = tk.type !== 'market' ? num(document.getElementById('tkPrice').value) : q0 ? (tk.side === 'SELL' ? q0.bid : q0.ask) : null;
       const sl = num(document.getElementById('tkSl').value), tp = num(document.getElementById('tkTp').value);
       let info = ''; if (ref && sl) { const r = Math.abs(ref - sl); info += `Risk ${fmt(r)} price units`; if (tp) info += ` &middot; reward ${fmt(Math.abs(tp - ref))} &middot; <b>1 : ${(Math.abs(tp - ref) / r).toFixed(2)}</b>`; }
+      const tsl = num(document.getElementById('tkTsl').value), ttp = num(document.getElementById('tkTtp').value), tslAt = num(document.getElementById('tkTslAt').value), ttpAt = num(document.getElementById('tkTtpAt').value);
+      if (tk.type === 'market') { if (tsl) info += `${info ? ' &middot; ' : ''}Trailing SL ${tsl}%${tslAt ? ' after ' + tslAt + ' profit' : ' from the start'}`; if (ttp) info += `${info ? ' &middot; ' : ''}Trailing TP ${ttp}% after ${ttpAt || '?'} profit`; }
       document.getElementById('tkInfo').innerHTML = info;
       if (q0) document.getElementById('tkSpr').textContent = `Spread ${fmt(q0.ask - q0.bid)}`;
       const btn = document.getElementById('tkSend'), side = tk.side;
@@ -190,9 +198,9 @@ const Station = (() => {
       btn.disabled = !side || !canTrade() || tk.busy;
       btn.textContent = !canTrade() ? 'READ-ONLY LINK: TRADING NOT ALLOWED' : !side ? 'PICK BUY OR SELL' : `SEND ${side} ${tk.type.toUpperCase()} ${lots} ${d.name}`;
     };
-    const read = () => { tk.lots = num(document.getElementById('tkLots').value); tk.price = num(document.getElementById('tkPrice').value); tk.sl = num(document.getElementById('tkSl').value); tk.tp = num(document.getElementById('tkTp').value); };
+    const read = () => { tk.lots = num(document.getElementById('tkLots').value); tk.price = num(document.getElementById('tkPrice').value); tk.sl = num(document.getElementById('tkSl').value); tk.tp = num(document.getElementById('tkTp').value); tk.tsl = num(document.getElementById('tkTsl').value); tk.tslAt = num(document.getElementById('tkTslAt').value); tk.ttp = num(document.getElementById('tkTtp').value); tk.ttpAt = num(document.getElementById('tkTtpAt').value); };
     body().querySelectorAll('[data-side]').forEach((b) => b.onclick = () => { tk.side = b.dataset.side; body().querySelectorAll('[data-side]').forEach((x) => x.classList.toggle('on', x === b)); refresh(); });
-    body().querySelectorAll('[data-ty]').forEach((b) => b.onclick = () => { tk.type = b.dataset.ty; body().querySelectorAll('[data-ty]').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('tkPriceRow').hidden = tk.type === 'market'; refresh(); });
+    body().querySelectorAll('[data-ty]').forEach((b) => b.onclick = () => { tk.type = b.dataset.ty; body().querySelectorAll('[data-ty]').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('tkPriceRow').hidden = tk.type === 'market'; document.getElementById('tkTrail').hidden = tk.type !== 'market'; refresh(); });
     body().querySelectorAll('[data-l]').forEach((b) => b.onclick = () => { const i = document.getElementById('tkLots'), v = (num(i.value) ?? d.minLots) + Number(b.dataset.l) * d.stepLots; i.value = Number(Math.max(d.minLots, Math.min(d.maxLots, v)).toFixed(6)); read(); refresh(); });
     body().querySelectorAll('input').forEach((i) => i.oninput = () => { read(); refresh(); });
     document.getElementById('tkBk').onclick = back;
@@ -211,13 +219,17 @@ const Station = (() => {
     if (!tk.side) return tell('Pick buy or sell.');
     if (!(lots > 0)) return tell('Enter the volume in lots.');
     if (tk.type !== 'market' && !price) return tell('Enter the order price.');
+    const m = tk.type === 'market', tsl = m ? num(document.getElementById('tkTsl').value) : null, tslAt = m ? num(document.getElementById('tkTslAt').value) : null, ttp = m ? num(document.getElementById('tkTtp').value) : null, ttpAt = m ? num(document.getElementById('tkTtpAt').value) : null;
+    for (const [v, n] of [[tsl, 'trailing stop loss'], [ttp, 'trailing take profit']]) if (v !== null && !(v >= 0.01 && v <= 50)) return tell(`The ${n} percentage must be between 0.01 and 50.`);
+    if ((tslAt !== null && tslAt < 0) || (ttpAt !== null && ttpAt < 0)) return tell('A profit trigger is an amount of money, 0 or more.');
+    if (ttp && !(ttpAt > 0)) return tell('A trailing take profit needs its profit trigger (an amount above 0).');
     const where = env === 'live' ? 'LIVE ACCOUNT (real money)' : 'DEMO account';
-    ask(`${tk.side} ${tk.type.toUpperCase()} ${lots} lot ${d.name}${price && tk.type !== 'market' ? ' at ' + price : ''}\nStop loss ${sl || 'none'}, take profit ${tp || 'none'}\n${where}`, async () => {
+    ask(`${tk.side} ${tk.type.toUpperCase()} ${lots} lot ${d.name}${price && tk.type !== 'market' ? ' at ' + price : ''}\nStop loss ${sl || 'none'}, take profit ${tp || 'none'}${tsl ? `\nTrailing stop loss ${tsl}%${tslAt ? ' after ' + tslAt + ' profit' : ' from the start'} (kept by the server)` : ''}${ttp ? `\nTrailing take profit ${ttp}% after ${ttpAt} profit (kept by the server)` : ''}\n${where}`, async () => {
       tk.busy = true; tell(''); document.getElementById('tkSend').disabled = true; document.getElementById('tkSend').textContent = 'SENDING...';
       try {
-        const r = await post('order', { symbolId: ins.id, side: tk.side, type: tk.type, lots, price, sl, tp, token: tk.token });
+        const r = await post('order', { symbolId: ins.id, side: tk.side, type: tk.type, lots, price, sl, tp, token: tk.token, ...(tsl || ttp ? { trail: { tsl: tsl || null, tslAt: tsl ? (tslAt || 0) : 0, ttp: ttp || null, ttpAt: ttp ? ttpAt : 0 } } : {}) });
         ls.set('bj_stn_lots', String(lots)); ops = null; tk.token = token(); tk.busy = false;
-        flashMsg = r.message || 'Order sent.'; scr = null; unbindBack(); tabk = 'operations'; opsTab = tk.type === 'market' ? 'positions' : 'orders'; go('operations');
+        flashMsg = (r.message || 'Order sent.') + ((tsl || ttp) ? (r.guard ? ' Trailing guard set: the server is watching it.' : ' The trade was sent but the trailing guard was not set; add it from the chart.') : ''); scr = null; unbindBack(); tabk = 'operations'; opsTab = tk.type === 'market' ? 'positions' : 'orders'; go('operations');
       } catch (e) { tk.busy = false; tell(e.message); const b = document.getElementById('tkSend'); if (b) { b.disabled = false; b.textContent = 'SEND AGAIN'; } }
     });
   }
