@@ -18,6 +18,7 @@ const arrow = t => t === 1 ? '<span class="arr up" title="Uptrend">&#9650;</span
 document.getElementById('tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.pg) return PageNav.click(b.dataset.pg);
+  if (b.dataset.tab === 'symbols') radarSub = 'radar';   // tapping Radar always opens the radar scope (the Watchlist is opened from the tab under it)
   if (b.dataset.tab === 'copy') termSub = null;   // tapping Terminal always opens the Terminal page first; no sub-menu opens until one is picked
   setTab(b.dataset.tab);
 });
@@ -42,7 +43,7 @@ const subNav = (items, active, pick) => PageNav.set(items, active, pick, { label
 function setTab(t) {
   PageNav.clear(); tab = t; current = null; liveCtx = null; clearInterval(timer); symReturn = null; Station.unmount();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (t === 'guide' ? 'barracks' : t)));
-  if (tg) tg.BackButton.hide();
+  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.hide(); }
   Radar.unmount();
   ({ symbols: renderSymbols, alerts: renderAlerts, guide: renderGuide, copy: renderCopyOps, barracks: renderBarracks, rank: renderRank })[t]();
 }
@@ -56,11 +57,9 @@ const RT_ICON = {
 };
 // ---- tactical radar: a live sweeping scope (web/radar.js); only ready symbols are shown as targets
 let radarTab = 'ready', radarSub = 'radar', wlQuery = '', alQuery = '';
-// Sub-menu under the Radar tab: the live scope, and the Watchlist (ready to trade / building / quiet)
-const RADAR_SUBS = [
-  ['radar', 'Radar', '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6-6"/><circle cx="16" cy="15.5" r="1"/>'],                                                                        // radar sweep
-  ['watchlist', 'Watchlist', '<path d="M3 6.5h6.5l2 2.5H21v11H3z"/><path d="M12 12.2l1 2 2.2.3-1.6 1.5.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.5 2.2-.3z"/>'],                                                              // dossier folder with star
-];
+// The Watchlist is a tab under the tactical radar (not on the bottom bar): tapping it opens the Watchlist page, and Back (or the Radar button below) returns to the radar.
+const WL_ICON = '<path d="M3 6.5h6.5l2 2.5H21v11H3z"/><path d="M12 12.2l1 2 2.2.3-1.6 1.5.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.5 2.2-.3z"/>';   // dossier folder with star
+function wlBackH() { if (tab !== 'symbols' || radarSub === 'radar') return; radarSub = 'radar'; renderSymbols(); }
 // ---- symbol search, shared by Radar, Watchlist and Alerts. Ignores spaces and brackets and matches the code (V75s), the short name (V75 (1s)) or the full Deriv name.
 const sq = t => String(t).replace(/[\s()]/g, '').toLowerCase();
 const symHit = (q, ...parts) => { q = sq(q); return !q || sq(parts.join('|')).includes(q); };
@@ -83,11 +82,14 @@ async function renderSymbols() {
     const symPh = `Search all ${symbols.length} symbols (e.g. V75, 100 1s)`;
     const map = `<div class="scope"><canvas id="radar" tabindex="0" role="img" aria-label="Live radar: ${ready.length} symbol(s) ready to trade"></canvas>
       <div class="scopeinfo"><span id="rdBrg">BRG 000&deg;</span><span class="blink">TARGETS <b id="rdN">${ready.length}</b></span><span id="rdClk"></span></div></div>`;
-    const subs = ''; subNav(RADAR_SUBS, radarSub, k => { radarSub = k; renderSymbols(); });   // Radar / Watchlist sit on the bottom bar
+    const subs = '';
+    if (tg) { tg.BackButton.offClick(wlBackH); if (radarSub === 'watchlist') { tg.BackButton.onClick(wlBackH); tg.BackButton.show(); } else tg.BackButton.hide(); }   // Telegram's Back leaves the Watchlist for the radar
     if (radarSub === 'radar') {
       view.innerHTML = subs + `<h3 class="ctr" style="margin-top:0">Tactical radar</h3>${searchBox('rdSearch', wlQuery, symPh)}<div id="rdList">${foundHtml()}</div>${map}
-        <div class="legend"><span><i style="background:#5AFF64"></i>BUY READY</span><span><i style="background:#FF6955"></i>SELL READY</span></div>` +
+        <div class="legend"><span><i style="background:#5AFF64"></i>BUY READY</span><span><i style="background:#FF6955"></i>SELL READY</span></div>
+        <button type="button" class="wlgo" id="wlGo"><svg viewBox="0 0 24 24" aria-hidden="true">${WL_ICON}</svg><span>Watchlist</span><em>${symbols.length}</em><i aria-hidden="true">&#8250;</i></button>` +
         '<p class="small">Only symbols that are ready to trade appear on the radar. Bearing is fixed per symbol. Tap a target to open it. The full list is under Watchlist.</p>';
+      document.getElementById('wlGo').onclick = () => { radarSub = 'watchlist'; renderSymbols(); };
       document.getElementById('rdSearch').oninput = e => {           // only the results are redrawn, so the keyboard stays open
         wlQuery = e.target.value; const l = document.getElementById('rdList'); l.innerHTML = foundHtml();
         l.querySelectorAll('.rrow').forEach(b => b.onclick = () => openSymbol(b.dataset.id));
@@ -95,10 +97,11 @@ async function renderSymbols() {
     } else {
       // Search covers ALL symbols (every status); with an empty box the three tabs work as before
       const wlRows = () => wlQuery.trim() ? foundHtml() : (G[radarTab].length ? G[radarTab].map(row).join('') : `<p class="mut">${{ ready: 'No symbols are ready to trade.', building: 'Nothing is building right now.', quiet: 'No quiet symbols.' }[radarTab]}</p>`);
-      view.innerHTML = subs + `<h3 class="ctr" style="margin-top:0">Watchlist</h3>` +
+      view.innerHTML = subs + `<div class="row"><button class="back" id="wlBack">&#8249; Radar</button></div><h3 class="ctr" style="margin-top:0">Watchlist</h3>` +
         searchBox('wlSearch', wlQuery, symPh) +
         `<div class="rtabs${wlQuery.trim() ? ' off' : ''}" role="tablist">${[['ready', 'Ready to trade'], ['building', 'Building'], ['quiet', 'Quiet']].map(([k, t]) => `<button role="tab" class="${radarTab === k ? 'on' : ''}" data-rt="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${RT_ICON[k]}</svg><em>${t} <span>${G[k].length}</span></em></button>`).join('')}</div>` +
         `<div id="wlList">${wlRows()}</div>`;
+      document.getElementById('wlBack').onclick = wlBackH;
       const wlBind = () => view.querySelectorAll('#wlList .rrow').forEach(b => b.onclick = () => openSymbol(b.dataset.id));
       document.getElementById('wlSearch').oninput = e => {          // only the list is redrawn, so the keyboard stays open
         wlQuery = e.target.value;
@@ -120,7 +123,7 @@ async function renderSymbols() {
 // ------------------------------------------------------------ symbol page
 function openSymbol(id) {
   Radar.unmount(); current = id; tf = 'h1'; ZOOM = {}; liveCtx = null; showAlerts = showDetails = false; clearInterval(timer); Pos.open(id); Trade.open(id); PA.open(id); Snipe.open(id); SMC.open(id);
-  if (tg) { tg.BackButton.show(); tg.BackButton.onClick(symBack); }
+  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.show(); tg.BackButton.onClick(symBack); }
   liveDock = null; loadSymbol(); timer = setInterval(() => loadSymbol(), 3000);   // live: the chart refreshes every 3 s
 }
 // Back from a symbol page: to the Alerts / Radar tab, or to wherever it was opened from (the Combat Station sets symReturn).

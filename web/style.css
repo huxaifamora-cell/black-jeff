@@ -843,3 +843,10 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .sct-step input,.fsstep input{width:64px;height:30px;text-align:center;font:600 12px var(--mono);background:var(--inner);color:var(--fg);border:1px solid var(--edge);padding:0 4px;-moz-appearance:textfield}
 .fsstep input{background:transparent;border-color:#2a2e39;color:#d1d4dc;height:26px;width:56px}
 .sct-step input::-webkit-outer-spin-button,.sct-step input::-webkit-inner-spin-button,.fsstep input::-webkit-outer-spin-button,.fsstep input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+
+/* Watchlist tab under the tactical radar */
+.wlgo{display:flex;align-items:center;gap:10px;width:100%;margin:12px 0 4px;padding:12px 14px;border:1px solid var(--edge);background:var(--inner);color:var(--fg);font:700 16px var(--head);letter-spacing:1px;text-transform:uppercase;text-align:left}
+.wlgo svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.wlgo span{flex:1}
+.wlgo em{font:500 12px var(--mono);font-style:normal;color:var(--hint)}
+.wlgo i{font:400 22px/1 var(--mono);font-style:normal;color:var(--hint)}
