@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { C, H1, M5, defaultParams as P, findBos, markValid, marketStructure, orderBlock, obPair, poiFromOb, reclamation, findKls,
+import { C, H1, M5, defaultParams as P, findBos, markValid, marketStructure, orderBlock, obPair, poiFromOb, reclamationH1, reclamationM5, findKls,
   validateKls, klInvalidation, confirmations, qmlFor, advanced, evaluate, mirror, tradePlan, atr, lastDays, liquidityPoints, nearLiquidity, orderFlow, m5Poi, m5Obs, m5Reclamation } from '../server/engine.js';
 
 export function mk(segments, { start = 100, t0 = 0, step = 3600, wick = 0.1 } = {}) {
@@ -57,17 +57,28 @@ const h1From = (rows, t0 = 1000, k = null) => rows.map(([o, h, l, c], i) =>
   k === null ? C(t0 + i * H1, o, h, l, c) : C(t0 + i * H1, k - o, k - l, k - h, k - c));
 
 test('reclamation (H1), bullish and bearish', () => {
-  let r = reclamation(h1From(RECL), { dir: 1, lo: 100, hi: 104, bos_t: 0 }, P);
+  let r = reclamationH1(h1From(RECL), { dir: 1, lo: 100, hi: 104, bos_t: 0 }, P);
   assert.equal(r.last_complete, 1000 + 5 * H1);
-  r = reclamation(h1From(RECL, 1000, 204), { dir: -1, lo: 100, hi: 104, bos_t: 0 }, P);
+  r = reclamationH1(h1From(RECL, 1000, 204), { dir: -1, lo: 100, hi: 104, bos_t: 0 }, P);
   assert.equal(r.last_complete, 1000 + 5 * H1);
-  r = reclamation(h1From([...RECL.slice(0, 4), [104.5, 108, 104.2, 107.5], [107.5, 111, 107, 110.5]]), { dir: 1, lo: 100, hi: 104, bos_t: 0 }, P);
+  r = reclamationH1(h1From([...RECL.slice(0, 4), [104.5, 108, 104.2, 107.5], [107.5, 111, 107, 110.5]]), { dir: 1, lo: 100, hi: 104, bos_t: 0 }, P);
   assert.equal(r.last_complete, null); assert.equal(r.state, 3);
+});
+
+test('H1 and M5 reclamation are independent', () => {
+  // M5 completes its five steps while the H1 candles never reclaim: the M5 reclamation still completes, the H1 one stays empty.
+  const poi = { dir: 1, bos_t: 0 }, box = { lo: 100, hi: 104 }, T0 = 4000;
+  const flatH1 = h1From([[110, 111, 109, 110], [110, 111, 109, 110.5], [110.5, 111, 109.5, 110]]);
+  assert.equal(reclamationH1(flatH1, { dir: 1, lo: 100, hi: 104, bos_t: 0 }, P).last_complete, null);
+  assert.equal(m5Reclamation(m5From(RECL, T0), poi, box, P).complete_t, T0 + 5 * M5);
+  // and the other way round: H1 completes, M5 candles that never reclaim give no M5 reclamation
+  assert.equal(reclamationH1(h1From(RECL), { dir: 1, lo: 100, hi: 104, bos_t: 0 }, P).last_complete, 1000 + 5 * H1);
+  assert.equal(m5Reclamation(m5From(RECL.slice(0, 3), T0), poi, box, P).complete_t, null);
 });
 
 test('M5 reclamation entry: fires when step 5 completes, no pullback needed, type judged between step 4 and 5', () => {
   const poi = { dir: 1, bos_t: 0 }, box = { lo: 100, hi: 104 }, T0 = 4000;          // M5 candles must come after the H1 candle that made the POI
-  let r = reclamation(m5From(RECL, T0), { dir: 1, lo: 100, hi: 104, bos_t: 0 }, P, { from: 3599 });
+  let r = reclamationM5(m5From(RECL, T0), 1, box, 3599, P);
   assert.equal(r.last_step4, T0 + 4 * M5, 'step 4 time is remembered');
   // step 5 candle opens inside the box: its wick went into the box, so mitigated. The alert time is the close of step 5, and price never pulled back after it.
   let m = m5Reclamation(m5From(RECL, T0), poi, box, P);
