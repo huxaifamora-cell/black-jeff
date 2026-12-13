@@ -333,6 +333,8 @@ function chart(cv, s, tf, name) {
   const pad = (hi - lo) * .06; lo -= pad; hi += pad;
   { const off = (cv._panY || {})[tf] || 0; lo += off; hi += off; }              // dragged up / down: the price window moves by this much (double tap resets)
   if (main && cv._freeze) { lo = cv._freeze.lo; hi = cv._freeze.hi; }          // a position handle is being dragged: keep the price scale still
+  if (cv._extent) { const ex = cv._extent(); if (ex) { lo = Math.min(lo, ex[0] - (hi - lo) * .04); hi = Math.max(hi, ex[1] + (hi - lo) * .04); } }   // Combat Station cockpit: keep the order lines (SL / TP / entry) inside the chart
+  if (cv._frz) { lo = cv._frz.lo; hi = cv._frz.hi; }                              // Combat Station cockpit: a line is being dragged, keep the price scale still
   const LH = FS + 4, GAP = 1, TH = FS + 7;
   g.font = `${FS}px ${MONO}`;
   const tw = t => Math.ceil(g.measureText(t).width) + 10;
@@ -479,6 +481,7 @@ function chart(cv, s, tf, name) {
       g.textBaseline = 'alphabetic';
     } }
   cv._geom = { plotW, step, cs }; cv._ppx = (hi - lo) / Math.max(1, Hh - 14 - TOP);   // price per pixel, for the vertical drag
+  cv._map = { lo, hi, top: TOP, bot: Hh - 14, W, Hh, plotW }; if (cv._after) cv._after(g, cv._map);   // Combat Station cockpit: price <-> pixel map, and a hook to draw its order lines on top
   return { toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), xOf: X, step, lo, hi };
 }
 
