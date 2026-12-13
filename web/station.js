@@ -192,13 +192,16 @@ const Station = (() => {
   let ckHits = [], ckDrag = null, ckRefresh = null;
   const ckCv = () => document.getElementById('stChart');
   // ON-CHART TOOLS (price alert, position box, drawing tools): the same ones as the live symbol chart, started by holding the chart. They are keyed by the Deriv symbol that matches this
-  // instrument by name, so a box or alert made here also shows on that symbol's live page. An instrument Deriv does not have keeps its boxes under its own key; alerts and drawing tools need the Deriv symbol.
+  // instrument by name, so a box or alert made here also shows on that symbol's live page (Deriv, or the cTrader price source, checks them).
+  // An instrument with NO Deriv match keeps its boxes under 'stn:<id>' in this browser, and its price alerts and drawing tools are stored on the server under 'stn:<env>:<account>:<id>':
+  // the server then checks them against this account's cTrader price (server/stnwatch.js), also with the app closed.
   let dSyms = null;
   const ovKey = (id) => { const m = dSyms && dSyms.find((x) => sq(x.name) === sq(ins.name)); return m ? String(m.id) : 'stn:' + id; };
-  const ovStart = (key) => { Pos.open(key); PA.open(key); Snipe.open(key); SMC.open(key); };
+  const srvKey = (id) => { const m = dSyms && dSyms.find((x) => sq(x.name) === sq(ins.name)); const a = acctRow(); return m ? String(m.id) : `stn:${env}:${a ? a.id : ''}:${id}`; };
+  const ovStart = (key, sk) => { Pos.open(key); PA.open(sk); Snipe.open(sk); SMC.open(key); };
   async function ovOpen() {
-    const id = ins.id; ovStart(ovKey(id));
-    if (!dSyms) { try { dSyms = (await api('/api/symbols')).symbols || []; } catch { dSyms = []; } if (!ins || ins.id !== id || !ckCv()) return; ovStart(ovKey(id)); ckPaint(); }
+    const id = ins.id; ovStart(ovKey(id), srvKey(id));
+    if (!dSyms) { try { dSyms = (await api('/api/symbols')).symbols || []; } catch { dSyms = []; } if (!ins || ins.id !== id || !ckCv()) return; ovStart(ovKey(id), srvKey(id)); ckPaint(); }
   }
   // SINGLE CLICK TRADING (its own switch in the cockpit): with it ON, SELL / BUY send a market order at once, with the lots chosen here (the symbol's minimum until you change it), no stops and no confirmation.
   let sctOn = ls.get('bj_stn_sct') === '1', sctNote = '', sctBusy = false, sctTimer = null, fsDraw = null; const sctD = {};
