@@ -581,7 +581,7 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .cs-side{font:700 12px var(--mono);padding:3px 8px}.cs-side.b{background:#1f3a14;color:var(--up);border:1px solid #3e6a25}.cs-side.s{background:#40201a;color:var(--down);border:1px solid #7a3a2a}
 .cs-quote{margin:8px 0;padding:8px 10px;border-left:3px solid var(--tan);background:#1f2a17;font-style:italic;font-size:14px}
 
-/* ---------------------------------------------------------------- COMBAT STATION (Terminal > Combat Station, web/station.js): same camo, tan edges and gold accents as the rest */
+/* ---------------------------------------------------------------- COCKPIT (Terminal > Cockpit, web/station.js): same camo, tan edges and gold accents as the rest */
 .sttrade{margin-left:auto;padding:5px 12px;font-size:13px;letter-spacing:2px}
 .st-acct{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 10px;padding:18px 10px 8px;background:var(--card);border:1px solid var(--edge)}
 .st-acct:before{content:"";position:absolute;left:-1px;right:-1px;top:-1px;height:8px;border-radius:3px 3px 0 0;background:var(--camo) 0 0/200px 160px repeat}
@@ -716,7 +716,7 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .tr .btn.sm{padding:7px 14px;font-size:14px;min-height:38px}
 .tr .btn.danger{background:#5a2316;border-color:var(--down);color:#ffd9cf}
 
-/* ---------------------------------------------------------------- COMBAT STATION redesign: hex Arsenal, cockpit Intel, gauge Operations, dog-tag Service profile */
+/* ---------------------------------------------------------------- COCKPIT redesign: hex Arsenal, cockpit Intel, gauge Operations, dog-tag Service profile */
 /* Arsenal: the honeycomb of categories */
 .hx-svg{display:block;width:100%;margin:0 0 6px}
 .hx{cursor:pointer;-webkit-tap-highlight-color:transparent}.hx:active polygon{fill-opacity:.5}
@@ -827,7 +827,7 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .fslist i{width:16px;font-style:normal;color:#22ab5b}
 .fslist p{margin:14px 18px;color:#aaa}
 
-/* single click trading: the ON / OFF switch, the lots stepper and the note (Live Symbol bar, Combat Station cockpit, full screen dock) */
+/* single click trading: the ON / OFF switch, the lots stepper and the note (Live Symbol bar, Cockpit, full screen dock) */
 .tr-sct{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
 .tr-sct>button{border:1px solid var(--edge);background:var(--inner);color:var(--fg);padding:6px 12px;font:500 12px var(--mono);letter-spacing:.5px}
 .tr-sct>button.on{background:var(--chipbg);border-color:var(--tan);color:var(--chipfg)}

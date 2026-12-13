@@ -1,4 +1,4 @@
-// COMBAT STATION (Terminal > Combat Station): place buy / sell trades on your own linked cTrader account, from the bot's setups or by hand.
+// COCKPIT (Terminal > Cockpit): place buy / sell trades on your own linked cTrader account, from the bot's setups or by hand.
 // Four tabs, named like the rest of the app:  ARSENAL (instruments + live prices + the order ticket)  ·  INTEL (chart + a small market analysis, the SORK page for symbols the bot reads)
 // ·  OPERATIONS (open positions, pending orders, history)  ·  SERVICE PROFILE (your cTrader account figures and link).
 // Everything real happens on the server (server/ctraderdesk.js): this file only draws screens and asks. Uses api(), esc(), chart(), openSymbol(), setTab(), tg and CTraderAcct from the other files (called later, so load order does not matter).
@@ -42,7 +42,7 @@ const Station = (() => {
   const tell = (t) => { flashMsg = t; const el = document.getElementById('stMsg'); if (el) { el.textContent = t; el.style.display = t ? '' : 'none'; } };
   const acctRow = () => { const a = ((st && st.accounts) || []).filter((x) => x.live === (env === 'live')); return a.find((x) => String(x.id) === String(acct)) || a[0] || null; };
   const canTrade = () => !!(st && st.canTrade);
-  const unlinked = () => `<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to use the Combat Station. You sign in on cTrader's own page. To place trades, link with the trading permission.</p><div class="row"><button class="btn" data-go="profile">OPEN SERVICE PROFILE</button></div></div>`;
+  const unlinked = () => `<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to use the Cockpit. You sign in on cTrader's own page. To place trades, link with the trading permission.</p><div class="row"><button class="btn" data-go="profile">OPEN SERVICE PROFILE</button></div></div>`;
   const wireGo = (root) => root.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => go(b.dataset.go));
 
   // ---- Telegram's back button: only while the order ticket (or the instrument picker) is open
@@ -575,7 +575,7 @@ const Station = (() => {
     return `<svg class="dt-svg" viewBox="0 0 380 176" role="img" aria-label="Account dog tags"><path class="dt-chain" d="M100 6 Q190 52 280 6"/>${tag(22, 34, -4, t1)}${tag(200, 38, 3, t2)}</svg>`;
   }
   async function drawProfile(my) {
-    if (!st.linked) { body().innerHTML = `${tagsSvg(null, false)}<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to trade from the Combat Station.</p><div class="row"><button class="btn" id="prSet">LINK CTRADER</button></div></div>`; document.getElementById('prSet').onclick = openSettings; return; }
+    if (!st.linked) { body().innerHTML = `${tagsSvg(null, false)}<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to trade from the Cockpit.</p><div class="row"><button class="btn" id="prSet">LINK CTRADER</button></div></div>`; document.getElementById('prSet').onclick = openSettings; return; }
     const a = acctRow(), live = env === 'live';
     body().innerHTML = `<div id="prTags">${tagsSvg(a, true)}</div>${a ? '' : `<p class="small st-lab" style="text-align:center">No ${env} account on this login.</p>`}
       <div class="st-sw" role="group" aria-label="Demo or live"><button data-e="demo" class="${live ? '' : 'on'}">DEMO</button><button data-e="live" class="${live ? 'on' : ''}">LIVE</button></div>

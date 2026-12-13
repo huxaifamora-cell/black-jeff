@@ -22,7 +22,7 @@ document.getElementById('tabs').addEventListener('click', e => {
   if (b.dataset.tab === 'copy') termSub = null;   // tapping Terminal always opens the Terminal page first; no sub-menu opens until one is picked
   setTab(b.dataset.tab);
 });
-// PAGE NAV: a page (the Combat Station is the first) puts ITS OWN menu on the bottom bar, in the place of the main menu, while it is open.
+// PAGE NAV: a page (the Cockpit is the first) puts ITS OWN menu on the bottom bar, in the place of the main menu, while it is open.
 // PageNav.set(items [key, label, svg paths], activeKey, pick(key), exit {label, go}) draws it; PageNav.clear() brings the main menu back (setTab and every unmount do this).
 const PageNav = (() => {
   const nav = document.getElementById('tabs'), main = nav.innerHTML; let h = null;
@@ -126,12 +126,12 @@ function openSymbol(id) {
   if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.show(); tg.BackButton.onClick(symBack); }
   liveDock = null; loadSymbol(); timer = setInterval(() => loadSymbol(), 3000);   // live: the chart refreshes every 3 s
 }
-// Back from a symbol page: to the Alerts / Radar tab, or to wherever it was opened from (the Combat Station sets symReturn).
+// Back from a symbol page: to the Alerts / Radar tab, or to wherever it was opened from (the Cockpit sets symReturn).
 function symBack() {
   if (symReturn) { const f = symReturn; symReturn = null; clearInterval(timer); current = null; liveCtx = null; if (tg) tg.BackButton.hide(); f(); return; }
   setTab(tab === 'alerts' ? 'alerts' : 'symbols');
 }
-// TRADE on a symbol page: open this instrument's cockpit chart (Intel) in the Combat Station.
+// TRADE on a symbol page: open this instrument's cockpit chart (Intel) in the Cockpit.
 function symTrade(v) {   // the cockpit opens, no ticket and nothing pre-filled
   Station.queue(v.name); termSub = 'station'; symReturn = null; clearInterval(timer); current = null; liveCtx = null; setTab('copy');
 }
@@ -183,7 +183,7 @@ function symAlerts(alerts) {
 }
 function drawSymbol(v, alerts) {
   const s = v.state, d = s ? s.digits : 3;
-  let h = `<div class="row"><button class="back" id="back">&#8249; ${esc(v.short)}</button><span class="px" id="lvPx">${s && s.price != null ? N(s.price, d) : ''}</span>${arrow(s && s.s ? s.s.trend : null)}<button class="btn sttrade" id="stTrade" title="Open the order ticket in the Combat Station">TRADE</button></div>`;
+  let h = `<div class="row"><button class="back" id="back">&#8249; ${esc(v.short)}</button><span class="px" id="lvPx">${s && s.price != null ? N(s.price, d) : ''}</span>${arrow(s && s.s ? s.s.trend : null)}<button class="btn sttrade" id="stTrade" title="Open the order ticket in the Cockpit">TRADE</button></div>`;
   if (!v.available) h += '<p class="down">This symbol was not found on Deriv, so it is not monitored.</p>';
   const goBack = symBack;
   if (!s) { view.innerHTML = h + '<p class="mut">Waiting for the first data...</p>'; document.getElementById('back').onclick = goBack; document.getElementById('stTrade').onclick = () => symTrade(v); return; }
@@ -326,7 +326,7 @@ function fsDockBuild(box, o) {
   function sheet(rows, pick) {
     const old = box.querySelector('.fssheet'); if (old) old.remove();
     const el = document.createElement('div'); el.className = 'fssheet';
-    el.innerHTML = `<div class="fslist" role="listbox">${rows.map(([k, n, on]) => `<button type="button" role="option" aria-selected="${on}" data-k="${k}"><i>${on ? '&#10003;' : ''}</i>${esc(n)}</button>`).join('') || '<p>No favourites to show here. Star a symbol in the Combat Station to add it.</p>'}</div>`;
+    el.innerHTML = `<div class="fslist" role="listbox">${rows.map(([k, n, on]) => `<button type="button" role="option" aria-selected="${on}" data-k="${k}"><i>${on ? '&#10003;' : ''}</i>${esc(n)}</button>`).join('') || '<p>No favourites to show here. Star a symbol in the Cockpit to add it.</p>'}</div>`;
     el.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b && e.target !== el) return; el.remove(); if (b) pick(b.dataset.k); };   // tap outside the list to close
     box.appendChild(el);
   }
@@ -353,7 +353,7 @@ function fsDockBuild(box, o) {
   draw(); return draw;
 }
 
-// the live symbol page's controls. Favourites are the ones starred in the Combat Station, limited to the symbols this page can show.
+// the live symbol page's controls. Favourites are the ones starred in the Cockpit, limited to the symbols this page can show.
 let liveDock = null;
 const liveDockDraw = () => { if (liveDock) liveDock(); };
 function liveDockBuild(box, v) {
@@ -428,7 +428,7 @@ const fsHeight = box => {
   if (b) b.style.bottom = (22 + dock + parseFloat(c.paddingBottom)) + 'px';          // the button stays above the dock
   return Math.max(200, box.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) - dock);
 };
-// The chart on screen: the live symbol chart, or the Combat Station chart. The on-chart tools (Pos, PA, Snipe) find their canvas through this.
+// The chart on screen: the live symbol chart, or the Cockpit chart. The on-chart tools (Pos, PA, Snipe) find their canvas through this.
 const chartCv = () => document.getElementById('chart') || document.getElementById('stChart');
 function chart(cv, s, tf, name) {
   if (cv.id === 'stChart' || cv.id === 'chart') bindZoom(cv);
@@ -453,8 +453,8 @@ function chart(cv, s, tf, name) {
   const pad = (hi - lo) * .06; lo -= pad; hi += pad;
   { const off = (cv._panY || {})[tf] || 0; lo += off; hi += off; }              // dragged up / down: the price window moves by this much (double tap resets)
   if (ovl && cv._freeze) { lo = cv._freeze.lo; hi = cv._freeze.hi; }          // a position handle is being dragged: keep the price scale still
-  if (cv._extent) { const ex = cv._extent(); if (ex) { lo = Math.min(lo, ex[0] - (hi - lo) * .04); hi = Math.max(hi, ex[1] + (hi - lo) * .04); } }   // Combat Station cockpit: keep the order lines (SL / TP / entry) inside the chart
-  if (cv._frz) { lo = cv._frz.lo; hi = cv._frz.hi; }                              // Combat Station cockpit: a line is being dragged, keep the price scale still
+  if (cv._extent) { const ex = cv._extent(); if (ex) { lo = Math.min(lo, ex[0] - (hi - lo) * .04); hi = Math.max(hi, ex[1] + (hi - lo) * .04); } }   // Cockpit: keep the order lines (SL / TP / entry) inside the chart
+  if (cv._frz) { lo = cv._frz.lo; hi = cv._frz.hi; }                              // Cockpit: a line is being dragged, keep the price scale still
   const LH = FS + 4, GAP = 1, TH = FS + 7;
   g.font = `${FS}px ${MONO}`;
   const tw = t => Math.ceil(g.measureText(t).width) + 10;
@@ -544,7 +544,7 @@ function chart(cv, s, tf, name) {
     g.fillStyle = trCol; g.fillText(trTxt, t.x + 7, t.y + t.h / 2 + .5); }
     g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`; }
   if (ovl) { const E = { marks: new Set(marks.map(o => o.t + '|' + o.label)), W, Hh, FS, LH, TH, MONO, plotW, axisX, step, ivl, cs0: cs[0][0], lo, hi, TOP, tf, taken, tw, Y, digits: s.digits ?? 3, price: s.price, last: cs[cs.length - 1][4], atr: s.atr,
-    rrPlan: s.k && s.k.active && s.k.active.plan && s.k.active.plan.rr, toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), toTime: x => Math.round(cs[0][0] + (x - step / 2) / step * ivl) }; if (main) SMC.draw(g, cv, E); Pos.draw(g, cv, E); if (main) Trade.draw(g, cv, E); Snipe.draw(g, cv, E); PA.draw(g, cv, E); }   // the Combat Station chart gets the position box, price alert and drawing tools (its own order lines are drawn by station.js)
+    rrPlan: s.k && s.k.active && s.k.active.plan && s.k.active.plan.rr, toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), toTime: x => Math.round(cs[0][0] + (x - step / 2) / step * ivl) }; if (main) SMC.draw(g, cv, E); Pos.draw(g, cv, E); if (main) Trade.draw(g, cv, E); Snipe.draw(g, cv, E); PA.draw(g, cv, E); }   // the Cockpit chart gets the position box, price alert and drawing tools (its own order lines are drawn by station.js)
   const free = r => !taken.some(t => hit(r, t)) && !solid.some(t => hit(r, t));
   const place = (l, w) => {
     const bandTop = 4, ys = [];
@@ -613,7 +613,7 @@ function chart(cv, s, tf, name) {
       g.textBaseline = 'alphabetic';
     } }
   cv._geom = { plotW, step, cs }; cv._ppx = (hi - lo) / Math.max(1, Hh - 14 - TOP);   // price per pixel, for the vertical drag
-  cv._map = { lo, hi, top: TOP, bot: Hh - 14, W, Hh, plotW }; if (cv._after) cv._after(g, cv._map);   // Combat Station cockpit: price <-> pixel map, and a hook to draw its order lines on top
+  cv._map = { lo, hi, top: TOP, bot: Hh - 14, W, Hh, plotW }; if (cv._after) cv._after(g, cv._map);   // Cockpit: price <-> pixel map, and a hook to draw its order lines on top
   return { toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), xOf: X, step, lo, hi };
 }
 
@@ -726,14 +726,14 @@ const BAR_TAB_ICON = {   // Posts = field radio mast (orders broadcast from comm
 };
 let bLinks = null;   // the channel / group links (fetched once)
 const BAR_GUIDE_ICON = '<path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2zM4 21V5"/>';
-// The Terminal tab (web/copy.js and web/station.js) opens on its own page first, then has exactly two sub-menus: Combat Station (your own trades from the bot) and Copy Trading. Going back from either one returns to the Terminal page.
+// The Terminal tab (web/copy.js and web/station.js) opens on its own page first, then has exactly two sub-menus: Cockpit (your own trades from the bot) and Copy Trading. Going back from either one returns to the Terminal page.
 // The sub-menu is only shown on the Copy home (not inside a Copy flow, where the screen has its own back button).
 const TERM_SUBS = [
-  ['station', 'Combat station', '<path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="3.5"/><path d="M6 6l2 2M18 6l-2 2M6 18l2-2M18 18l-2-2"/>'],
+  ['station', 'Cockpit', '<path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="3.5"/><path d="M6 6l2 2M18 6l-2 2M6 18l2-2M18 18l-2-2"/>'],
   ['copy', 'Copy trading', '<circle cx="12" cy="12" r="1.6"/><path d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/><path transform="rotate(120 12 12)" d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/><path transform="rotate(240 12 12)" d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/>'],
 ];
 function renderCopyOps() {
-  // The Terminal page comes first: two doors, Combat station and Copy trading. Nothing opens until the person picks one (termSub is null here).
+  // The Terminal page comes first: two doors, Cockpit and Copy trading. Nothing opens until the person picks one (termSub is null here).
   if (!termSub) {
     CopyTab.unmount(); Station.unmount(); PageNav.clear();
     const door = ([k, name, ic], desc) => `<button class="cs-tile" data-k="${k}"><span class="cs-ib"><span><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span></span><span class="cs-tx"><b>${name}</b><span>${desc}</span></span><svg class="cs-i cs-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`;
@@ -741,7 +741,7 @@ function renderCopyOps() {
     view.querySelectorAll('.cs-tile').forEach(b => b.onclick = () => { termSub = b.dataset.k; renderCopyOps(); });
     return;
   }
-  // Copy trading / Combat station sit on the bottom bar. Inside the station, its own four tabs take over (its first button comes back to the Terminal page).
+  // Copy trading / Cockpit sit on the bottom bar. Inside the station, its own four tabs take over (its first button comes back to the Terminal page).
   subNav(TERM_SUBS, termSub, k => { if (termSub === k) return; termSub = k; CopyTab.unmount(); Station.unmount(); renderCopyOps(); });
   view.innerHTML = '<div id="chost"></div>';
   const host = document.getElementById('chost');

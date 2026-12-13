@@ -1,10 +1,10 @@
 // TRADE ON THE CHART: buy / sell the symbol you are looking at, with draggable stop loss and take profit lines, and your open trades drawn on the chart.
 //
-//  Uses the same cTrader link and server routes as the Combat Station (/api/station/*), so nothing new is needed on the server.
+//  Uses the same cTrader link and server routes as the Cockpit (/api/station/*), so nothing new is needed on the server.
 //  1. Tap BUY or SELL under the chart. A draft appears: the live price, a red STOP LOSS line and a green TAKE PROFIT line. Drag the lines (tag on the line, or the price tag on the right edge).
 //  2. Tap PLACE. The trade opens at market with those stops (you confirm first, the account is shown: DEMO or LIVE).
 //  3. An open trade stays on the chart: a triangle on the candle where it was opened, a blue entry line with the profit / loss, and its SL / TP lines. Drag SL or TP and the change is sent to cTrader when you let go.
-//     Pending orders (limit / stop placed in the Combat Station) show too; drag their price, SL or TP. A trade without a stop shows +SL / +TP: tap it, then drag the line.
+//     Pending orders (limit / stop placed in the Cockpit) show too; drag their price, SL or TP. A trade without a stop shows +SL / +TP: tap it, then drag the line.
 //  Trades closed in the last 7 days stay as markers: a triangle where it opened, a dot where it closed, a dotted line between and the result.
 //  Closing a trade or cancelling an order: the buttons in the list under the chart.
 //
@@ -159,13 +159,13 @@ const Trade = (() => {
   }
   function html() {
     if (status === 'loading') return '<p class="small tr-line">Trading: connecting to your cTrader account...</p>';
-    if (status === 'unlinked') return `<div class="tr-box"><p class="small">Link your cTrader account to buy and sell right on the chart.</p><button class="btn sm" data-t="station">OPEN COMBAT STATION</button></div>`;
+    if (status === 'unlinked') return `<div class="tr-box"><p class="small">Link your cTrader account to buy and sell right on the chart.</p><button class="btn sm" data-t="station">OPEN COCKPIT</button></div>`;
     if (status === 'missing') return `<p class="small tr-line">${esc(name)} is not offered on your ${env} cTrader account, so it cannot be traded from here.</p>`;
     if (status === 'error') return `<p class="small down tr-line">${esc(note || 'Trading is not available right now.')}</p>`;
     const a = acctRow(), ro = readOnly(), d = ins, side = draft && draft.side, liveEnv = env === 'live';
     let h = `<div class="tr-head"><span class="st-env${liveEnv ? ' live' : ''}">${liveEnv ? 'LIVE' : 'DEMO'}</span><span class="small">${a ? esc(a.broker || 'cTrader') + ' &middot; ' + esc(a.login) + (a.balance !== undefined ? ' &middot; ' + Number(a.balance).toFixed(2) + (a.currency ? ' ' + esc(a.currency) : '') : '') : 'no ' + env + ' account'}</span></div>`;
     if (liveEnv) h += `<p class="st-warn tr-line">${live() ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>`;
-    else if (ro) h += '<p class="small tr-line">Read-only link: you can see prices and trades, but not trade. Allow trading in the Combat Station (Service profile).</p>';
+    else if (ro) h += '<p class="small tr-line">Read-only link: you can see prices and trades, but not trade. Allow trading in the Cockpit (Service profile).</p>';
     h += `<div class="tr-sct"><button type="button" class="${sctOn ? 'on' : ''}" data-t="sct" aria-pressed="${sctOn}">SINGLE CLICK TRADING: ${sctOn ? 'ON' : 'OFF'}</button>${sctOn ? `<small>${liveEnv ? 'LIVE: ' : ''}a tap on BUY or SELL sends a ${lots} lot market order at once.</small>` : ''}</div>`;
     h += `<div class="st-px2 tr-px"><button class="st-sell${side === 'SELL' ? ' on' : ''}" data-t="SELL"${ro ? ' disabled' : ''}><small>SELL</small><b id="trBid">${quote ? fmt(quote.bid) : '-'}</b></button>
       <label class="tr-lots"><small>LOTS</small><span class="st-stp"><button type="button" data-l="-1" aria-label="Less">&minus;</button><input id="trLots" type="number" inputmode="decimal" step="${d.stepLots}" value="${lots}"><button type="button" data-l="1" aria-label="More">+</button></span></label>

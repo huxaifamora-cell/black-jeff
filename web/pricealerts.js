@@ -14,7 +14,7 @@ const PA = (() => {
   let sym = null, items = [], panel = false, draft = null, drag = null, tap = null, lastLoad = 0, digits = 2, note = '';
   let qd = null, qt = null, qm = null, qNote = '', qTimer = null, hold = null;   // qm = what the held line becomes: null (not chosen yet: the three chips show), 'alert' (price alert), 'plan' (position box) or 'snipe' (drawing tools); qt = time under the finger                        // quick alert: price of the line made by holding the chart, its message, the hold timer
 
-  const canvas = () => chartCv();                                          // the live symbol chart, or the Combat Station chart
+  const canvas = () => chartCv();                                          // the live symbol chart, or the Cockpit chart
   const redraw = () => { const cv = canvas(), c = cv && cv._ctx; if (c) chart(cv, c.s, c.tf, c.name); };
   const env = () => { const cv = canvas(); return cv && cv._pa && cv._pa.env; };
   const live = () => { const E = env(); return E ? (E.price ?? E.last) : NaN; };

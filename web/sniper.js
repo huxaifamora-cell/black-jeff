@@ -13,7 +13,7 @@ const Snipe = (() => {
   const COL = { ind: '#FFFFFF', dis: '#F5D547' }, NAME = { ind: 'IDM', dis: 'DISR' }, num = Number.isFinite;
   let lastHold = null, sym = null, flow = null, suggest = null, panel = false, draft = null, drag = null, lastLoad = 0, digits = 2, note = '', busy = false, noteTimer = null;
 
-  const canvas = () => chartCv();                                          // the live symbol chart, or the Combat Station chart
+  const canvas = () => chartCv();                                          // the live symbol chart, or the Cockpit chart
   const redraw = () => { const cv = canvas(), c = cv && cv._ctx; if (c) chart(cv, c.s, c.tf, c.name); };
   const env = () => { const cv = canvas(); return cv && cv._sn && cv._sn.env; };
   const fmt = v => num(v) ? v.toFixed(digits) : '';

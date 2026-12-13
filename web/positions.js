@@ -32,7 +32,7 @@ const Pos = (() => {
   const work = () => cur() || draft;                                   // the plan the card is showing: the selected box, else the new-plan draft
   const riskOf = p => Math.abs(p.entry - p.sl), rewardOf = p => Math.abs(p.tp - p.entry);
   const rrOf = p => rewardOf(p) / riskOf(p);
-  const canvas = () => chartCv();                                          // the live symbol chart, or the Combat Station chart
+  const canvas = () => chartCv();                                          // the live symbol chart, or the Cockpit chart
   const env = () => { const cv = canvas(); return cv && cv._pos && cv._pos.env; };
   const redraw = () => { const cv = canvas(), c = cv && cv._ctx; if (c) chart(cv, c.s, c.tf, c.name); };
 
@@ -258,5 +258,5 @@ const Pos = (() => {
 
   const isOpen = () => panel;
   const close = () => { panel = false; sync(); };
-  return { open, isOpen, close, fromHold, toolsHtml, bind, sync, extent, draw, down, move, up, hover, near, current: cur };   // current: the selected plan box (the Combat Station reads it)
+  return { open, isOpen, close, fromHold, toolsHtml, bind, sync, extent, draw, down, move, up, hover, near, current: cur };   // current: the selected plan box (the Cockpit reads it)
 })();
