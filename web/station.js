@@ -231,33 +231,17 @@ const Station = (() => {
   const ckPx = (p) => { const f = (x) => fx(x, intel ? intel.digits : (tk && tk.d ? tk.d.digits : undefined)), b = document.getElementById('ckBid'), a = document.getElementById('ckAsk'); if (p && b && a) { b.textContent = f(p.bid); a.textContent = f(p.ask); }
     const fb = document.getElementById('fsBid'), fa = document.getElementById('fsAsk'); if (p && fb && fa) { fb.textContent = f(p.bid); fa.textContent = f(p.ask); } };
 
-  // ---- full screen cockpit: a symbol pill (favourites), a timeframe pill, and the SELL / BUY buzzers, which can be shown or hidden
-  let fsBuzz = ls.get('bj_stn_fsbz') !== '0';
+  // ---- full screen cockpit controls (the shared fsDockBuild in app.js)
   function fsDock(box) {
-    const s = ins, q0 = quotes[s.id], f = (x) => (q0 ? fx(x, intel ? intel.digits : undefined) : '-');
-    const dock = document.createElement('div'); dock.className = 'fsdock'; box.appendChild(dock);
-    const draw = () => {
-      dock.innerHTML = `<div class="fspills"><button type="button" class="fspill" data-fs="sym"><span>${esc(s.name)}</span> &rsaquo;</button><button type="button" class="fspill" data-fs="tf">${itf}</button><button type="button" class="fspill" data-fs="bz" aria-pressed="${fsBuzz}">${fsBuzz ? 'Hide' : 'Show'} buy / sell</button></div>`
-        + (!fsBuzz ? '' : !canTrade() ? '<p class="small st-ro">Read-only link: trading is not allowed.</p>'
-          : `<div class="ck-fly"><button type="button" class="bz sell" data-fsq="SELL" aria-label="Sell"><span class="bz-dome"></span><span class="bz-t"><small>SELL</small><b id="fsBid">${f(q0 && q0.bid)}</b></span></button><button type="button" class="bz buy" data-fsq="BUY" aria-label="Buy"><span class="bz-t"><small>BUY</small><b id="fsAsk">${f(q0 && q0.ask)}</b></span><span class="bz-dome"></span></button></div>`);
-      dock.querySelector('[data-fs="bz"]').onclick = () => { fsBuzz = !fsBuzz; ls.set('bj_stn_fsbz', fsBuzz ? '1' : '0'); draw(); fsRedraw(); };
-      dock.querySelector('[data-fs="tf"]').onclick = () => sheet(TFS.map((t) => [t, t.toUpperCase(), t === itf]), (t) => { itf = t; ls.set('bj_stn_tf', itf); intel = null; go('intel'); });
-      dock.querySelector('[data-fs="sym"]').onclick = async () => {
-        try { await ensureList(); } catch (e) { return tell(e.message); }
-        const rows = favs.map((id) => list.symbols.find((x) => x.id === id)).filter(Boolean);
-        sheet(rows.map((x) => [x.id, x.name, x.id === s.id]), (id) => { const n = rows.find((x) => String(x.id) === id); if (n.id === s.id) return; ins = n; intel = null; tk = null; unbindBack(); go('intel'); },
-          'No favourites yet. Star a symbol to add it here.');
-      };
-      // a buzzer opens the order ticket, which lives under the chart: leave full screen for it. Nothing is sent without SEND and the confirmation.
-      dock.querySelectorAll('[data-fsq]').forEach((b) => b.onclick = () => { try { window.Telegram.WebApp.HapticFeedback.impactOccurred('heavy'); } catch { /* not in Telegram */ } fsExit(); openTicket(s, { side: b.dataset.fsq }); });
-    };
-    function sheet(rows, pick, empty) {
-      const el = document.createElement('div'); el.className = 'fssheet';
-      el.innerHTML = `<div class="fslist" role="listbox">${rows.map(([k, n, on]) => `<button type="button" role="option" aria-selected="${on}" data-k="${k}"><i>${on ? '&#10003;' : ''}</i>${esc(n)}</button>`).join('') || `<p>${empty}</p>`}</div>`;
-      el.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b && e.target !== el) return; el.remove(); if (b) pick(b.dataset.k); };   // tap outside the list to close
-      box.appendChild(el);
-    }
-    draw();
+    const s = ins, f = (x) => fx(x, intel ? intel.digits : undefined);
+    fsDockBuild(box, {
+      name: () => s.name, tf: () => itf, tfs: TFS,
+      pickTf: (t) => { itf = t; ls.set('bj_stn_tf', itf); intel = null; go('intel'); },
+      symbols: async () => { await ensureList(); return favs.map((id) => list.symbols.find((x) => x.id === id)).filter(Boolean).map((x) => [x.id, x.name, x.id === s.id]); },
+      pickSym: (id) => { const n = list.symbols.find((x) => String(x.id) === id); if (!n || n.id === s.id) return; ins = n; intel = null; tk = null; unbindBack(); go('intel'); },
+      quote: () => { const q0 = quotes[s.id]; return !canTrade() ? { msg: 'Read-only link: trading is not allowed.' } : { bid: q0 ? f(q0.bid) : '-', ask: q0 ? f(q0.ask) : '-' }; },
+      trade: (side) => openTicket(s, { side }),
+    });
   }
 
   async function drawIntel(my) {

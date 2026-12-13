@@ -93,6 +93,7 @@ const Trade = (() => {
     try {
       const r = await api(url('quotes', { ids: String(ins.id) })), q = (r.quotes || {})[ins.id]; if (!q || !alive(my)) return;
       quote = q; const b = document.getElementById('trBid'), a = document.getElementById('trAsk'); if (b) b.textContent = fmt(q.bid); if (a) a.textContent = fmt(q.ask);
+      const fb = document.getElementById('fsBid'), fa = document.getElementById('fsAsk'); if (fb) fb.textContent = fmt(q.bid); if (fa) fa.textContent = fmt(q.ask);
       if (draft && !drag) redraw();
     } catch { /* next tick */ }
   }
@@ -164,7 +165,13 @@ const Trade = (() => {
     if (draft.ttp) s += ` &middot; trailing TP ${draft.ttp.toFixed(2)}% after ${money2(draft.ttpAt || 0)}`;
     return s;
   }
+  // for the full screen chart's buzzers: the live prices, or why this symbol cannot be traded right now
+  function quoteText() {
+    if (status !== 'ready') return { msg: status === 'unlinked' ? 'Link your cTrader account to trade.' : status === 'missing' ? `${name} is not offered on your ${env} cTrader account.` : status === 'error' ? note || 'Trading is not available right now.' : 'Connecting to cTrader...' };
+    return readOnly() ? { msg: env === 'live' && !live() ? 'LIVE is view-only here.' : 'Read-only link: trading is not allowed.' } : { bid: quote ? fmt(quote.bid) : '-', ask: quote ? fmt(quote.ask) : '-' };
+  }
   function render() {
+    if (typeof liveDockDraw === 'function') liveDockDraw();
     const el = document.getElementById('trBar'); if (!el) return;
     const f = document.activeElement; if (f && f.tagName === 'INPUT' && el.contains(f)) return;      // do not pull the keyboard away while the lots are typed
     el.innerHTML = html();
@@ -456,5 +463,5 @@ const Trade = (() => {
     return sent(label, () => post('amend-order', { orderId: t.id, [k]: null }), `${label[0].toUpperCase() + label.slice(1)} removed.`);
   }
 
-  return { open, barHtml, bind, extent, draw, down, move, up, hover, near };
+  return { open, quote: quoteText, arm, barHtml, bind, extent, draw, down, move, up, hover, near };
 })();

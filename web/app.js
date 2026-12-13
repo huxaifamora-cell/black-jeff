@@ -121,7 +121,7 @@ async function renderSymbols() {
 function openSymbol(id) {
   Radar.unmount(); current = id; tf = 'h1'; ZOOM = {}; liveCtx = null; showAlerts = showDetails = false; clearInterval(timer); Pos.open(id); Trade.open(id); PA.open(id); Snipe.open(id); SMC.open(id);
   if (tg) { tg.BackButton.show(); tg.BackButton.onClick(symBack); }
-  loadSymbol(); timer = setInterval(loadSymbol, 3000);          // live: the chart refreshes every 3 s
+  liveDock = null; loadSymbol(); timer = setInterval(loadSymbol, 3000);          // live: the chart refreshes every 3 s
 }
 // Back from a symbol page: to the Alerts / Radar tab, or to wherever it was opened from (the Combat Station sets symReturn).
 function symBack() {
@@ -137,11 +137,14 @@ let liveCtx = null;                                   // {id, tf, sig} of the pa
 async function loadSymbol() {
   if (!current || loadSymbol.busy) return;
   const live = !!(liveCtx && liveCtx.id === current && document.getElementById('chart'));
+  const id = current;
   loadSymbol.busy = true;
   try {
-    const v = await api('/api/symbol/' + current + '?live=1');
+    const v = await api('/api/symbol/' + id + '?live=1');
+    if (id !== current) return;                                     // switched symbol while this loaded: never draw (or trade) the old one
     if (live && v.state && liveUpdate(v)) return;                  // nothing but price and candles changed
-    const al = await api('/api/alerts?symbol=' + current + '&limit=40').catch(() => ({ alerts: [] }));
+    const al = await api('/api/alerts?symbol=' + id + '&limit=40').catch(() => ({ alerts: [] }));
+    if (id !== current) return;
     drawSymbol(v, al.alerts);
   } catch (e) { if (!live) view.innerHTML = `<p class="down">${esc(e.message)}</p>`; }
   finally { loadSymbol.busy = false; }
@@ -192,7 +195,7 @@ function drawSymbol(v, alerts) {
     ${SMC.barHtml()}<canvas id="chart"></canvas><div class="small"><span class="livedot"></span>LIVE &middot; updated <span id="lvUp">${T(s.updated)}</span> &middot; hold the chart: price alert, position box or draw</div>${Trade.barHtml()}` + menu +
     (showDetails ? `<div class="dtl"><div class="small">${done} of 4 steps cleared. ${nextWp ? `Next: <span class="px">${nextWp.k}</span> &middot; ${esc(nextWp.text)}` : 'All steps cleared.'}</div><div class="rts">${stp}</div>` + cards(s, d) + `</div>` : '') +
     (showAlerts ? `<h3>Alerts for this symbol</h3>` + symAlerts(alerts) + `<div class="row"><button class="btn" id="mute">Mute alerts for this symbol</button></div>` : '');
-  view.innerHTML = h; Pos.bind(); Trade.bind({ name: v.name, openStation: () => symTrade(v) }); PA.bind(); Snipe.bind(); SMC.bind();
+  view.innerHTML = h; liveDock = null; document.getElementById('chart')._fsui = (box) => liveDockBuild(box, v); Pos.bind(); Trade.bind({ name: v.name, openStation: () => symTrade(v) }); PA.bind(); Snipe.bind(); SMC.bind();
   document.getElementById('back').onclick = goBack; document.getElementById('stTrade').onclick = () => symTrade(v);
   const redraw = () => chart(document.getElementById('chart'), s, tf, v.short);
   view.querySelectorAll('.pills button[data-tf]').forEach(b => b.onclick = () => { tf = b.dataset.tf; drawSymbol(v, alerts); });
@@ -308,6 +311,54 @@ function bindFull(cv) {
   if (cv._fsui) cv._fsui(box);                                                       // the screen that owns the chart can add its own full screen controls (a .fsdock under it)
   b.onclick = () => (box.classList.contains('on') ? fsExit() : fsEnter(cv));
 }
+// FULL SCREEN CONTROLS, shared by the live symbol page and the Cockpit: a symbol pill (favourites), a timeframe pill, and SELL / BUY buzzers that can be shown or hidden.
+// o = { name(), tf(), tfs, pickTf(t), symbols() -> rows [key, name, current], pickSym(key), quote() -> { bid, ask } as text, or { msg }, trade(side) }. Returns draw(), to refresh the controls.
+let fsBuzz = (() => { try { return localStorage.getItem('bj_stn_fsbz') !== '0'; } catch { return true; } })();
+function fsDockBuild(box, o) {
+  const dock = document.createElement('div'); dock.className = 'fsdock'; box.appendChild(dock);
+  function sheet(rows, pick) {
+    const old = box.querySelector('.fssheet'); if (old) old.remove();
+    const el = document.createElement('div'); el.className = 'fssheet';
+    el.innerHTML = `<div class="fslist" role="listbox">${rows.map(([k, n, on]) => `<button type="button" role="option" aria-selected="${on}" data-k="${k}"><i>${on ? '&#10003;' : ''}</i>${esc(n)}</button>`).join('') || '<p>No favourites to show here. Star a symbol in the Combat Station to add it.</p>'}</div>`;
+    el.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b && e.target !== el) return; el.remove(); if (b) pick(b.dataset.k); };   // tap outside the list to close
+    box.appendChild(el);
+  }
+  function draw() {
+    const h = dock.offsetHeight, q = o.quote();
+    dock.innerHTML = `<div class="fspills"><button type="button" class="fspill" data-fs="sym"><span>${esc(o.name())}</span> &rsaquo;</button><button type="button" class="fspill" data-fs="tf">${o.tf()}</button><button type="button" class="fspill" data-fs="bz" aria-pressed="${fsBuzz}">${fsBuzz ? 'Hide' : 'Show'} buy / sell</button></div>`
+      + (!fsBuzz ? '' : q.msg ? `<p class="small st-ro">${esc(q.msg)}</p>`
+        : `<div class="ck-fly"><button type="button" class="bz sell" data-fsq="SELL" aria-label="Sell"><span class="bz-dome"></span><span class="bz-t"><small>SELL</small><b id="fsBid">${q.bid}</b></span></button><button type="button" class="bz buy" data-fsq="BUY" aria-label="Buy"><span class="bz-t"><small>BUY</small><b id="fsAsk">${q.ask}</b></span><span class="bz-dome"></span></button></div>`);
+    dock.querySelector('[data-fs="bz"]').onclick = () => { fsBuzz = !fsBuzz; try { localStorage.setItem('bj_stn_fsbz', fsBuzz ? '1' : '0'); } catch { /* blocked */ } draw(); };
+    dock.querySelector('[data-fs="tf"]').onclick = () => sheet(o.tfs.map((t) => [t, t.toUpperCase(), t === o.tf()]), o.pickTf);
+    dock.querySelector('[data-fs="sym"]').onclick = async () => { try { sheet(await o.symbols(), o.pickSym); } catch (e) { sheet([], () => {}); box.querySelector('.fslist').innerHTML = `<p>${esc(e.message)}</p>`; } };
+    // a buzzer leaves full screen for the order controls under the chart. Nothing is sent without the send button and the confirmation.
+    dock.querySelectorAll('[data-fsq]').forEach((b) => b.onclick = () => { try { window.Telegram.WebApp.HapticFeedback.impactOccurred('heavy'); } catch { /* not in Telegram */ } fsExit(); o.trade(b.dataset.fsq); });
+    if (dock.offsetHeight !== h) fsRedraw();                        // the dock grew or shrank: the chart takes the rest
+  }
+  draw(); return draw;
+}
+
+// the live symbol page's controls. Favourites are the ones starred in the Combat Station, limited to the symbols this page can show.
+let liveDock = null;
+const liveDockDraw = () => { if (liveDock) liveDock(); };
+function liveDockBuild(box, v) {
+  const sq = (t) => String(t).replace(/[\s()]/g, '').toLowerCase();
+  liveDock = fsDockBuild(box, {
+    name: () => v.short, tf: () => tf, tfs: ['m5', 'h1', 'h4'],
+    pickTf: (t) => { const b = view.querySelector(`.pills button[data-tf="${t}"]`); if (b) b.click(); },
+    symbols: async () => {
+      let favs = [], env = 'demo'; try { favs = JSON.parse(localStorage.getItem('bj_stn_fav') || '[]'); env = localStorage.getItem('bj_stn_env') === 'live' ? 'live' : 'demo'; } catch { /* blocked */ }
+      if (!favs.length) return [];
+      const [mine, all] = await Promise.all([api('/api/station/arsenal?env=' + env), api('/api/symbols')]);
+      return favs.map((id) => mine.symbols.find((x) => x.id === id)).filter(Boolean)
+        .map((f) => all.symbols.find((x) => sq(x.name) === sq(f.name))).filter(Boolean).map((x) => [x.id, x.name, x.id === current]);
+    },
+    pickSym: (id) => { if (String(id) === String(current)) return; const keep = tf; openSymbol(id); tf = keep; },
+    quote: () => Trade.quote(),
+    trade: (side) => { Trade.arm(side); const el = document.getElementById('trBar'); if (el) el.scrollIntoView({ block: 'nearest' }); },
+  });
+}
+
 if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('resize', fsRedraw);
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && fsId) fsExit(); });
