@@ -121,7 +121,7 @@ async function renderSymbols() {
 function openSymbol(id) {
   Radar.unmount(); current = id; tf = 'h1'; ZOOM = {}; liveCtx = null; showAlerts = showDetails = false; clearInterval(timer); Pos.open(id); Trade.open(id); PA.open(id); Snipe.open(id); SMC.open(id);
   if (tg) { tg.BackButton.show(); tg.BackButton.onClick(symBack); }
-  liveDock = null; loadSymbol(); timer = setInterval(loadSymbol, 3000);          // live: the chart refreshes every 3 s
+  liveDock = null; loadSymbol(); timer = setInterval(() => loadSymbol(), 3000);   // live: the chart refreshes every 3 s
 }
 // Back from a symbol page: to the Alerts / Radar tab, or to wherever it was opened from (the Combat Station sets symReturn).
 function symBack() {
@@ -135,19 +135,22 @@ function symTrade(v) {   // the cockpit opens, no ticket and nothing pre-filled
 let showAlerts = false, showDetails = false;          // which sections of the mini menu are open
 let liveCtx = null;                                   // {id, tf, sig} of the page that is currently drawn
 async function loadSymbol() {
-  if (!current || loadSymbol.busy) return;
-  const live = !!(liveCtx && liveCtx.id === current && document.getElementById('chart'));
+  if (!current || loadSymbol.busy === current) return;               // busy is the id being loaded: a tick for the same symbol waits, but a NEW symbol never has to wait for the old one
   const id = current;
-  loadSymbol.busy = true;
+  const live = !!(liveCtx && liveCtx.id === id && document.getElementById('chart'));
+  loadSymbol.busy = id;
   try {
-    const v = await api('/api/symbol/' + id + '?live=1');
+    // First paint of a symbol: ask WITHOUT live=1, so the server answers from its cache straight away (live=1 waits for a fresh Deriv fetch + alert checks first).
+    // The alerts load in parallel, not after it. The 3 s ticks that follow use live=1 and keep the chart fresh.
+    const [v, al] = await Promise.all([api('/api/symbol/' + id + (live ? '?live=1' : '')), live ? null : api('/api/alerts?symbol=' + id + '&limit=40').catch(() => ({ alerts: [] }))]);
     if (id !== current) return;                                     // switched symbol while this loaded: never draw (or trade) the old one
     if (live && v.state && liveUpdate(v)) return;                  // nothing but price and candles changed
-    const al = await api('/api/alerts?symbol=' + id + '&limit=40').catch(() => ({ alerts: [] }));
+    const alerts = al ? al.alerts : (await api('/api/alerts?symbol=' + id + '&limit=40').catch(() => ({ alerts: [] }))).alerts;
     if (id !== current) return;
-    drawSymbol(v, al.alerts);
-  } catch (e) { if (!live) view.innerHTML = `<p class="down">${esc(e.message)}</p>`; }
-  finally { loadSymbol.busy = false; }
+    drawSymbol(v, alerts);
+    if (!live) setTimeout(() => { if (current === id) loadSymbol(); }, 0);   // the page is up: now fetch the fresh live data straight away
+  } catch (e) { if (!live && id === current) view.innerHTML = `<p class="down">${esc(e.message)}</p>`; }
+  finally { if (loadSymbol.busy === id) loadSymbol.busy = null; }
 }
 // Live tick: only the price, the clock and the chart change. A full redraw happens only when the setup itself changed.
 function liveUpdate(v) {
