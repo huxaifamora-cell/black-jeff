@@ -737,16 +737,26 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .ck-win canvas{display:block;width:100%}
 .ck-cap{margin:6px 4px 0}
 .ck-dash{margin-top:8px;padding-top:10px;border-top:2px solid var(--edge)}
-.ck-fly{display:flex;gap:10px;margin:2px 0 0}
-.bz{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--inner);border:2px solid var(--edge);border-radius:46px;color:var(--fg);cursor:pointer}
-.bz.buy{justify-content:flex-end;text-align:right}
-.bz-t{display:flex;flex-direction:column;min-width:0}.bz-t small{font:700 12px var(--head);letter-spacing:3px}
-.bz-t b{font:700 clamp(13px,4vw,18px) var(--mono);white-space:nowrap}
+.ck-fly{display:flex;gap:14px;margin:2px 0 0}
+/* The SELL / BUY buzzers: a screwed-down console plate, a chrome bezel, and a domed push-button that sinks when it is pressed. */
+.bz{--c1:#fff;--c2:#ccc;--c3:#666;--cd:#333;flex:1;min-width:0;position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px 8px 12px;color:var(--fg);cursor:pointer;-webkit-tap-highlight-color:transparent;border:2px solid #000a;border-radius:18px;
+  background:radial-gradient(circle at 11px 11px,#9aa08c 0 2px,#3a3e32 3px,transparent 4px),radial-gradient(circle at calc(100% - 11px) 11px,#9aa08c 0 2px,#3a3e32 3px,transparent 4px),radial-gradient(circle at 11px calc(100% - 11px),#9aa08c 0 2px,#3a3e32 3px,transparent 4px),radial-gradient(circle at calc(100% - 11px) calc(100% - 11px),#9aa08c 0 2px,#3a3e32 3px,transparent 4px),linear-gradient(180deg,#363b2d,#1b1e15);
+  box-shadow:inset 0 1px 0 #ffffff26,inset 0 -2px 6px #0008,0 4px 0 #000a,0 8px 14px #0006}
+.bz.sell{--c1:#ffc2b2;--c2:#e8745a;--c3:#8c2e1d;--cd:#5c1a0f;--glow:#e8745a}
+.bz.buy{--c1:#e6fac2;--c2:#8fd14f;--c3:#3b6a18;--cd:#244510;--glow:#8fd14f}
+.bz-dome{order:-1;flex:none;position:relative;width:92px;height:92px;border-radius:50%;
+  background:conic-gradient(from 210deg,#f4f6ee,#8a8f80,#2a2d24,#9aa08c,#f4f6ee);
+  box-shadow:inset 0 0 0 3px #0009,inset 0 0 0 5px #ffffff30,0 3px 6px #000c}
+.bz-dome::before{content:"";position:absolute;inset:11px;border-radius:50%;background:radial-gradient(circle at 36% 28%,var(--c1),var(--c2) 40%,var(--c3) 100%);
+  box-shadow:inset 0 -9px 14px #0009,inset 0 3px 5px #ffffff59,0 6px 0 var(--cd),0 9px 8px #0009;transform:translateY(-4px);transition:transform .07s,box-shadow .07s}
+.bz-dome::after{content:"";position:absolute;left:25px;top:17px;width:28px;height:15px;border-radius:50%;background:linear-gradient(180deg,#ffffffa6,#ffffff00);transform:rotate(-24deg) translateY(-4px);pointer-events:none;transition:transform .07s}
+.bz-t{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}.bz-t small{font:700 12px var(--head);letter-spacing:3px;text-indent:3px}
+.bz-t b{font:700 clamp(13px,4vw,18px) var(--mono);white-space:nowrap;padding:3px 10px;border-radius:7px;background:#0b0d08;border:1px solid #000;box-shadow:inset 0 2px 5px #000c,0 1px 0 #ffffff1f}
 .bz.sell .bz-t small{color:var(--down)}.bz.buy .bz-t small{color:var(--up)}
-.bz-dome{flex:none;width:48px;height:48px;border-radius:50%;border:4px solid #000a;box-shadow:inset 0 -6px 10px #0007,0 4px 0 #000a;transition:transform .08s,box-shadow .08s}
-.bz.sell .bz-dome{background:radial-gradient(circle at 35% 30%,#ffb09d,#e8745a 42%,#8c2e1d)}
-.bz.buy .bz-dome{background:radial-gradient(circle at 35% 30%,#dff7b8,#8fd14f 42%,#3b6a18)}
-.bz:active .bz-dome{transform:translateY(3px);box-shadow:inset 0 -3px 6px #0007,0 1px 0 #000a}
+.bz:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
+.bz:active{box-shadow:inset 0 1px 0 #ffffff1a,inset 0 -2px 6px #0008,0 2px 0 #000a,0 4px 8px #0006;transform:translateY(2px)}
+.bz:active .bz-dome::before{transform:translateY(1px);box-shadow:inset 0 -4px 8px #0009,inset 0 3px 5px #ffffff40,0 2px 0 var(--cd),0 3px 4px #0009}
+.bz:active .bz-dome::after{transform:rotate(-24deg) translateY(1px)}
 .ck-ch{display:flex;align-items:center;gap:8px}
 .ck-sides{display:flex;gap:6px}
 .ck-sd{padding:8px 14px;font:700 14px var(--head);letter-spacing:2px;border:2px solid var(--edge);background:var(--inner);color:var(--hint)}
@@ -776,7 +786,7 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .st-fuel{height:8px;margin:6px 0 8px;background:var(--inner);border:1px solid var(--edge)}.st-fuel i{display:block;height:100%;background:var(--down)}
 .st-guard{width:100%;background:var(--inner);border:1px dashed var(--gold);color:var(--gold)}
 .st-allrow{margin-top:14px}
-@media (prefers-reduced-motion:reduce){.nd,.bz-dome{transition:none}}
+@media (prefers-reduced-motion:reduce){.nd,.bz-dome::before,.bz-dome::after{transition:none}}
 /* Service profile: dog tags */
 .dt-svg{display:block;width:100%;margin:0 0 4px}
 .dt-chain{fill:none;stroke:var(--hint);stroke-width:3;stroke-dasharray:1.5 4;stroke-linecap:round}

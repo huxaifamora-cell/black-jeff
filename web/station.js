@@ -271,7 +271,7 @@ const Station = (() => {
     const d = document.getElementById('ckDash'); if (!d) return; const q0 = quotes[ins.id], dg = intel ? intel.digits : undefined, f = (x) => (q0 ? fx(x, dg) : '-');
     d.innerHTML = `${!canTrade() ? '<p class="small st-ro">Read-only link: you can look at prices, but not trade. Allow trading in Service profile.</p>' : ''}
       <div class="ck-fly"><button class="bz sell" data-q="SELL" aria-label="Sell"><span class="bz-dome"></span><span class="bz-t"><small>SELL</small><b id="ckBid">${q0 ? f(q0.bid) : '-'}</b></span></button><button class="bz buy" data-q="BUY" aria-label="Buy"><span class="bz-t"><small>BUY</small><b id="ckAsk">${q0 ? f(q0.ask) : '-'}</b></span><span class="bz-dome"></span></button></div>`;
-    d.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => openTicket(ins, { side: b.dataset.q }));
+    d.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { try { window.Telegram.WebApp.HapticFeedback.impactOccurred('heavy'); } catch { /* not in Telegram */ } openTicket(ins, { side: b.dataset.q }); });   // a firm tap, like a real buzzer
   }
   // armed: the order console
   async function drawConsole(my) {
