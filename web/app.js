@@ -428,6 +428,8 @@ const fsHeight = box => {
   if (b) b.style.bottom = (22 + dock + parseFloat(c.paddingBottom)) + 'px';          // the button stays above the dock
   return Math.max(200, box.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) - dock);
 };
+// The chart on screen: the live symbol chart, or the Combat Station chart. The on-chart tools (Pos, PA, Snipe) find their canvas through this.
+const chartCv = () => document.getElementById('chart') || document.getElementById('stChart');
 function chart(cv, s, tf, name) {
   if (cv.id === 'stChart' || cv.id === 'chart') bindZoom(cv);
   const box = cv.parentElement, full = !!(box && box.classList && box.classList.contains('on'));
@@ -441,16 +443,16 @@ function chart(cv, s, tf, name) {
   cv._ctx = { s, tf, name }; bindZoom(cv);
   const zm = zoomOf(tf); zoomSet(tf, all.length, zm.n, zm.off);                 // clamp to what exists
   const cs = all.slice(Math.max(0, all.length - zm.n - zm.off), all.length - zm.off);
-  const main = cv.id === 'chart', ivl = { m5: 300, h1: 3600, h4: 14400 }[tf] || (cs.length > 1 ? cs[1][0] - cs[0][0] : 3600);   // main = the live symbol chart (not a training drill)
+  const main = cv.id === 'chart', ovl = main || cv.id === 'stChart', ivl = { m5: 300, h1: 3600, h4: 14400 }[tf] || (cs.length > 1 ? cs[1][0] - cs[0][0] : 3600);   // main = the live symbol chart (not a training drill)
   let lo = Math.min(...cs.map(c => c[3])), hi = Math.max(...cs.map(c => c[2]));
   const shown = SMC_ONLY ? [] : (s.overlays || []).filter(SHOW[tf] || (() => true));
   const span = hi - lo || 1, ov = shown.filter(o => o.type === 'box' ? (o.hi >= lo - span * .3 && o.lo <= hi + span * .3)
     : (o.tf === tf && o.y >= lo - span * .3 && o.y <= hi + span * .3));
   ov.forEach(o => { lo = Math.min(lo, o.lo ?? o.y); hi = Math.max(hi, o.hi ?? o.y); });
-  if (main) { const pe = Pos.extent(cs[0][0] - ivl, cs[cs.length - 1][0] + ivl * 4); if (pe) { lo = Math.min(lo, pe[0]); hi = Math.max(hi, pe[1]); } const te = Trade.extent(); if (te) { lo = Math.min(lo, te[0]); hi = Math.max(hi, te[1]); } }
+  if (ovl) { const pe = Pos.extent(cs[0][0] - ivl, cs[cs.length - 1][0] + ivl * 4); if (pe) { lo = Math.min(lo, pe[0]); hi = Math.max(hi, pe[1]); } const te = main ? Trade.extent() : null; if (te) { lo = Math.min(lo, te[0]); hi = Math.max(hi, te[1]); } }
   const pad = (hi - lo) * .06; lo -= pad; hi += pad;
   { const off = (cv._panY || {})[tf] || 0; lo += off; hi += off; }              // dragged up / down: the price window moves by this much (double tap resets)
-  if (main && cv._freeze) { lo = cv._freeze.lo; hi = cv._freeze.hi; }          // a position handle is being dragged: keep the price scale still
+  if (ovl && cv._freeze) { lo = cv._freeze.lo; hi = cv._freeze.hi; }          // a position handle is being dragged: keep the price scale still
   if (cv._extent) { const ex = cv._extent(); if (ex) { lo = Math.min(lo, ex[0] - (hi - lo) * .04); hi = Math.max(hi, ex[1] + (hi - lo) * .04); } }   // Combat Station cockpit: keep the order lines (SL / TP / entry) inside the chart
   if (cv._frz) { lo = cv._frz.lo; hi = cv._frz.hi; }                              // Combat Station cockpit: a line is being dragged, keep the price scale still
   const LH = FS + 4, GAP = 1, TH = FS + 7;
@@ -541,8 +543,8 @@ function chart(cv, s, tf, name) {
     g.fillStyle = 'rgba(0,0,0,.92)'; g.strokeStyle = trCol; g.lineWidth = 1.5; g.beginPath(); g.roundRect ? g.roundRect(t.x, t.y, t.w, t.h, 3) : g.rect(t.x, t.y, t.w, t.h); g.fill(); g.stroke(); g.lineWidth = 1;
     g.fillStyle = trCol; g.fillText(trTxt, t.x + 7, t.y + t.h / 2 + .5); }
     g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`; }
-  if (main) { const E = { marks: new Set(marks.map(o => o.t + '|' + o.label)), W, Hh, FS, LH, TH, MONO, plotW, axisX, step, ivl, cs0: cs[0][0], lo, hi, TOP, tf, taken, tw, Y, digits: s.digits ?? 3, price: s.price, last: cs[cs.length - 1][4], atr: s.atr,
-    rrPlan: s.k && s.k.active && s.k.active.plan && s.k.active.plan.rr, toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), toTime: x => Math.round(cs[0][0] + (x - step / 2) / step * ivl) }; SMC.draw(g, cv, E); Pos.draw(g, cv, E); Trade.draw(g, cv, E); Snipe.draw(g, cv, E); PA.draw(g, cv, E); }
+  if (ovl) { const E = { marks: new Set(marks.map(o => o.t + '|' + o.label)), W, Hh, FS, LH, TH, MONO, plotW, axisX, step, ivl, cs0: cs[0][0], lo, hi, TOP, tf, taken, tw, Y, digits: s.digits ?? 3, price: s.price, last: cs[cs.length - 1][4], atr: s.atr,
+    rrPlan: s.k && s.k.active && s.k.active.plan && s.k.active.plan.rr, toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), toTime: x => Math.round(cs[0][0] + (x - step / 2) / step * ivl) }; if (main) SMC.draw(g, cv, E); Pos.draw(g, cv, E); if (main) Trade.draw(g, cv, E); Snipe.draw(g, cv, E); PA.draw(g, cv, E); }   // the Combat Station chart gets the position box, price alert and drawing tools (its own order lines are drawn by station.js)
   const free = r => !taken.some(t => hit(r, t)) && !solid.some(t => hit(r, t));
   const place = (l, w) => {
     const bandTop = 4, ys = [];

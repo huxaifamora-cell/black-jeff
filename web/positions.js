@@ -32,7 +32,7 @@ const Pos = (() => {
   const work = () => cur() || draft;                                   // the plan the card is showing: the selected box, else the new-plan draft
   const riskOf = p => Math.abs(p.entry - p.sl), rewardOf = p => Math.abs(p.tp - p.entry);
   const rrOf = p => rewardOf(p) / riskOf(p);
-  const canvas = () => document.getElementById('chart');
+  const canvas = () => chartCv();                                          // the live symbol chart, or the Combat Station chart
   const env = () => { const cv = canvas(); return cv && cv._pos && cv._pos.env; };
   const redraw = () => { const cv = canvas(), c = cv && cv._ctx; if (c) chart(cv, c.s, c.tf, c.name); };
 

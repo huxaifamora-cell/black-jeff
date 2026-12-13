@@ -191,6 +191,15 @@ const Station = (() => {
   const FLAG = { sl: ['SL', '#E8745A'], tp: ['TP', '#8FD14F'], price: ['', '#E3C16A'] };
   let ckHits = [], ckDrag = null, ckRefresh = null;
   const ckCv = () => document.getElementById('stChart');
+  // ON-CHART TOOLS (price alert, position box, drawing tools): the same ones as the live symbol chart, started by holding the chart. They are keyed by the Deriv symbol that matches this
+  // instrument by name, so a box or alert made here also shows on that symbol's live page. An instrument Deriv does not have keeps its boxes under its own key; alerts and drawing tools need the Deriv symbol.
+  let dSyms = null;
+  const ovKey = (id) => { const m = dSyms && dSyms.find((x) => sq(x.name) === sq(ins.name)); return m ? String(m.id) : 'stn:' + id; };
+  const ovStart = (key) => { Pos.open(key); PA.open(key); Snipe.open(key); SMC.open(key); };
+  async function ovOpen() {
+    const id = ins.id; ovStart(ovKey(id));
+    if (!dSyms) { try { dSyms = (await api('/api/symbols')).symbols || []; } catch { dSyms = []; } if (!ins || ins.id !== id || !ckCv()) return; ovStart(ovKey(id)); ckPaint(); }
+  }
   // SINGLE CLICK TRADING (its own switch in the cockpit): with it ON, SELL / BUY send a market order at once, with the lots chosen here (the symbol's minimum until you change it), no stops and no confirmation.
   let sctOn = ls.get('bj_stn_sct') === '1', sctNote = '', sctBusy = false, sctTimer = null, fsDraw = null; const sctD = {};
   const sctStore = () => { try { return JSON.parse(ls.get('bj_stn_sctlots') || '{}') || {}; } catch { return {}; } };
@@ -279,12 +288,12 @@ const Station = (() => {
       <div class="ck-hud"><span class="st-ttl"><b>${esc(ins.name)}</b><small>${esc(ins.description || '')}</small></span><button class="st-star${fav ? ' on' : ''}" id="ckFav" aria-label="Favourite">${fav ? '&#9733;' : '&#9734;'}</button><button class="pills-btn" id="inChange">CHANGE</button></div>
       <div class="pills st-tfs ck-tfs" role="group" aria-label="Timeframe">${TFS.map((t) => `<button data-tf="${t}" class="${t === itf ? 'on' : ''}">${t.toUpperCase()}</button>`).join('')}</div>
       <div class="ck-win"><canvas id="stChart"></canvas></div>
-      <div class="small ck-cap"><span class="livedot"></span>cTrader prices &middot; <span id="inUp"></span> &middot; drag to pan, pinch to zoom</div>
+      <div class="small ck-cap"><span class="livedot"></span>cTrader prices &middot; <span id="inUp"></span> &middot; drag to pan, pinch to zoom &middot; hold the chart: price alert, position box or draw</div>
       <div class="ck-dash" id="ckDash"></div></div>`;
     document.getElementById('inChange').onclick = () => { tk = null; picking = true; bindBack(); go('arsenal'); };
     document.getElementById('ckFav').onclick = () => { favs = favs.includes(ins.id) ? favs.filter((x) => x !== ins.id) : [...favs, ins.id]; saveFavs(); drawIntel(++seq); };
     body().querySelectorAll('[data-tf]').forEach((b) => b.onclick = () => { itf = b.dataset.tf; ls.set('bj_stn_tf', itf); intel = null; drawIntel(++seq); });
-    const cv = ckCv(); cv._after = ckFlags; cv._extent = ckExtent; ckBind(cv);
+    const cv = ckCv(); cv._after = ckFlags; cv._extent = ckExtent; ckBind(cv); ovOpen();
     cv._fsui = fsDock; if (typeof bindZoom === 'function') bindZoom(cv);              // after ckBind: its flag dragging must hear the finger first
     ckRefresh = null; if (tk) drawConsole(my); else drawFly();
     const paintChart = () => { const c = ckCv(); if (c && intel) chart(c, { candles: { [itf]: intel.candles }, overlays: [], price: intel.price, digits: intel.digits }, itf, intel.name); };

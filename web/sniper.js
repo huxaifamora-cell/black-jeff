@@ -13,7 +13,7 @@ const Snipe = (() => {
   const COL = { ind: '#FFFFFF', dis: '#F5D547' }, NAME = { ind: 'IDM', dis: 'DISR' }, num = Number.isFinite;
   let lastHold = null, sym = null, flow = null, suggest = null, panel = false, draft = null, drag = null, lastLoad = 0, digits = 2, note = '', busy = false, noteTimer = null;
 
-  const canvas = () => document.getElementById('chart');
+  const canvas = () => chartCv();                                          // the live symbol chart, or the Combat Station chart
   const redraw = () => { const cv = canvas(), c = cv && cv._ctx; if (c) chart(cv, c.s, c.tf, c.name); };
   const env = () => { const cv = canvas(); return cv && cv._sn && cv._sn.env; };
   const fmt = v => num(v) ? v.toFixed(digits) : '';
@@ -52,7 +52,7 @@ const Snipe = (() => {
     panel = true; note = '';
     if (typeof Pos !== 'undefined') Pos.close(); if (typeof PA !== 'undefined') PA.close();
     sync(); redraw();
-    const cv = document.getElementById('chart'); if (cv && cv.scrollIntoView) cv.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const cv = chartCv(); if (cv && cv.scrollIntoView) cv.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
   // The direction the drawing starts with, so nobody has to pick one first: the H1 trend of the SMC (the one the chart shows), else the bot's own reading, else bullish.
