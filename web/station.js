@@ -100,19 +100,28 @@ const Station = (() => {
     rows = rows.slice().sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || ((bot[b.id] && bot[b.id].status === 'ready') - (bot[a.id] && bot[a.id].status === 'ready')));
     return rows;
   };
-  // The second chip row: the sub-categories of the chosen group (e.g. Cryptocurrencies > Majors, Altcoins), shown only where the group has more than one.
+  // The sub-categories of the chosen group (e.g. Cryptocurrencies > Majors, Altcoins), only where the group has more than one: they are shown as a hex grid.
   const subsOf = () => { if (grp === 'all' || grp === 'fav') return []; const m = new Map(); for (const s of list.symbols) if ((s.group || 'Other') === grp) m.set(s.sub || 'Other', (m.get(s.sub || 'Other') || 0) + 1); return m.size > 1 ? [...m].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true })) : []; };
-  const subChips = () => { const subs = subsOf(), n = list.symbols.filter((s) => (s.group || 'Other') === grp).length; return subs.length ? `<button class="${sub === 'all' ? 'on' : ''}" data-s="all"><span>ALL</span><span>${n}</span></button>` + subs.map(([k, c]) => `<button class="${sub === k ? 'on' : ''}" data-s="${esc(k)}"><span>${esc(k.toUpperCase())}</span><span>${c}</span></button>`).join('') : ''; };
   const rowHtml = (s) => { const b = (list.bot || {})[s.id], fav = favs.includes(s.id), pq = quotes[s.id];
     return `<div class="st-row" role="button" tabindex="0" data-id="${s.id}"><button class="st-star${fav ? ' on' : ''}" data-fav="${s.id}" aria-label="Favourite">${fav ? '&#9733;' : '&#9734;'}</button>
       <span class="st-nm"><b>${esc(s.name)}</b><small>${esc(s.description && s.description !== s.name ? s.description : s.sub || s.group)}</small></span>
       <span class="st-pq"><i data-b>${pq ? fx(pq.bid) : '-'}</i><i data-a>${pq ? fx(pq.ask) : '-'}</i></span></div>`; };
-  // The categories are a honeycomb: tap a hex to open it, and its sub-categories open as a ring of smaller hexes, then the instruments (hex grid > ring > list).
+  // Every level is a honeycomb: tap a category hex, then a sub-category hex (e.g. Derived indices has several), and the last one opens the instruments list.
   const HXC = ['#8FD14F', '#E3C16A', '#E8745A', '#6FA8DC', '#B28DDB', '#E39A5A', '#A3C46B', '#A0A78A', '#D98AAE'];
   const hexPts = (cx, cy, R) => [0, 1, 2, 3, 4, 5].map((k) => { const a = (k * 60 - 30) * Math.PI / 180; return (cx + R * Math.cos(a)).toFixed(1) + ',' + (cy + R * Math.sin(a)).toFixed(1); }).join(' ');
-  const hexShort = (n) => { const s = String(n).replace(/cryptocurrenc(y|ies)/i, 'Crypto').replace(/commodit(y|ies)/i, 'Commod.'); return s.length > 10 ? s.slice(0, 9) + '.' : s; };
-  const hexG = (cx, cy, R, col, name, count, op, attr, ready) => `<g class="hx" ${attr}><title>${esc(name)}</title><polygon points="${hexPts(cx, cy, R)}" fill="${col}" fill-opacity="${op}" stroke="${col}" stroke-width="1.5" stroke-linejoin="round"/><text x="${cx}" y="${cy - (count === null ? 0 : 7)}" class="hx-n">${esc(hexShort(name))}</text>${count === null ? '' : `<text x="${cx}" y="${cy + 12}" class="hx-c">${count}</text>`}${ready ? `<circle class="hx-r" cx="${(cx + R * .6).toFixed(1)}" cy="${(cy - R * .6).toFixed(1)}" r="5"/>` : ''}</g>`;
-  const RING = { 2: [150, 30], 3: [210, 330, 90], 4: [210, 330, 150, 30], 5: [210, 330, 150, 30, 90], 6: [210, 330, 150, 30, 90, 270] };
+  // hexLines: the name on one or two lines (10 characters a line) so a long sub-category such as "Volatility Indices" still fits inside its hex.
+  const hexLines = (n) => {
+    const words = String(n).replace(/cryptocurrenc(y|ies)/i, 'Crypto').replace(/commodit(y|ies)/i, 'Commod.').split(/\s+/).filter(Boolean), lines = [];
+    for (const w of words) { const last = lines.length - 1; if (last >= 0 && (lines[last] + ' ' + w).length <= 10) lines[last] += ' ' + w; else lines.push(w); }
+    const two = lines.slice(0, 2); if (lines.length > 2) two[1] += '.';
+    return two.map((l) => (l.length > 10 ? l.slice(0, 9) + '.' : l));
+  };
+  const hexG = (cx, cy, R, col, name, count, op, attr, ready) => {
+    const ln = hexLines(name), fs = ln.some((l) => l.length > 8) ? 10.5 : 12, top = count === null ? cy - (ln.length - 1) * 6.5 : cy - (ln.length === 2 ? 15 : 7);
+    return `<g class="hx" ${attr}><title>${esc(name)}</title><polygon points="${hexPts(cx, cy, R)}" fill="${col}" fill-opacity="${op}" stroke="${col}" stroke-width="1.5" stroke-linejoin="round"/>${ln.map((l, k) => `<text x="${cx.toFixed(1)}" y="${(top + k * 13).toFixed(1)}" class="hx-n" style="font-size:${fs}px">${esc(l)}</text>`).join('')}${count === null ? '' : `<text x="${cx.toFixed(1)}" y="${(cy + (ln.length === 2 ? 17 : 12)).toFixed(1)}" class="hx-c">${count}</text>`}${ready ? `<circle class="hx-r" cx="${(cx + R * .6).toFixed(1)}" cy="${(cy - R * .6).toFixed(1)}" r="5"/>` : ''}</g>`;
+  };
+  // hexGrid: the honeycomb used at every level (categories, then the sub-categories of the chosen category): three to a row, every second row shifted half a hex.
+  const hexGrid = (items, colOf, aria, attrOf) => { const rows = Math.ceil(items.length / 3), H = 56 + (rows - 1) * 76 + 56; return `<svg class="hx-svg" viewBox="0 0 380 ${H}" role="group" aria-label="${esc(aria)}">${items.map((it, i) => hexG(77 + (i % 3) * 90 + (Math.floor(i / 3) % 2 ? 45 : 0), 56 + Math.floor(i / 3) * 76, 43, colOf(i), it.name, it.count, .22, attrOf(it, i), it.ready)).join('')}</svg>`; };
   async function drawArsenal(my) {
     await ensureList(); if (my !== seq || !alive()) return;
     const groups = [...new Set(list.symbols.map((s) => s.group || 'Other'))].sort();
@@ -122,23 +131,25 @@ const Station = (() => {
       <div class="wlsearch"><input id="stQ" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search ${list.symbols.length} instruments (EURUSD, gold, V75)" value="${esc(q)}"></div>
       <div class="pills st-chips" id="stGroups">${chip('all', 'ALL')}${chip('fav', '&#9733;')}</div><div id="stTop"></div><div class="st-subs2" id="stSubs"></div><div id="stList"></div>`;
     const readyIn = (g) => list.symbols.some((s) => (s.group || 'Other') === g && (list.bot || {})[s.id] && list.bot[s.id].status === 'ready');
-    const mode = () => { if (q.trim() || grp === 'fav') return 'list'; if (grp === 'all') return 'grid'; const n = subsOf().length; return (n >= 2 && n <= 6 && sub === 'all' && !allSel) ? 'ring' : 'list'; };
+    const mode = () => { if (q.trim() || grp === 'fav') return 'list'; if (grp === 'all') return 'grid'; return (sub === 'all' && !allSel && subsOf().length >= 2) ? 'subs' : 'list'; };   // grid: categories > subs: the sub-categories of the category > list: the instruments
     const drawTop = () => {
       const el = document.getElementById('stTop'), subEl = document.getElementById('stSubs'); if (!el) return;
       const m = mode(); el.innerHTML = ''; subEl.innerHTML = '';
       if (m === 'grid') {
-        const rows = Math.ceil(groups.length / 3), H = 56 + (rows - 1) * 76 + 56;
-        el.innerHTML = `<svg class="hx-svg" viewBox="0 0 380 ${H}" role="group" aria-label="Categories">${groups.map((g, i) => hexG(77 + (i % 3) * 90 + (Math.floor(i / 3) % 2 ? 45 : 0), 56 + Math.floor(i / 3) * 76, 43, HXC[i % HXC.length], g, list.symbols.filter((s) => (s.group || 'Other') === g).length, .22, `data-g="${esc(g)}"`, readyIn(g))).join('')}</svg><p class="small st-hxk">Tap a category.${groups.some(readyIn) ? ' A pulsing dot means the bot has a setup ready inside it.' : ''}</p>`;
+        el.innerHTML = hexGrid(groups.map((g) => ({ name: g, count: list.symbols.filter((s) => (s.group || 'Other') === g).length, ready: readyIn(g) })), (i) => HXC[i % HXC.length], 'Categories', (it) => `data-g="${esc(it.name)}"`)
+          + `<p class="small st-hxk">Tap a category.${groups.some(readyIn) ? ' A pulsing dot means the bot has a setup ready inside it.' : ''}</p>`;
         el.querySelectorAll('.hx').forEach((h) => h.onclick = () => { grp = h.dataset.g; sub = 'all'; allSel = false; paint(); });
-      } else if (m === 'ring') {
-        const subs = subsOf(), col = HXC[groups.indexOf(grp) % HXC.length], an = RING[subs.length];
-        el.innerHTML = `<svg class="hx-svg" viewBox="0 0 380 290" role="group" aria-label="${esc(grp)} sub-categories">${subs.map(([k, c], j) => { const a = an[j] * Math.PI / 180; return hexG(190 + 98 * Math.cos(a), 145 + 98 * Math.sin(a), 41, col, k, c, .22, `data-i="${j}"`, false); }).join('')}${hexG(190, 145, 50, col, grp, list.symbols.filter((s) => (s.group || 'Other') === grp).length, .55, 'data-back="1"', readyIn(grp))}</svg><div class="row"><button class="btn sm ghost" id="stAllSub">ALL ${esc(grp.toUpperCase())}</button></div>`;
-        el.querySelectorAll('.hx').forEach((h) => h.onclick = () => { if (h.dataset.back) { grp = 'all'; sub = 'all'; } else sub = subs[Number(h.dataset.i)][0]; paint(); });
+      } else if (m === 'subs') {
+        const subs = subsOf(), col = HXC[groups.indexOf(grp) % HXC.length];
+        el.innerHTML = `<div class="st-bar"><button class="st-back" id="stUp" aria-label="Back">${svg('back')}</button><b>${esc(grp)}</b></div>`
+          + hexGrid(subs.map(([k, c]) => ({ name: k, count: c, ready: list.symbols.some((s) => (s.group || 'Other') === grp && (s.sub || 'Other') === k && (list.bot || {})[s.id] && list.bot[s.id].status === 'ready') })), () => col, grp + ' sub-categories', (it) => `data-k="${esc(it.name)}"`)
+          + `<p class="small st-hxk">Tap a sub-category to see its instruments.</p><div class="row"><button class="btn sm ghost" id="stAllSub">ALL ${esc(grp.toUpperCase())}</button></div>`;
+        document.getElementById('stUp').onclick = () => { grp = 'all'; sub = 'all'; allSel = false; paint(); };
+        el.querySelectorAll('.hx').forEach((h) => h.onclick = () => { sub = h.dataset.k; paint(); });
         document.getElementById('stAllSub').onclick = () => { allSel = true; paint(); };
       } else if (grp !== 'all' && grp !== 'fav' && !q.trim()) {
         el.innerHTML = `<div class="st-bar"><button class="st-back" id="stUp" aria-label="Back">${svg('back')}</button><b>${esc(grp)}${sub !== 'all' ? ' &rsaquo; ' + esc(sub) : ''}</b></div>`;
-        document.getElementById('stUp').onclick = () => { if (sub !== 'all' || allSel) { sub = 'all'; allSel = false; } else grp = 'all'; paint(); };
-        if (subsOf().length > 6 && sub === 'all') { subEl.innerHTML = subChips(); subEl.querySelectorAll('button').forEach((b) => b.onclick = () => { sub = b.dataset.s; paint(); }); }
+        document.getElementById('stUp').onclick = () => { if (sub !== 'all' || allSel) { sub = 'all'; allSel = false; } else grp = 'all'; paint(); };   // the final level: back goes up one level
       }
     };
     const draw = () => {
