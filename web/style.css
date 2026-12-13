@@ -187,7 +187,7 @@ main{max-width:760px;margin:0 auto}
 :root{--plate:rgba(12,17,9,.84);--card:rgba(20,28,15,.88)}
 html{background:var(--camo) 0 0/200px 160px repeat,var(--bg)}
 body{background:none}
-main > :where(:not(canvas,iframe,.scope,.card,.rrow,.alert,.sym,.alist,.latest,.xpbar)){background:var(--plate);border:1px solid var(--edge);padding:8px 12px}
+main > :where(:not(canvas,iframe,.scope,.chartbox,.card,.rrow,.alert,.sym,.alist,.latest,.xpbar)){background:var(--plate);border:1px solid var(--edge);padding:8px 12px}
 main > :where(h3,p,.small){width:fit-content;max-width:100%}
 main > div:empty{display:none}
 main > details.more>summary{margin:0}
@@ -804,3 +804,11 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 
 .ck-tfs button{padding-left:9px;padding-right:9px}
 .st-gc .st-from{margin:0;font-size:11px}.st-gc .st-from b{font-size:11px}
+
+/* full screen chart (web/app.js bindFull): the button sits bottom right, clear of the price scale and the time axis */
+.chartbox{position:relative}
+.fsbtn{position:absolute;right:64px;bottom:22px;z-index:1;width:34px;height:34px;display:flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--edge);background:rgba(0,0,0,.75);color:#d1d4dc}
+.chartbox.on{position:fixed;inset:0;z-index:15;margin:0;background:#000;box-sizing:border-box;
+  padding:calc(env(safe-area-inset-top,0px) + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)) 0 calc(env(safe-area-inset-bottom,0px) + var(--tg-safe-area-inset-bottom,0px))}
+.chartbox.on canvas{width:100%;border:0;margin:0}
+.chartbox.on .fsbtn{bottom:calc(22px + env(safe-area-inset-bottom,0px) + var(--tg-safe-area-inset-bottom,0px))}

@@ -243,7 +243,7 @@ function cards(s, d) {
 }
 // Zone colours avoid the candle colours (green up, red-orange down) and the cyan live-price line.
 // TradingView look: dark navy canvas, faint grid, teal / red candles with wicks in the body colour, muted axis text.
-const TV = { bg: '#000000', grid: '#2A2E39', text: '#B2B5BE', dim: '#787B86', up: '#089981', dn: '#F23645', scale: '#8FA399', tag: '#5DCAA5', tagTxt: '#0B1F17', dot: '#234D3E', upTxt: '#26A69A', dnTxt: '#EF5350' };
+const TV = { bg: '#000000', grid: '#2A2E39', text: '#B2B5BE', dim: '#787B86', up: '#089981', dn: '#F23645', scale: '#8FA399', tag: '#5DCAA5', tagTxt: '#0B1F17', upTxt: '#26A69A', dnTxt: '#EF5350' };
 const TONE = { s: '#8A94A6', o: '#FFFFFF', k: '#8DC3FF', qml: '#A9B1BD', pending: '#5d6875', dead: '#6B7480', adv: '#E3C16A', adv2: '#4A7CFF', dis: '#F5D547', bos: '#9AA3B2', rcl: '#69F0AE' };   // dis = disruption POI, yellowish
 // Which overlays each timeframe shows (everything else is hidden, not deleted: the engine still computes and alerts on it).
 //  H4: BOS lines.  H1: inducement, disruption, key level POI, QML POI.  M5: key level POI with its 50% POI, and the bjeff zone.
@@ -272,8 +272,47 @@ function panBy(cv, dCandles) {
   zoomSet(c.tf, total, z.n, z.off + dCandles); chart(cv, c.s, c.tf, c.name);
 }
 function zoomReset(cv) { const c = cv._ctx; if (!c) return; ZOOM[c.tf] = { n: ZOOM_DEF, off: 0 }; if (cv._panY) cv._panY[c.tf] = 0; chart(cv, c.s, c.tf, c.name); }
+// FULL SCREEN: the live symbol chart and the cockpit chart get a button that makes the chart fill the whole screen; tap it again (or press Escape) to go back.
+// The chart is laid over the page with CSS (works in every browser and in Telegram); Telegram 8.0+ is also asked to hide its own header.
+let fsId = null, fsWatch = null, fsTg = false;
+const FS_ICON = on => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${on ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'}"/></svg>`;
+function fsRedraw() { const cv = fsId && document.getElementById(fsId), c = cv && cv._ctx; if (c) chart(cv, c.s, c.tf, c.name); }
+function fsMark(box, on) {
+  box.classList.toggle('on', on);
+  const b = box.querySelector('.fsbtn'); b.innerHTML = FS_ICON(on); b.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen'); b.setAttribute('aria-pressed', String(on));
+}
+function fsExit() {
+  const cv = fsId && document.getElementById(fsId), c = cv && cv._ctx;
+  fsId = null; if (fsWatch) { fsWatch.disconnect(); fsWatch = null; }
+  document.body.style.overflow = '';
+  if (tg && tg.enableVerticalSwipes) tg.enableVerticalSwipes();
+  if (fsTg) { fsTg = false; tg.exitFullscreen(); }
+  if (cv && cv.parentElement.classList.contains('chartbox')) { fsMark(cv.parentElement, false); if (c) chart(cv, c.s, c.tf, c.name); }
+}
+function fsEnter(cv) {
+  fsId = cv.id; fsMark(cv.parentElement, true); document.body.style.overflow = 'hidden';
+  if (tg && tg.disableVerticalSwipes) tg.disableVerticalSwipes();                 // dragging the chart down must not close the app
+  if (tg && tg.requestFullscreen && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0') && !tg.isFullscreen) { fsTg = true; tg.requestFullscreen(); }
+  // the page can rebuild the chart (new setup, other timeframe) or leave it (Back): stay full screen on the new canvas, or leave full screen
+  fsWatch = new MutationObserver(() => { const n = document.getElementById(fsId); if (!n) return fsExit();
+    if (n.parentElement.classList.contains('chartbox') && !n.parentElement.classList.contains('on')) { fsMark(n.parentElement, true); fsRedraw(); } });
+  fsWatch.observe(document.body, { childList: true, subtree: true });
+  fsRedraw();
+}
+function bindFull(cv) {
+  if ((cv.id !== 'chart' && cv.id !== 'stChart') || !cv.parentNode) return;
+  const box = document.createElement('div'), b = document.createElement('button');
+  box.className = 'chartbox'; b.type = 'button'; b.className = 'fsbtn';
+  cv.parentNode.insertBefore(box, cv); box.appendChild(cv); box.appendChild(b); fsMark(box, false);
+  b.onclick = () => (box.classList.contains('on') ? fsExit() : fsEnter(cv));
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('resize', fsRedraw);
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && fsId) fsExit(); });
+  if (tg && tg.onEvent) tg.onEvent('viewportChanged', fsRedraw);
+}
 function bindZoom(cv) {                                   // once per canvas element: wheel, drag to pan, pinch, double tap to reset
-  if (cv._zoomBound) return; cv._zoomBound = true; cv.style.touchAction = 'none'; cv.style.cursor = 'grab'; cv.addEventListener('contextmenu', e => e.preventDefault());     // holding the chart starts a price alert / position box / draw, not a phone menu
+  if (cv._zoomBound) return; cv._zoomBound = true; bindFull(cv); cv.style.touchAction = 'none'; cv.style.cursor = 'grab'; cv.addEventListener('contextmenu', e => e.preventDefault());     // holding the chart starts a price alert / position box / draw, not a phone menu
   const geo = () => cv._geom || { plotW: cv.clientWidth, step: 6 };
   const frac = x => Math.max(0, Math.min(1, x / Math.max(1, geo().plotW)));
   const pts = new Map(); let lastX = 0, lastY = 0, pinch = 0, acc = 0, lastTap = 0, tapRec = null;
@@ -314,9 +353,12 @@ function bindZoom(cv) {                                   // once per canvas ele
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', e => { up(e); if (e.pointerType === 'mouse' && !cv._xhPinned && cv._xh) showXh(null); });
 }
+const fsHeight = box => { const c = getComputedStyle(box); return Math.max(200, box.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom)); };
 function chart(cv, s, tf, name) {
+  if (cv.id === 'stChart' || cv.id === 'chart') bindZoom(cv);
+  const box = cv.parentElement, full = !!(box && box.classList && box.classList.contains('on'));
   const W = cv.clientWidth, wide = W >= 600;                                        // desktop: bigger text and a taller chart
-  const dpr = Math.max(window.devicePixelRatio || 1, 2), Hh = wide ? 440 : 340;   // always draw at 2x or more, so a normal desktop screen is as sharp as a phone
+  const dpr = Math.max(window.devicePixelRatio || 1, 2), Hh = full ? fsHeight(box) : wide ? 440 : 340;   // always draw at 2x or more, so a normal desktop screen is as sharp as a phone
   const FS = wide ? 13 : 11, MONO = '"JetBrains Mono", ui-monospace, monospace';
   cv.style.height = Hh + 'px'; cv.width = W * dpr; cv.height = Hh * dpr;
   const g = cv.getContext('2d'); g.scale(dpr, dpr); g.fillStyle = TV.bg; g.fillRect(0, 0, W, Hh);
@@ -389,7 +431,7 @@ function chart(cv, s, tf, name) {
     }
   });
   if (s.price != null && s.price >= lo && s.price <= hi) {                         // live price line
-    const y = Y(s.price), col = cs[cs.length - 1][4] >= cs[cs.length - 1][1] ? TV.up : TV.dn; g.strokeStyle = col === TV.up ? TV.dot : '#5C2B31'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
+    const y = Y(s.price), col = cs[cs.length - 1][4] >= cs[cs.length - 1][1] ? TV.up : TV.dn; g.strokeStyle = col; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     labels.unshift({ text: priceTxt, col, kind: 'line', y: y - LH / 2, live: true });
   }
   // candles, and a list of the space they occupy (labels must stay off it)
@@ -447,7 +489,7 @@ function chart(cv, s, tf, name) {
   // PRICE SCALE: no column, border or fill, so nothing on the chart is painted over. Only the live price gets a small mint arrow tag, on the dotted price line.
   labels.sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0));
   labels.forEach(l => {
-    const w = tw(l.text), r = place(l, w); if (l.live) { r.x = axisX - 5; r.w = listW + 5; } taken.push(r);
+    const w = tw(l.text), r = l.live ? { x: axisX - 5, y: l.y, w: listW + 5, h: LH } : place(l, w); taken.push(r);     // the live price tag always sits ON its dotted line
     if (l.kind === 'box' && !r.inside) {                                           // leader line: label -> its box
       const cx = r.x + r.w / 2, ax = Math.min(Math.max(cx, l.bx + 2), W - 2);
       const above = r.y + LH <= l.top, below = r.y >= l.bot;
