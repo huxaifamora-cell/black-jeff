@@ -1,10 +1,7 @@
-// Terminal sub-menu: Combat station by default, or the one the person last CHOSE on the Copy trading / Combat station menu (a new key, so an old saved Copy value is ignored).
-const savedTermSub = () => { try { const v = localStorage.getItem('termLast'); return v === 'copy' || v === 'station' ? v : 'station'; } catch { return 'station'; } };
-const saveTermSub = v => { try { localStorage.setItem('termLast', v); } catch { /* storage can be unavailable: the default stays Combat station */ } };
 const tg = window.Telegram && Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
 const view = document.getElementById('view');
-let tab = 'symbols', termSub = savedTermSub(), symReturn = null, current = null, timer = null, tf = 'h1', concept = '', symConcept = '', kSub = 'K';
+let tab = 'symbols', termSub = null, symReturn = null, current = null, timer = null, tf = 'h1', concept = '', symConcept = '', kSub = 'K';
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json',
@@ -21,7 +18,7 @@ const arrow = t => t === 1 ? '<span class="arr up" title="Uptrend">&#9650;</span
 document.getElementById('tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.pg) return PageNav.click(b.dataset.pg);
-  if (b.dataset.tab === 'copy' && tab !== 'copy') termSub = savedTermSub();   // opening Terminal from another tab: Combat station, or the sub-menu last chosen
+  if (b.dataset.tab === 'copy') termSub = null;   // tapping Terminal always opens the Terminal page first; no sub-menu opens until one is picked
   setTab(b.dataset.tab);
 });
 // PAGE NAV: a page (the Combat Station is the first) puts ITS OWN menu on the bottom bar, in the place of the main menu, while it is open.
@@ -133,7 +130,7 @@ function symBack() {
 }
 // TRADE on a symbol page: open the Combat Station order ticket for this instrument.
 function symTrade(v) {   // opens that instrument's ticket in the Combat station (nothing is pre-filled)
-  Station.queue(v.name, {}); termSub = 'station'; saveTermSub('station'); symReturn = null; clearInterval(timer); current = null; liveCtx = null; setTab('copy');
+  Station.queue(v.name, {}); termSub = 'station'; symReturn = null; clearInterval(timer); current = null; liveCtx = null; setTab('copy');
 }
 let showAlerts = false, showDetails = false;          // which sections of the mini menu are open
 let liveCtx = null;                                   // {id, tf, sig} of the page that is currently drawn
@@ -598,19 +595,27 @@ const BAR_TAB_ICON = {   // Posts = field radio mast (orders broadcast from comm
 };
 let bLinks = null;   // the channel / group links (fetched once)
 const BAR_GUIDE_ICON = '<path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2zM4 21V5"/>';
-// The Terminal tab (web/copy.js and web/station.js) has exactly two sub-menus: Copy Trading and Combat Station (your own trades from the bot). Going back from the Copy home returns to Radar.
+// The Terminal tab (web/copy.js and web/station.js) opens on its own page first, then has exactly two sub-menus: Combat Station (your own trades from the bot) and Copy Trading. Going back from either one returns to the Terminal page.
 // The sub-menu is only shown on the Copy home (not inside a Copy flow, where the screen has its own back button).
 const TERM_SUBS = [
   ['station', 'Combat station', '<path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="3.5"/><path d="M6 6l2 2M18 6l-2 2M6 18l2-2M18 18l-2-2"/>'],
   ['copy', 'Copy trading', '<circle cx="12" cy="12" r="1.6"/><path d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/><path transform="rotate(120 12 12)" d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/><path transform="rotate(240 12 12)" d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/>'],
 ];
 function renderCopyOps() {
-  // Copy trading / Combat station sit on the bottom bar. Inside the station, its own four tabs take over (its first button comes back here).
-  subNav(TERM_SUBS, termSub, k => { if (termSub === k) return; termSub = k; saveTermSub(k); CopyTab.unmount(); Station.unmount(); renderCopyOps(); });
+  // The Terminal page comes first: two doors, Combat station and Copy trading. Nothing opens until the person picks one (termSub is null here).
+  if (!termSub) {
+    CopyTab.unmount(); Station.unmount(); PageNav.clear();
+    const door = ([k, name, ic], desc) => `<button class="cs-tile" data-k="${k}"><span class="cs-ib"><span><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span></span><span class="cs-tx"><b>${name}</b><span>${desc}</span></span><svg class="cs-i cs-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`;
+    view.innerHTML = `<div class="cs-wrap"><div class="cs"><h2 class="cs-t1">Terminal</h2><p class="cs-t2">Pick your post.</p>${door(TERM_SUBS[0], 'Your own trades from the bot')}${door(TERM_SUBS[1], 'Masters and followers')}</div></div>`;
+    view.querySelectorAll('.cs-tile').forEach(b => b.onclick = () => { termSub = b.dataset.k; renderCopyOps(); });
+    return;
+  }
+  // Copy trading / Combat station sit on the bottom bar. Inside the station, its own four tabs take over (its first button comes back to the Terminal page).
+  subNav(TERM_SUBS, termSub, k => { if (termSub === k) return; termSub = k; CopyTab.unmount(); Station.unmount(); renderCopyOps(); });
   view.innerHTML = '<div id="chost"></div>';
   const host = document.getElementById('chost');
   if (termSub === 'station') Station.mount(host);
-  else CopyTab.mount(host, { onExit: () => setTab('symbols') });
+  else CopyTab.mount(host, { onExit: () => { termSub = null; renderCopyOps(); } });   // going back from the Copy home returns to the Terminal page
 }
 // Barracks: its three doors on the bottom bar (the two Telegram links open Telegram; Field Guide is a page here)
 function barNav(active) {
