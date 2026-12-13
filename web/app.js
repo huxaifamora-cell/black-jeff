@@ -243,7 +243,7 @@ function cards(s, d) {
 }
 // Zone colours avoid the candle colours (green up, red-orange down) and the cyan live-price line.
 // TradingView look: dark navy canvas, faint grid, teal / red candles with wicks in the body colour, muted axis text.
-const TV = { bg: '#000000', grid: '#2A2E39', text: '#B2B5BE', dim: '#787B86', up: '#089981', dn: '#F23645', panel: '#1D3E32', panelBg: '#08110C', tick: '#45967A', scale: '#8FA399', tag: '#5DCAA5', tagTxt: '#0B1F17', dot: '#234D3E', upTxt: '#26A69A', dnTxt: '#EF5350' };
+const TV = { bg: '#000000', grid: '#2A2E39', text: '#B2B5BE', dim: '#787B86', up: '#089981', dn: '#F23645', scale: '#8FA399', tag: '#5DCAA5', tagTxt: '#0B1F17', dot: '#234D3E', upTxt: '#26A69A', dnTxt: '#EF5350' };
 const TONE = { s: '#8A94A6', o: '#FFFFFF', k: '#8DC3FF', qml: '#A9B1BD', pending: '#5d6875', dead: '#6B7480', adv: '#E3C16A', adv2: '#4A7CFF', dis: '#F5D547', bos: '#9AA3B2', rcl: '#69F0AE' };   // dis = disruption POI, yellowish
 // Which overlays each timeframe shows (everything else is hidden, not deleted: the engine still computes and alerts on it).
 //  H4: BOS lines.  H1: inducement, disruption, key level POI, QML POI.  M5: key level POI with its 50% POI, and the bjeff zone.
@@ -342,9 +342,11 @@ function chart(cv, s, tf, name) {
   // Labels: zone labels live in an empty band above the candles; line labels and the live price sit in a gutter on the right.
   const boxes = ov.filter(o => o.type === 'box'), lines = ov.filter(o => o.type !== 'box' && o.type !== 'mark'), marks = ov.filter(o => o.type === 'mark');
   const priceTxt = s.price != null ? Number(s.price).toFixed(s.digits ?? 3) : '';
-  // The right-hand space after the live candle is also where zone labels sit (inside their box), so it is as wide as the widest label.
-  const dgt = Math.max(0, Math.min(8, s.digits ?? 3)), numW = Math.ceil(Math.max(g.measureText(hi.toFixed(dgt)).width, g.measureText(lo.toFixed(dgt)).width, priceTxt ? g.measureText(priceTxt).width : 0)), listW = numW + 19;   // the price list on the right: border, tick, gap, the widest number, padding
-  const gutter = Math.min(Math.ceil(W * .4), Math.max(listW + 2, ...lines.map(o => tw(o.label)), ...boxes.map(o => tw(o.label) + 6)) + 8);
+  // The price scale on the right is just the numbers (no box), in a slightly smaller font, as narrow as the widest one. A little space stays between the live candle and the scale for zone names.
+  const AF = Math.max(8, FS - 1), dgt = Math.max(0, Math.min(8, s.digits ?? 3));
+  g.font = `${AF}px ${MONO}`; const listW = Math.ceil(Math.max(g.measureText(hi.toFixed(dgt)).width, g.measureText(lo.toFixed(dgt)).width, priceTxt ? g.measureText(priceTxt).width : 0)) + 6, axisX = W - listW;
+  g.font = `${FS}px ${MONO}`;
+  const gutter = Math.min(Math.ceil(W * .4), Math.max(listW + 24, ...lines.map(o => tw(o.label) + listW), ...boxes.map(o => tw(o.label) + 6 + listW)));
   const titleTxt = (name ? name + '  ' : '') + tf.toUpperCase();
   // every timeframe shows the H1 trend (internal order flow); H4 is never shown as a bias
   const sm = SMC.trend(tf), tr = sm.tr, showTr = main && sm.state !== 'off';              // the SMC trend (H1), in the spot of the old Black Jeff trend badge
@@ -418,14 +420,14 @@ function chart(cv, s, tf, name) {
     g.fillStyle = 'rgba(0,0,0,.92)'; g.strokeStyle = trCol; g.lineWidth = 1.5; g.beginPath(); g.roundRect ? g.roundRect(t.x, t.y, t.w, t.h, 3) : g.rect(t.x, t.y, t.w, t.h); g.fill(); g.stroke(); g.lineWidth = 1;
     g.fillStyle = trCol; g.fillText(trTxt, t.x + 7, t.y + t.h / 2 + .5); }
     g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`; }
-  if (main) { const E = { marks: new Set(marks.map(o => o.t + '|' + o.label)), W, Hh, FS, LH, TH, MONO, plotW, step, ivl, cs0: cs[0][0], lo, hi, TOP, tf, taken, tw, Y, digits: s.digits ?? 3, price: s.price, last: cs[cs.length - 1][4], atr: s.atr,
+  if (main) { const E = { marks: new Set(marks.map(o => o.t + '|' + o.label)), W, Hh, FS, LH, TH, MONO, plotW, axisX, step, ivl, cs0: cs[0][0], lo, hi, TOP, tf, taken, tw, Y, digits: s.digits ?? 3, price: s.price, last: cs[cs.length - 1][4], atr: s.atr,
     rrPlan: s.k && s.k.active && s.k.active.plan && s.k.active.plan.rr, toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), toTime: x => Math.round(cs[0][0] + (x - step / 2) / step * ivl) }; SMC.draw(g, cv, E); Pos.draw(g, cv, E); Trade.draw(g, cv, E); Snipe.draw(g, cv, E); PA.draw(g, cv, E); }
   const free = r => !taken.some(t => hit(r, t)) && !solid.some(t => hit(r, t));
   const place = (l, w) => {
     const bandTop = 4, ys = [];
     for (let y = bandTop; y + LH <= Hh - 2; y += LH + GAP) ys.push(y);
     if (l.kind === 'line') {                                                      // gutter first (nearest free slot to its price), then the top band
-      const x = W - w - 2, base = Math.max(1, Math.min(l.y, Hh - LH - 1));
+      const x = axisX - w - 2, base = Math.max(1, Math.min(l.y, Hh - LH - 1));
       for (let d = 0; d < Hh; d += LH + GAP) for (const y of [base + d, base - d]) { const r = { x, y, w, h: LH }; if (y >= 1 && y + LH <= Hh - 1 && free(r)) return r; }
     }
     if (l.kind === 'box') {                                                       // zone label: INSIDE its own box, in the space after the live candle
@@ -442,15 +444,10 @@ function chart(cv, s, tf, name) {
     for (let n = 0; n < 30 && taken.some(t => hit({ x, y, w, h: LH }, t)); n++) y += LH + GAP;
     return { x, y: Math.max(1, Math.min(y, Hh - LH - 1)), w, h: LH };
   };
-  // PRICE LIST (copied from the design picture): a square-cornered column with a thin teal border and a darker fill, a short tick beside each of its 5 numbers,
-  // and the live price as a mint arrow tag whose tip sticks out of the column's left edge, on the dotted price line.
-  const pw = listW, px0 = W - 2 - pw, py0 = Math.max(2, TOP - 6), ph = Hh - 14 - py0;
-  g.fillStyle = TV.bg; g.fillRect(px0 - 1, 0, W - px0 + 1, Hh - 14);                               // blank the strip first (zones / grid lines end at the column)
-  g.fillStyle = TV.panelBg; g.fillRect(px0, py0, pw, ph);
-  g.strokeStyle = TV.panel; g.lineWidth = 1; g.strokeRect(px0 + .5, py0 + .5, pw - 1, ph - 1);
+  // PRICE SCALE: no column, border or fill, so nothing on the chart is painted over. Only the live price gets a small mint arrow tag, on the dotted price line.
   labels.sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0));
   labels.forEach(l => {
-    const w = tw(l.text), r = place(l, w); if (l.live) { r.y -= (TH - LH) / 2; r.h = TH; r.x = px0 - 6; r.w = pw + 6; } taken.push(r);
+    const w = tw(l.text), r = place(l, w); if (l.live) { r.x = axisX - 5; r.w = listW + 5; } taken.push(r);
     if (l.kind === 'box' && !r.inside) {                                           // leader line: label -> its box
       const cx = r.x + r.w / 2, ax = Math.min(Math.max(cx, l.bx + 2), W - 2);
       const above = r.y + LH <= l.top, below = r.y >= l.bot;
@@ -463,18 +460,16 @@ function chart(cv, s, tf, name) {
       return;
     }
     if (l.live) {                                                                // last price: mint arrow tag, tip out of the column, body to its right border
-      const mint = l.col === TV.up, ar = Math.round(r.h * .4), xr = px0 + pw, cyy = r.y + r.h / 2;
-      g.fillStyle = mint ? TV.tag : l.col; g.beginPath(); g.moveTo(r.x, cyy); g.lineTo(r.x + ar, r.y); g.lineTo(xr, r.y); g.lineTo(xr, r.y + r.h); g.lineTo(r.x + ar, r.y + r.h); g.closePath(); g.fill();
-      g.fillStyle = mint ? TV.tagTxt : '#FFFFFF'; g.font = `500 ${FS}px ${MONO}`; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(l.text, xr - 6, cyy + .5); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`; return; }
+      const mint = l.col === TV.up, ar = 5, cyy = r.y + r.h / 2;
+      g.fillStyle = mint ? TV.tag : l.col; g.beginPath(); g.moveTo(r.x, cyy); g.lineTo(r.x + ar, r.y); g.lineTo(W, r.y); g.lineTo(W, r.y + r.h); g.lineTo(r.x + ar, r.y + r.h); g.closePath(); g.fill();
+      g.fillStyle = mint ? TV.tagTxt : '#FFFFFF'; g.font = `600 ${AF}px ${MONO}`; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(l.text, W - 3, cyy + .5); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`; return; }
     // labels have no background: just text in the colour of what they name
     g.fillStyle = l.col; g.font = `600 ${FS}px ${MONO}`; g.textBaseline = 'middle'; g.fillText(l.text, r.x + 5, r.y + r.h / 2 + .5); g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`;
   });
   // price scale numbers on the right edge, only where nothing else sits (the labels and tags win)
-  g.font = `${FS}px ${MONO}`; g.textAlign = 'right'; g.textBaseline = 'middle';
-  tickP.forEach(v => { const y = Y(v), txt = v.toFixed(Math.max(0, Math.min(8, (s.digits ?? 3)))), r = { x: px0, y: y - LH / 2, w: pw, h: LH };
-    if (y > py0 + 6 && y < py0 + ph - 6 && !taken.some(t => hit(r, t))) {                                    // a short tick on the column's left, the number on its right
-      const ty = Math.round(y) + .5; g.strokeStyle = TV.tick; g.lineWidth = 1; g.beginPath(); g.moveTo(px0 + 1, ty); g.lineTo(px0 + 7, ty); g.stroke();
-      g.fillStyle = TV.scale; g.fillText(txt, px0 + pw - 6, y + .5); } });
+  g.font = `${AF}px ${MONO}`; g.textAlign = 'right'; g.textBaseline = 'middle';
+  tickP.forEach(v => { const y = Y(v), txt = v.toFixed(dgt), r = { x: axisX, y: y - LH / 2, w: listW, h: LH };
+    if (y > TOP && y < Hh - 14 - LH / 2 && !taken.some(t => hit(r, t))) { g.fillStyle = TV.scale; g.fillText(txt, W - 3, y + .5); } });
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   // MT5-style crosshair: tap a candle (or hover with a mouse) for its time on the time axis, its prices on the right edge and an O H L C line
   const xh = cv._xh;

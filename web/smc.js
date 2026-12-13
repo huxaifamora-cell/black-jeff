@@ -149,7 +149,7 @@ const SMC = (() => {
     const line = (x0, x1, p, col, dash, alpha = 1) => {
       g.globalAlpha = alpha; g.strokeStyle = col; g.setLineDash(dash); g.beginPath(); g.moveTo(x0, Math.round(y(p)) + .5); g.lineTo(x1, Math.round(y(p)) + .5); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
     };
-    const padR = Math.min(E.W - 2, plotW + Math.max(54, step * 4));                                 // right edge of the IDM / DISR boxes: past the forming candle
+    const padR = Math.min((E.axisX ?? E.W) - 2, plotW + Math.max(54, step * 4));                     // right edge of the IDM / DISR boxes: past the forming candle, short of the price scale
     items.sort((p, q) => (p.t1 ?? p.t0) - (q.t1 ?? q.t0));
     // BOS from this candle time on are drawn. H1: from the DISR's BOS (no DISR yet: from the IDM's BOS), so the IDM, the DISR and every BOS after them. H4: all. Other timeframes: none.
     const zs = items.filter((a) => a.type === 'idm' && a.zone && a.status !== 'void' && (a.role === 'idm' || a.role === 'disr'));
