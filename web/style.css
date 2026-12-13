@@ -610,6 +610,7 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .st-subs button{flex:1 1 0;font-family:var(--head);font-weight:700;letter-spacing:1.5px}
 .st-subs button span{color:var(--gold)}
 .st-row{display:flex;align-items:center;gap:10px;padding:10px 6px;border-bottom:1px solid #232e19;cursor:pointer}
+.st-row{border-left:4px solid var(--sc,transparent)}
 .st-row:active{background:var(--chipbg)}
 .st-star{border:0;background:none;color:var(--hint);font-size:22px;padding:2px 6px;line-height:1}
 .st-star.on{color:var(--gold)}
