@@ -1,7 +1,10 @@
+// Terminal sub-menu: Combat station by default, or the one the person last CHOSE on the Copy trading / Combat station menu (a new key, so an old saved Copy value is ignored).
+const savedTermSub = () => { try { const v = localStorage.getItem('termLast'); return v === 'copy' || v === 'station' ? v : 'station'; } catch { return 'station'; } };
+const saveTermSub = v => { try { localStorage.setItem('termLast', v); } catch { /* storage can be unavailable: the default stays Combat station */ } };
 const tg = window.Telegram && Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
 const view = document.getElementById('view');
-let tab = 'symbols', termSub = (() => { try { const v = localStorage.getItem('termSub'); return v === 'copy' || v === 'station' ? v : 'station'; } catch { return 'station'; } })(), symReturn = null, current = null, timer = null, tf = 'h1', concept = '', symConcept = '', kSub = 'K';
+let tab = 'symbols', termSub = savedTermSub(), symReturn = null, current = null, timer = null, tf = 'h1', concept = '', symConcept = '', kSub = 'K';
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json',
@@ -18,6 +21,7 @@ const arrow = t => t === 1 ? '<span class="arr up" title="Uptrend">&#9650;</span
 document.getElementById('tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.pg) return PageNav.click(b.dataset.pg);
+  if (b.dataset.tab === 'copy' && tab !== 'copy') termSub = savedTermSub();   // opening Terminal from another tab: Combat station, or the sub-menu last chosen
   setTab(b.dataset.tab);
 });
 // PAGE NAV: a page (the Combat Station is the first) puts ITS OWN menu on the bottom bar, in the place of the main menu, while it is open.
@@ -129,7 +133,7 @@ function symBack() {
 }
 // TRADE on a symbol page: open the Combat Station order ticket for this instrument.
 function symTrade(v) {   // opens that instrument's ticket in the Combat station (nothing is pre-filled)
-  Station.queue(v.name, {}); termSub = 'station'; symReturn = null; clearInterval(timer); current = null; liveCtx = null; setTab('copy');
+  Station.queue(v.name, {}); termSub = 'station'; saveTermSub('station'); symReturn = null; clearInterval(timer); current = null; liveCtx = null; setTab('copy');
 }
 let showAlerts = false, showDetails = false;          // which sections of the mini menu are open
 let liveCtx = null;                                   // {id, tf, sig} of the page that is currently drawn
@@ -601,9 +605,8 @@ const TERM_SUBS = [
   ['copy', 'Copy trading', '<circle cx="12" cy="12" r="1.6"/><path d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/><path transform="rotate(120 12 12)" d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/><path transform="rotate(240 12 12)" d="M7.25 3.77A9.5 9.5 0 0116.75 3.77L14 8.54A4 4 0 0010 8.54z"/>'],
 ];
 function renderCopyOps() {
-  try { localStorage.setItem('termSub', termSub); } catch { /* storage can be unavailable: the default is Combat station */ }   // remember the last visited Terminal sub-menu
   // Copy trading / Combat station sit on the bottom bar. Inside the station, its own four tabs take over (its first button comes back here).
-  subNav(TERM_SUBS, termSub, k => { if (termSub === k) return; termSub = k; CopyTab.unmount(); Station.unmount(); renderCopyOps(); });
+  subNav(TERM_SUBS, termSub, k => { if (termSub === k) return; termSub = k; saveTermSub(k); CopyTab.unmount(); Station.unmount(); renderCopyOps(); });
   view.innerHTML = '<div id="chost"></div>';
   const host = document.getElementById('chost');
   if (termSub === 'station') Station.mount(host);
