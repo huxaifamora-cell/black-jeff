@@ -500,7 +500,8 @@ const AL_ICON = {   // General = loudspeaker (broadcast to the channel and group
 };
 const alTabs = () => { if (tab === 'alerts') subNav(['general', 'private'].map(k => [k, k === 'general' ? 'General' : 'Private', AL_ICON[k]]), alTab, k => { alTab = k; renderAlerts(); }); return ''; };   // General / Private sit on the bottom bar
 const bindAlTabs = () => view.querySelectorAll('#alTabs button').forEach(b => b.onclick = () => { alTab = b.dataset.at; renderAlerts(); });
-const PA_NAME = { S: 'Structure', O: 'Order flow', R: 'Reclamation', K: 'Key level and QML' };   // the submenu buttons are one letter; the card below spells it out
+const PA_NAME = { S: 'Structure', O: 'Order flow', R1: 'H1 reclamation', R5: 'M5 reclamation', K: 'Key level and QML' };
+const PA_SNAV = SNAV.flatMap(x => x[0] === 'R' ? [['R1', 'H1 Reclaim', x[2]], ['R5', 'M5 Reclaim', x[2]]] : [x]);   // Alerts > Private: H1 and M5 reclamation each get their own submenu and switches   // the submenu buttons are one letter; the card below spells it out
 let paGroup = '';   // the open submenu under Alerts > Private
 async function renderPrivateAlerts(me, types) {
   let symbols = []; try { symbols = (await api('/api/symbols')).symbols; } catch { /* the symbol list is optional: without it the alerts stay on for every symbol */ }
@@ -521,7 +522,7 @@ async function renderPrivateAlerts(me, types) {
   view.innerHTML = alTabs() + `<h3 style="margin-top:0">Private alerts<span id="paN"></span></h3>` +
     `<p class="small">Switch on the alerts you want as private messages from the bot. They are all off until you turn them on. General alerts (channel and group) are not affected.</p>` +
     `<div class="row"><button class="btn" id="paOff">Turn all off</button></div>` +
-    `<div class="snav" id="paNav">${SNAV.filter(x => groups.includes(x[0])).map(([c, name, ic]) => `<button data-pg="${c}" class="${c === paGroup ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic}"/></svg><span>${name}</span><em></em></button>`).join('')}</div>` +
+    `<div class="snav" id="paNav">${PA_SNAV.filter(x => groups.includes(x[0])).map(([c, name, ic]) => `<button data-pg="${c}" class="${c === paGroup ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic}"/></svg><span>${name}</span><em></em></button>`).join('')}</div>` +
     `<div id="paBody">${body()}</div>` +
     (pick.length ? `<div class="card"><h4>Symbols &middot; <span id="psN"></span></h4><p class="small">All symbols are on by default. Switch off the symbols you do not want private alerts for. Your switched-on alerts above apply to the symbols that stay on.</p>` +
       `<div class="row"><button class="chip" id="psOn">All on</button><button class="chip" id="psOff">All off</button></div>${searchBox('psSearch', '', 'Search symbols (e.g. V75, 100 1s)')}<div class="plist" id="psList">${symRows('')}</div></div>` : '') +
