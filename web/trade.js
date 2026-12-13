@@ -33,6 +33,38 @@ const Trade = (() => {
   let editing = {}, lastTap = null;
   let draft = null, drag = null, ovr = {}, lots = null, note = '', busy = false, amending = 0, rr = parseFloat(ls.get('bj_tr_rr')) > 0 ? parseFloat(ls.get('bj_tr_rr')) : 1;
 
+  // SINGLE CLICK TRADING (its own switch on this page): with it ON, BUY / SELL send a market order at once, with the lots chosen here (the symbol's minimum until you change it), no stops and no confirmation.
+  let sctOn = ls.get('bj_tr_sct') === '1', sctNote = '', sctTimer = null;
+  const sctStore = () => { try { return JSON.parse(ls.get('bj_tr_sctlots') || '{}') || {}; } catch { return {}; } };
+  const sctLot = () => { if (!ins) return null; const v = sctStore()[sq(name)]; return clamp(num(v) && v > 0 ? v : ins.minLots, ins.minLots, ins.maxLots); };
+  const sctSave = v => { const m = sctStore(); m[sq(name)] = v; ls.set('bj_tr_sctlots', JSON.stringify(m)); };
+  const baseLots = () => { const saved = parseFloat(ls.get('bj_stn_lots')); return clamp(num(saved) && saved > 0 ? saved : ins.minLots, ins.minLots, ins.maxLots); };
+  const sctFlash = t => { sctNote = t; clearTimeout(sctTimer); sctTimer = setTimeout(() => { sctNote = ''; if (typeof liveDockDraw === 'function') liveDockDraw(); }, 6000); };
+  function sctToggle() {
+    sctOn = !sctOn; ls.set('bj_tr_sct', sctOn ? '1' : '0'); sctNote = '';
+    if (ins) lots = sctOn ? sctLot() : baseLots();
+    if (sctOn) { draft = null; dropDraftEditing(); note = ''; }
+    render(); redraw();
+  }
+  function sctBump(dir) {
+    if (!ins) return; const v = Number(clamp(sctLot() + dir * ins.stepLots, ins.minLots, ins.maxLots).toFixed(6));
+    sctSave(v); lots = v; const li = document.getElementById('trLots'); if (li) li.value = v; render();
+  }
+  const sctApi = () => ({ on: sctOn, lots: sctOn && ins && status === 'ready' ? String(sctLot()) : '', step: sctBump, toggle: sctToggle, note: sctNote });
+  async function quick(side) {                                                      // the one tap: a market order at once
+    if (busy) return;
+    if (status !== 'ready' || !ins) { sctFlash('Trading is not ready yet.'); return render(); }
+    if (readOnly()) { sctFlash(env === 'live' && !live() ? 'LIVE is view-only here.' : 'Read-only link: trading is not allowed.'); return render(); }
+    const li = document.getElementById('trLots'), typed = li ? parseFloat(li.value) : NaN, l = num(typed) && typed > 0 ? typed : sctLot();
+    if (!(l > 0)) { sctFlash('Enter the volume in lots.'); return render(); }
+    lots = l; sctSave(l); busy = true; note = ''; sctFlash('Sending ' + side + ' ' + l + ' ' + ins.name + '...'); render();
+    try {
+      const r = await post('order', { symbolId: ins.id, side, type: 'market', lots: l, sl: null, tp: null, trail: { tsl: null, tslAt: 0, ttp: null, ttpAt: 0 }, token: token() });
+      note = r.message || 'Order sent.'; sctFlash(note);
+    } catch (e) { note = e.message; sctFlash(e.message); }
+    busy = false; await fetchBook(true); render(); redraw();
+  }
+
   const canvas = () => document.getElementById('chart');
   const E_ = () => { const cv = canvas(); return cv && cv._tr && cv._tr.env; };
   const redraw = () => { const cv = canvas(), c = cv && cv._ctx; if (c) chart(cv, c.s, c.tf, c.name); };
@@ -69,7 +101,7 @@ const Trade = (() => {
   // ---------------------------------------------------------------- lifecycle
   function open(id) {
     sym = id; started = false; seq++; stopTimers(); status = 'loading'; ins = null; quote = null; book = { positions: [], orders: [] }; sig = '';
-    draft = null; drag = null; ovr = {}; note = ''; busy = false; amending = 0; editing = {}; lastTap = null;
+    draft = null; drag = null; ovr = {}; note = ''; busy = false; amending = 0; editing = {}; lastTap = null; sctNote = '';
   }
   function stopTimers() { clearInterval(tq); clearInterval(tb); tq = tb = null; }
   async function resolve(my) {
@@ -83,7 +115,7 @@ const Trade = (() => {
       const d = await api(url('instrument', { id: s.id })); if (my !== seq) return;
       ins = d; quote = d.quote || null;
       const saved = parseFloat(ls.get('bj_stn_lots'));
-      lots = clamp(num(saved) && saved > 0 ? saved : d.minLots, d.minLots, d.maxLots);
+      lots = clamp(num(saved) && saved > 0 ? saved : d.minLots, d.minLots, d.maxLots); if (sctOn) lots = sctLot();
       status = 'ready'; render(); await fetchBook(true); if (my !== seq) return; loadClosed(my);
       tq = setInterval(() => pollQuote(my), 2000); tb = setInterval(() => fetchBook(false, my), 3000);
     } catch (e) { if (my !== seq) return; status = 'error'; note = e.message; render(); }
@@ -130,6 +162,7 @@ const Trade = (() => {
     let h = `<div class="tr-head"><span class="st-env${liveEnv ? ' live' : ''}">${liveEnv ? 'LIVE' : 'DEMO'}</span><span class="small">${a ? esc(a.broker || 'cTrader') + ' &middot; ' + esc(a.login) + (a.balance !== undefined ? ' &middot; ' + Number(a.balance).toFixed(2) + (a.currency ? ' ' + esc(a.currency) : '') : '') : 'no ' + env + ' account'}</span></div>`;
     if (liveEnv) h += `<p class="st-warn tr-line">${live() ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>`;
     else if (ro) h += '<p class="small tr-line">Read-only link: you can see prices and trades, but not trade. Allow trading in the Combat Station (Service profile).</p>';
+    h += `<div class="tr-sct"><button type="button" class="${sctOn ? 'on' : ''}" data-t="sct" aria-pressed="${sctOn}">SINGLE CLICK TRADING: ${sctOn ? 'ON' : 'OFF'}</button>${sctOn ? `<small>${liveEnv ? 'LIVE: ' : ''}a tap on BUY or SELL sends a ${lots} lot market order at once.</small>` : ''}</div>`;
     h += `<div class="st-px2 tr-px"><button class="st-sell${side === 'SELL' ? ' on' : ''}" data-t="SELL"${ro ? ' disabled' : ''}><small>SELL</small><b id="trBid">${quote ? fmt(quote.bid) : '-'}</b></button>
       <label class="tr-lots"><small>LOTS</small><span class="st-stp"><button type="button" data-l="-1" aria-label="Less">&minus;</button><input id="trLots" type="number" inputmode="decimal" step="${d.stepLots}" value="${lots}"><button type="button" data-l="1" aria-label="More">+</button></span></label>
       <button class="st-buy${side === 'BUY' ? ' on' : ''}" data-t="BUY"${ro ? ' disabled' : ''}><small>BUY</small><b id="trAsk">${quote ? fmt(quote.ask) : '-'}</b></button></div>`;
@@ -138,7 +171,8 @@ const Trade = (() => {
         <p class="small" id="trInfo">${draftInfo()}</p>
         <div class="row"><button class="btn tr-go ${side === 'BUY' ? 'buy' : 'sell'}" data-t="place"${busy ? ' disabled' : ''}>${busy ? 'SENDING...' : `PLACE ${side} ${lots} ${esc(d.name)}`}</button><button class="btn ghost" data-t="cancel">CANCEL</button></div>
         <p class="small">Drag the red and green lines on the chart, then tap the tiny tick on a line to set it (X removes it). TRAILING SL / TP add a trailing stop loss and take profit (a profit trigger in money, then a %), kept by the server. Double tap a set line to change it.</p></div>`;
-    } else h += '<p class="small tr-line">Tap BUY or SELL, then drag the stop loss and take profit lines on the chart (price distance). Tap the tiny tick on a line to set it; double tap a set line to change it. Lines that are not set are not drawn.</p>';
+    } else if (sctOn) h += '<p class="small tr-line">Pick the lots, then tap BUY or SELL. Add stops to a trade afterwards with the + SL / + TP buttons under it.</p>';
+    else h += '<p class="small tr-line">Tap BUY or SELL, then drag the stop loss and take profit lines on the chart (price distance). Tap the tiny tick on a line to set it; double tap a set line to change it. Lines that are not set are not drawn.</p>';
     if (note) h += `<p class="st-msg tr-note">${esc(note)}</p>`;
     if (book.positions.length) h += '<div class="tr-sec">OPEN ON THIS SYMBOL</div>' + book.positions.map(p => `<div class="st-pos ${p.side === 'BUY' ? 'b' : 's'}"><div class="st-ph"><em class="st-side ${p.side === 'BUY' ? 'b' : 's'}">${p.side} ${p.lots}</em><span class="small">entry <span class="px">${fmt(p.entry)}</span> &middot; SL <span class="px">${p.sl ? fmt(p.sl) : 'none'}</span> &middot; TP <span class="px">${p.tp ? fmt(p.tp) : 'none'}</span>${gOf(p.id).tsl ? ` &middot; trailing SL ${gOf(p.id).tsl}%${gOf(p.id).tslAt > 0 ? ' after ' + money2(gOf(p.id).tslAt) : ''}${gOf(p.id).tslOn ? ' (on)' : ''}` : ''}${gOf(p.id).ttp ? ` &middot; trailing TP ${gOf(p.id).ttp}% after ${money2(gOf(p.id).ttpAt)}${gOf(p.id).ttpOn ? ' (on)' : ''}` : ''}</span><span class="st-pl ${p.pnl > 0 ? 'up' : p.pnl < 0 ? 'down' : 'mut'}" data-tpl="${p.id}">${money(p.pnl)}</span></div>
       ${addButtons('pos', p, ro)}<div class="row"><button class="btn sm danger" data-t="close" data-id="${p.id}"${ro ? ' disabled' : ''}>CLOSE</button></div></div>`).join('');
@@ -176,11 +210,11 @@ const Trade = (() => {
     const f = document.activeElement; if (f && f.tagName === 'INPUT' && el.contains(f)) return;      // do not pull the keyboard away while the lots are typed
     el.innerHTML = html();
     el.onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.dataset.l) return stepLots(Number(b.dataset.l)); if (b.dataset.t) act(b.dataset.t, b.dataset.id, b.dataset); };
-    const li = el.querySelector('#trLots'); if (li) li.oninput = () => { const v = parseFloat(li.value); if (num(v) && v > 0) { lots = v; const p = el.querySelector('[data-t=place]'); if (p && draft) p.textContent = `PLACE ${draft.side} ${lots} ${ins.name}`; } };
+    const li = el.querySelector('#trLots'); if (li) li.oninput = () => { const v = parseFloat(li.value); if (num(v) && v > 0) { lots = v; if (sctOn) sctSave(v); const p = el.querySelector('[data-t=place]'); if (p && draft) p.textContent = `PLACE ${draft.side} ${lots} ${ins.name}`; } };
   }
   function stepLots(dir) {
     const li = document.getElementById('trLots'), v = clamp((num(parseFloat(li.value)) ? parseFloat(li.value) : ins.minLots) + dir * ins.stepLots, ins.minLots, ins.maxLots);
-    lots = Number(v.toFixed(6)); li.value = lots; const p = document.querySelector('#trBar [data-t=place]'); if (p && draft) p.textContent = `PLACE ${draft.side} ${lots} ${ins.name}`;
+    lots = Number(v.toFixed(6)); li.value = lots; if (sctOn) { sctSave(lots); if (typeof liveDockDraw === 'function') liveDockDraw(); } const p = document.querySelector('#trBar [data-t=place]'); if (p && draft) p.textContent = `PLACE ${draft.side} ${lots} ${ins.name}`;
   }
   function act(a, id, ds) {
     if (a === 'add') {                                                                // add a line that is not set yet, from the buttons under the chart
@@ -188,7 +222,8 @@ const Trade = (() => {
       const dir = x.side === 'BUY' ? 1 : -1; return addStop({ stop: ds.s, target: { kind, id: x.id, dir, base: kind === 'pos' ? x.entry : x.price } });
     }
     if (a === 'station') return onStation && onStation();
-    if (a === 'BUY' || a === 'SELL') return arm(a);
+    if (a === 'sct') return sctToggle();
+    if (a === 'BUY' || a === 'SELL') return sctOn ? quick(a) : arm(a);
     if (a === 'cancel') { draft = null; dropDraftEditing(); note = ''; render(); return redraw(); }
     if (a === 'utsl' || a === 'uttp') {
       const nm = a === 'utsl' ? 'tsl' : 'ttp';
@@ -463,5 +498,5 @@ const Trade = (() => {
     return sent(label, () => post('amend-order', { orderId: t.id, [k]: null }), `${label[0].toUpperCase() + label.slice(1)} removed.`);
   }
 
-  return { open, quote: quoteText, arm, barHtml, bind, extent, draw, down, move, up, hover, near };
+  return { open, quote: quoteText, arm, quick, sct: sctApi, barHtml, bind, extent, draw, down, move, up, hover, near };
 })();

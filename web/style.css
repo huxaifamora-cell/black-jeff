@@ -826,3 +826,17 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .fslist button{display:flex;gap:12px;width:100%;padding:14px 18px;border:0;border-bottom:1px solid #2e2e2e;background:none;color:#e8e8e8;text-align:left;font-size:15px}
 .fslist i{width:16px;font-style:normal;color:#22ab5b}
 .fslist p{margin:14px 18px;color:#aaa}
+
+/* single click trading: the ON / OFF switch, the lots stepper and the note (Live Symbol bar, Combat Station cockpit, full screen dock) */
+.tr-sct{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
+.tr-sct>button{border:1px solid var(--edge);background:var(--inner);color:var(--fg);padding:6px 12px;font:500 12px var(--mono);letter-spacing:.5px}
+.tr-sct>button.on{background:var(--chipbg);border-color:var(--tan);color:var(--chipfg)}
+.tr-sct>small{flex:1 0 100%;color:var(--hint);font:11px var(--mono)}
+.tr-sct>small.sct-note:empty{display:none}
+.sct-step{display:inline-flex;align-items:center;gap:6px}
+.sct-step button,.fsstep button{border:1px solid var(--edge);background:var(--inner);color:var(--fg);width:30px;height:30px;font:600 16px var(--mono);line-height:1}
+.sct-step b,.fsstep b{font:600 12px var(--mono);min-width:64px;text-align:center}
+.fspills{flex-wrap:wrap}
+.fspill.sct-on{border-color:#26A69A;color:#26A69A}
+.fsstep{gap:4px;padding:4px 6px}
+.fsstep button{border-radius:50%;background:transparent;border-color:#2a2e39;color:#d1d4dc}
