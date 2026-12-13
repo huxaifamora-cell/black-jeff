@@ -199,6 +199,7 @@ const Station = (() => {
   async function sctLoad() { if (!ins || sctD[ins.id]) return; try { sctD[ins.id] = await get('instrument', { id: ins.id }); } catch (e) { sctFlash(e.message); } }
   const sctRefresh = () => { if (fsDraw) fsDraw(); if (!tk && document.getElementById('ckDash')) drawFly(); };
   async function sctToggle() { sctOn = !sctOn; ls.set('bj_stn_sct', sctOn ? '1' : '0'); sctNote = ''; if (sctOn) await sctLoad(); sctRefresh(); }
+  function sctSet(v) { const d = ins && sctD[ins.id]; if (!d) return v; if (v > 0) { const m = sctStore(); m[ins.id] = v; ls.set('bj_stn_sctlots', JSON.stringify(m)); } return sctLot(); }   // typed lots: kept; returns what will really be used (within the symbol's limits)
   function sctStep(dir) { const d = ins && sctD[ins.id]; if (!d) return; const v = Number(Math.max(d.minLots, Math.min(d.maxLots, sctLot() + dir * d.stepLots)).toFixed(6)); const m = sctStore(); m[ins.id] = v; ls.set('bj_stn_sctlots', JSON.stringify(m)); sctRefresh(); }
   async function sctSend(side) {
     if (sctBusy) return;
@@ -263,7 +264,7 @@ const Station = (() => {
       pickSym: (id) => { const n = list.symbols.find((x) => String(x.id) === id); if (!n || n.id === s.id) return; ins = n; intel = null; tk = null; unbindBack(); go('intel'); },
       quote: () => { const q0 = quotes[s.id]; return !canTrade() ? { msg: 'Read-only link: trading is not allowed.' } : { bid: q0 ? f(q0.bid) : '-', ask: q0 ? f(q0.ask) : '-' }; },
       trade: (side) => (sctOn ? sctSend(side) : openTicket(s, { side })),
-      sct: () => ({ on: sctOn, lots: sctOn && sctD[s.id] ? String(sctLot()) : '', step: sctStep, toggle: sctToggle, note: sctNote }),
+      sct: () => ({ on: sctOn, lots: sctOn && sctD[s.id] ? String(sctLot()) : '', step: sctStep, set: sctSet, toggle: sctToggle, note: sctNote }),
     });
     if (sctOn) sctLoad().then(() => { if (fsDraw) fsDraw(); });
   }
@@ -311,10 +312,11 @@ const Station = (() => {
     const lotTxt = sctOn && sctD[ins.id] ? String(sctLot()) : '';
     d.innerHTML = `${!canTrade() ? '<p class="small st-ro">Read-only link: you can look at prices, but not trade. Allow trading in Service profile.</p>' : ''}
       <div class="tr-sct"><button type="button" class="${sctOn ? 'on' : ''}" id="sctTog" aria-pressed="${sctOn}">SINGLE CLICK TRADING: ${sctOn ? 'ON' : 'OFF'}</button>
-        ${sctOn ? `<span class="sct-step"><button type="button" data-sl="-1" aria-label="Fewer lots">&minus;</button><b>${lotTxt ? lotTxt + ' lot' : '...'}</b><button type="button" data-sl="1" aria-label="More lots">+</button></span><small>${env === 'live' ? 'LIVE: ' : ''}a tap on SELL or BUY sends a market order at once.</small>` : ''}
+        ${sctOn ? `<span class="sct-step"><button type="button" data-sl="-1" aria-label="Fewer lots">&minus;</button><input id="sctLots" type="number" inputmode="decimal" step="any" min="0" value="${lotTxt}" placeholder="..." aria-label="Lots"><button type="button" data-sl="1" aria-label="More lots">+</button></span><small>${env === 'live' ? 'LIVE: ' : ''}a tap on SELL or BUY sends a market order at once.</small>` : ''}
         <small id="sctNote" class="sct-note">${esc(sctNote)}</small></div>
       <div class="ck-fly"><button class="bz sell" data-q="SELL" aria-label="Sell"><span class="bz-dome"></span><span class="bz-t"><small>SELL</small><b id="ckBid">${q0 ? f(q0.bid) : '-'}</b></span></button><button class="bz buy" data-q="BUY" aria-label="Buy"><span class="bz-t"><small>BUY</small><b id="ckAsk">${q0 ? f(q0.ask) : '-'}</b></span><span class="bz-dome"></span></button></div>`;
     d.querySelector('#sctTog').onclick = () => sctToggle();
+    const sl = d.querySelector('#sctLots'); if (sl) { sl.oninput = () => { const v = parseFloat(sl.value); if (v > 0) sctSet(v); }; sl.onchange = () => { sl.value = sctSet(parseFloat(sl.value)) ?? ''; }; }   // saved as you type, kept within the symbol's limits when you leave the field
     d.querySelectorAll('[data-sl]').forEach((b) => b.onclick = () => sctStep(Number(b.dataset.sl)));
     if (sctOn && !sctD[ins.id]) sctLoad().then(() => { if (!tk && document.getElementById('ckDash') === d) drawFly(); });
     d.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { try { window.Telegram.WebApp.HapticFeedback.impactOccurred('heavy'); } catch { /* not in Telegram */ } if (sctOn) return sctSend(b.dataset.q); openTicket(ins, { side: b.dataset.q }); });   // a firm tap, like a real buzzer

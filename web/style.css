@@ -840,3 +840,6 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .fspill.sct-on{border-color:#26A69A;color:#26A69A}
 .fsstep{gap:4px;padding:4px 6px}
 .fsstep button{border-radius:50%;background:transparent;border-color:#2a2e39;color:#d1d4dc}
+.sct-step input,.fsstep input{width:64px;height:30px;text-align:center;font:600 12px var(--mono);background:var(--inner);color:var(--fg);border:1px solid var(--edge);padding:0 4px;-moz-appearance:textfield}
+.fsstep input{background:transparent;border-color:#2a2e39;color:#d1d4dc;height:26px;width:56px}
+.sct-step input::-webkit-outer-spin-button,.sct-step input::-webkit-inner-spin-button,.fsstep input::-webkit-outer-spin-button,.fsstep input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}

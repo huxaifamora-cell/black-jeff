@@ -50,7 +50,11 @@ const Trade = (() => {
     if (!ins) return; const v = Number(clamp(sctLot() + dir * ins.stepLots, ins.minLots, ins.maxLots).toFixed(6));
     sctSave(v); lots = v; const li = document.getElementById('trLots'); if (li) li.value = v; render();
   }
-  const sctApi = () => ({ on: sctOn, lots: sctOn && ins && status === 'ready' ? String(sctLot()) : '', step: sctBump, toggle: sctToggle, note: sctNote });
+  function sctSet(v) {                                                              // typed lots (from the full screen controls): kept; returns what will really be used (within the symbol's limits)
+    if (ins && num(v) && v > 0) { sctSave(v); lots = sctLot(); const li = document.getElementById('trLots'); if (li && li !== document.activeElement) li.value = lots; }
+    return ins ? sctLot() : v;
+  }
+  const sctApi = () => ({ on: sctOn, lots: sctOn && ins && status === 'ready' ? String(sctLot()) : '', step: sctBump, set: sctSet, toggle: sctToggle, note: sctNote });
   async function quick(side) {                                                      // the one tap: a market order at once
     if (busy) return;
     if (status !== 'ready' || !ins) { sctFlash('Trading is not ready yet.'); return render(); }
