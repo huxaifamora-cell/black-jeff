@@ -350,42 +350,41 @@ export function manualOrderFlow(h1, m) {
 }
 
 // ---------------------------------------------------------------- reclamation (H1)
-// Five steps, bullish version. The bearish version runs on mirrored candles.
-// Runs on H1 candles, against the H1 inducement / disruption POI it belongs to.
-// Also used on M5 (see m5Reclamation): o.from = only candles after this open time, o.max = how many candles at most.
-export function reclamation(h1, poi, p, o = {}) {
+// H1 reclamation: its own five steps, read ONLY on H1 candles, against the H1 inducement / disruption POI box. It is a confirmation, never an entry,
+// so it has no entry conditions at all. It does not look at M5 and nothing from M5 feeds it. Bullish version below; the bearish one runs on mirrored candles.
+export function reclamationH1(h1, poi, p) {
   const d = poi.dir;
   let lo = poi.lo, hi = poi.hi;
-  let cs = h1.filter((c) => c.t > (o.from ?? poi.bos_t)).slice(-(o.max ?? p.maxScanH1));
+  let cs = h1.filter((c) => c.t > poi.bos_t).slice(-p.maxScanH1);          // H1 candles after the H1 candle that made the inducement / disruption BOS
   if (d === -1) { cs = cs.map(mirror); [lo, hi] = [-hi, -lo]; }
-  let st = 0, prevClose = null, s4 = null;                                 // s4 = open time of the candle that reached step 4 (the one the completion came from)
-  const completes = [], step4s = [];
+  let st = 0, prevClose = null;
+  let lastComplete = null;
   for (const c of cs) {
     if (st === 0) {
       const fromAbove = (prevClose !== null ? prevClose : c.o) > hi;
-      if (fromAbove && c.l <= hi) st = 1;                                  // 1: comes down into the POI
+      if (fromAbove && c.l <= hi) st = 1;                                  // H1 step 1: comes down into the POI
     }
     if (st === 1) {
-      if (c.c < lo) st = 2;                                                // 2: body closes below the POI
+      if (c.c < lo) st = 2;                                                // H1 step 2: body closes below the POI
       else if (c.c > hi && prevClose !== null && prevClose > hi) st = 0;   // left upward without breaking
     } else if (st === 2) {
-      if (c.c > hi) st = 3;                                                // 3: body closes back above the POI
+      if (c.c > hi) st = 3;                                                // H1 step 3: body closes back above the POI
     } else if (st === 3) {
       if (c.c < lo) st = 2;                                                // broke below again
-      else if (c.l <= hi && c.c >= lo) { st = 4; s4 = c.t; }               // 4: back into the POI without a body break
+      else if (c.l <= hi && c.c >= lo) st = 4;                             // H1 step 4: back into the POI without a body break
     } else if (st === 4) {
       if (c.c < lo) st = 2;
-      else if (c.c > hi) { completes.push(c.t); step4s.push(s4); st = 0; } // 5: out of the POI in the trend direction
+      else if (c.c > hi) { lastComplete = c.t; st = 0; }                   // H1 step 5: out of the POI in the trend direction
     }
     prevClose = c.c;
   }
-  return { state: st, completes, last_complete: completes.length ? completes[completes.length - 1] : null, last_step4: step4s.length ? step4s[step4s.length - 1] : null };
+  return { state: st, last_complete: lastComplete };
 }
 
 // ---------------------------------------------------------------- M5 reclamation entry
 // Once the H1 inducement or disruption exists, its POI box is drawn on M5: the UNMITIGATED M5 order block near the POI when there is one, otherwise the
-// box stays where it was (the H1 POI). The same five reclamation steps are then looked for on M5 candles (closed ones only), from the H1 candle that
-// made the POI. There is no pullback rule: the entry alert fires when M5 step 5 completes. Its type is judged on the candles from step 4 up to step 5:
+// box stays where it was (the H1 POI). The M5 reclamation's own five steps (reclamationM5, independent of the H1 ones) are then looked for on M5 candles
+// (closed ones only), from the H1 candle that made the POI. There is no pullback rule: the entry alert fires when M5 step 5 completes. Its type is judged on the candles from step 4 up to step 5:
 // the FIRST of unmitigated entry, mitigated entry, candle confirmation (engulf, harami, morning / evening star); on a tie unmitigated > mitigated > candle.
 export function m5ReclPoi(poi, m5, atr5, p) {
   const r = m5Poi({ dir: poi.dir, t0: poi.ob_t, lo: poi.lo, hi: poi.hi }, m5, atr5, p);
@@ -393,8 +392,40 @@ export function m5ReclPoi(poi, m5, atr5, p) {
   return { lo: poi.lo, hi: poi.hi, t0: poi.ob_t, src: 'h1' };
 }
 
+// The M5 reclamation steps 1 to 5. Independent of the H1 reclamation: its own state machine, read ONLY on closed M5 candles, against the M5 box. It never
+// looks at the H1 reclamation state (an H1 reclamation may be incomplete or never happen and the M5 one still runs), and the H1 one never looks at this.
+// The only thing taken from H1 is where to start: the M5 candles after the H1 candle that made the POI (an M5 reclamation needs a POI to exist).
+export function reclamationM5(m5c, dir, box, from, p) {
+  let lo = box.lo, hi = box.hi;
+  let cs = m5c.filter((c) => c.t > from).slice(-p.maxScanM5);
+  if (dir === -1) { cs = cs.map(mirror); [lo, hi] = [-hi, -lo]; }
+  let st = 0, prevClose = null, s4 = null;                                 // s4 = open time of the M5 candle that reached step 4
+  const completes = [], step4s = [];
+  for (const c of cs) {
+    if (st === 0) {
+      const fromAbove = (prevClose !== null ? prevClose : c.o) > hi;
+      if (fromAbove && c.l <= hi) st = 1;                                  // M5 step 1: comes down into the box
+    }
+    if (st === 1) {
+      if (c.c < lo) st = 2;                                                // M5 step 2: an M5 body closes below the box
+      else if (c.c > hi && prevClose !== null && prevClose > hi) st = 0;   // left upward without breaking
+    } else if (st === 2) {
+      if (c.c > hi) st = 3;                                                // M5 step 3: an M5 body closes back above the box
+    } else if (st === 3) {
+      if (c.c < lo) st = 2;                                                // broke below again
+      else if (c.l <= hi && c.c >= lo) { st = 4; s4 = c.t; }               // M5 step 4: back into the box without a body break
+    } else if (st === 4) {
+      if (c.c < lo) st = 2;
+      else if (c.c > hi) { completes.push(c.t); step4s.push(s4); st = 0; } // M5 step 5: out of the box in the trend direction
+    }
+    prevClose = c.c;
+  }
+  return { state: st, completes, last_complete: completes.length ? completes[completes.length - 1] : null, last_step4: step4s.length ? step4s[step4s.length - 1] : null };
+}
+
+// M5 reclamation = the M5 steps (reclamationM5) + ALL the entry conditions, which live here on M5 only: the spoil rule, the entry type and the trade plan.
 export function m5Reclamation(m5c, poi, box, p) {
-  const r = reclamation(m5c, { dir: poi.dir, lo: box.lo, hi: box.hi, bos_t: poi.bos_t }, p, { from: poi.bos_t + H1 - 1, max: p.maxScanM5 });
+  const r = reclamationM5(m5c, poi.dir, box, poi.bos_t + H1 - 1, p);
   const d = poi.dir, done = r.last_complete;
   const out = { state: r.state, complete_t: done, entry: null, invalidated_t: null, active: false };
   if (done === null) return out;
@@ -867,19 +898,20 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
     }
   }
 
-  // ---- R: valid H1 reclamation, at the inducement and disruption POIs (a confirmation only, never an entry)
+  // ---- R on H1: valid H1 reclamation, at the inducement and disruption POIs (a confirmation only, never an entry). H1 candles and the H1 POI only, no M5.
   state.r = [];
   for (const poi of of.pois.filter((x) => x.role === 'inducement' || x.role === 'disruption')) {
-    const r = reclamation(h1, poi, p);
+    const r = reclamationH1(h1, poi, p);
     state.r.push({ role: poi.role, dir: poi.dir, state: r.state, last_complete: r.last_complete, lo: poi.lo, hi: poi.hi });
     if (r.last_complete) {
       events.push(ev('R', 'reclamation', poi.dir, r.last_complete + H1, H1, `R: valid H1 ${poi.dir === 1 ? 'bullish' : 'bearish'} reclamation`,
         `H1 reclamation completed at the ${poi.role} POI (${f(poi.lo)} to ${f(poi.hi)}). This is a confirmation, not an entry.`,
         `${poi.role}-${poi.bos_t}-${r.last_complete}`, { lo: poi.lo, hi: poi.hi, t0: poi.ob_t }));
+      overlays.push({ type: 'box', grp: 'r1', lo: poi.lo, hi: poi.hi, t0: poi.ob_t, label: 'RCL', tone: 'rcl' });                   // H1 chart: the RCL box shows from the H1 reclamation only
     }
   }
 
-  // ---- R on M5 (entry): the inducement / disruption POI drawn on M5, the five reclamation steps on M5; the entry alert fires when step 5 completes
+  // ---- R on M5 (entry): independent of the H1 reclamation. The inducement / disruption POI drawn on M5, its own five reclamation steps on M5; the entry alert fires when step 5 completes
   // (unmitigated, mitigated or candle confirmation, judged between step 4 and step 5).
   state.r5 = [];
   {
@@ -892,7 +924,6 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
       if (r.complete_t !== null && r.active) {
         // The box says only RCL. The entry type ("RCL entry: morning star") is written by the chart where the KLV entry text goes, from state.r5.
         overlays.push({ type: 'box', grp: 'r5', lo: box.lo, hi: box.hi, t0: box.t0, label: 'RCL', tone: 'rcl' });                    // M5: the reclamation POI box
-        overlays.push({ type: 'box', grp: 'r1', lo: poi.lo, hi: poi.hi, t0: poi.ob_t, label: 'RCL', tone: 'rcl' });                 // H1: on top of the inducement / disruption that formed it
       }
       if (en) {
         events.push(ev('R', 'rcl_entry', poi.dir, en.t, M5, `R: ${side(poi.dir)} M5 reclamation entry (${enLabel})`,
