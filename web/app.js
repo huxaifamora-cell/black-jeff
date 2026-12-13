@@ -279,6 +279,7 @@ const FS_ICON = on => `<svg viewBox="0 0 24 24" width="18" height="18" fill="non
 function fsRedraw() { const cv = fsId && document.getElementById(fsId), c = cv && cv._ctx; if (c) chart(cv, c.s, c.tf, c.name); }
 function fsMark(box, on) {
   box.classList.toggle('on', on);
+  if (!on) box.querySelector('.fsbtn').style.bottom = '';
   const b = box.querySelector('.fsbtn'); b.innerHTML = FS_ICON(on); b.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen'); b.setAttribute('aria-pressed', String(on));
 }
 function fsExit() {
@@ -303,7 +304,8 @@ function bindFull(cv) {
   if ((cv.id !== 'chart' && cv.id !== 'stChart') || !cv.parentNode) return;
   const box = document.createElement('div'), b = document.createElement('button');
   box.className = 'chartbox'; b.type = 'button'; b.className = 'fsbtn';
-  cv.parentNode.insertBefore(box, cv); box.appendChild(cv); box.appendChild(b); fsMark(box, false);
+  cv.parentNode.insertBefore(box, cv); box.appendChild(cv); box.appendChild(b); fsMark(box, fsId === cv.id);
+  if (cv._fsui) cv._fsui(box);                                                       // the screen that owns the chart can add its own full screen controls (a .fsdock under it)
   b.onclick = () => (box.classList.contains('on') ? fsExit() : fsEnter(cv));
 }
 if (typeof window !== 'undefined' && window.addEventListener) {
@@ -353,7 +355,11 @@ function bindZoom(cv) {                                   // once per canvas ele
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', e => { up(e); if (e.pointerType === 'mouse' && !cv._xhPinned && cv._xh) showXh(null); });
 }
-const fsHeight = box => { const c = getComputedStyle(box); return Math.max(200, box.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom)); };
+const fsHeight = box => {
+  const c = getComputedStyle(box), d = box.querySelector('.fsdock'), dock = d ? d.offsetHeight : 0, b = box.querySelector('.fsbtn');
+  if (b) b.style.bottom = (22 + dock + parseFloat(c.paddingBottom)) + 'px';          // the button stays above the dock
+  return Math.max(200, box.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) - dock);
+};
 function chart(cv, s, tf, name) {
   if (cv.id === 'stChart' || cv.id === 'chart') bindZoom(cv);
   const box = cv.parentElement, full = !!(box && box.classList && box.classList.contains('on'));

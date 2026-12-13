@@ -812,3 +812,17 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
   padding:calc(env(safe-area-inset-top,0px) + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)) 0 calc(env(safe-area-inset-bottom,0px) + var(--tg-safe-area-inset-bottom,0px))}
 .chartbox.on canvas{width:100%;border:0;margin:0}
 .chartbox.on .fsbtn{bottom:calc(22px + env(safe-area-inset-bottom,0px) + var(--tg-safe-area-inset-bottom,0px))}
+
+/* full screen cockpit controls (web/station.js fsDock): hidden until the chart is full screen */
+.fsdock,.fssheet{display:none}
+.chartbox.on .fsdock{display:block;position:relative}
+.fspills{display:flex;gap:6px;padding:6px 8px}
+.fspill{display:flex;gap:4px;align-items:center;min-width:0;white-space:nowrap;padding:8px 12px;border:1px solid #2a2e39;border-radius:20px;background:rgba(0,0,0,.85);color:#d1d4dc;font:500 12px var(--mono)}
+.fspill span{overflow:hidden;text-overflow:ellipsis}
+.fsdock .ck-fly{zoom:.6;padding:8px;margin:0}
+.fsdock .st-ro{margin:6px 8px}
+.chartbox.on .fssheet{display:flex;position:absolute;inset:0;z-index:2;align-items:flex-end;background:rgba(0,0,0,.5)}
+.fslist{width:100%;max-height:60%;overflow-y:auto;overscroll-behavior:contain;background:#1a1a1a;border-radius:18px 18px 0 0;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px) + var(--tg-safe-area-inset-bottom,0px))}
+.fslist button{display:flex;gap:12px;width:100%;padding:14px 18px;border:0;border-bottom:1px solid #2e2e2e;background:none;color:#e8e8e8;text-align:left;font-size:15px}
+.fslist i{width:16px;font-style:normal;color:#22ab5b}
+.fslist p{margin:14px 18px;color:#aaa}

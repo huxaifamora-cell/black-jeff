@@ -228,7 +228,37 @@ const Station = (() => {
     const end = (e) => { if (!ckDrag) return; e.stopImmediatePropagation(); ckDrag = null; cv._frz = null; ckPaint(); };
     cv.addEventListener('pointerup', end, true); cv.addEventListener('pointercancel', end, true);
   }
-  const ckPx = (p) => { const f = (x) => fx(x, intel ? intel.digits : (tk && tk.d ? tk.d.digits : undefined)), b = document.getElementById('ckBid'), a = document.getElementById('ckAsk'); if (p && b && a) { b.textContent = f(p.bid); a.textContent = f(p.ask); } };
+  const ckPx = (p) => { const f = (x) => fx(x, intel ? intel.digits : (tk && tk.d ? tk.d.digits : undefined)), b = document.getElementById('ckBid'), a = document.getElementById('ckAsk'); if (p && b && a) { b.textContent = f(p.bid); a.textContent = f(p.ask); }
+    const fb = document.getElementById('fsBid'), fa = document.getElementById('fsAsk'); if (p && fb && fa) { fb.textContent = f(p.bid); fa.textContent = f(p.ask); } };
+
+  // ---- full screen cockpit: a symbol pill (favourites), a timeframe pill, and the SELL / BUY buzzers, which can be shown or hidden
+  let fsBuzz = ls.get('bj_stn_fsbz') !== '0';
+  function fsDock(box) {
+    const s = ins, q0 = quotes[s.id], f = (x) => (q0 ? fx(x, intel ? intel.digits : undefined) : '-');
+    const dock = document.createElement('div'); dock.className = 'fsdock'; box.appendChild(dock);
+    const draw = () => {
+      dock.innerHTML = `<div class="fspills"><button type="button" class="fspill" data-fs="sym"><span>${esc(s.name)}</span> &rsaquo;</button><button type="button" class="fspill" data-fs="tf">${itf}</button><button type="button" class="fspill" data-fs="bz" aria-pressed="${fsBuzz}">${fsBuzz ? 'Hide' : 'Show'} buy / sell</button></div>`
+        + (!fsBuzz ? '' : !canTrade() ? '<p class="small st-ro">Read-only link: trading is not allowed.</p>'
+          : `<div class="ck-fly"><button type="button" class="bz sell" data-fsq="SELL" aria-label="Sell"><span class="bz-dome"></span><span class="bz-t"><small>SELL</small><b id="fsBid">${f(q0 && q0.bid)}</b></span></button><button type="button" class="bz buy" data-fsq="BUY" aria-label="Buy"><span class="bz-t"><small>BUY</small><b id="fsAsk">${f(q0 && q0.ask)}</b></span><span class="bz-dome"></span></button></div>`);
+      dock.querySelector('[data-fs="bz"]').onclick = () => { fsBuzz = !fsBuzz; ls.set('bj_stn_fsbz', fsBuzz ? '1' : '0'); draw(); fsRedraw(); };
+      dock.querySelector('[data-fs="tf"]').onclick = () => sheet(TFS.map((t) => [t, t.toUpperCase(), t === itf]), (t) => { itf = t; ls.set('bj_stn_tf', itf); intel = null; go('intel'); });
+      dock.querySelector('[data-fs="sym"]').onclick = async () => {
+        try { await ensureList(); } catch (e) { return tell(e.message); }
+        const rows = favs.map((id) => list.symbols.find((x) => x.id === id)).filter(Boolean);
+        sheet(rows.map((x) => [x.id, x.name, x.id === s.id]), (id) => { const n = rows.find((x) => String(x.id) === id); if (n.id === s.id) return; ins = n; intel = null; tk = null; unbindBack(); go('intel'); },
+          'No favourites yet. Star a symbol to add it here.');
+      };
+      // a buzzer opens the order ticket, which lives under the chart: leave full screen for it. Nothing is sent without SEND and the confirmation.
+      dock.querySelectorAll('[data-fsq]').forEach((b) => b.onclick = () => { try { window.Telegram.WebApp.HapticFeedback.impactOccurred('heavy'); } catch { /* not in Telegram */ } fsExit(); openTicket(s, { side: b.dataset.fsq }); });
+    };
+    function sheet(rows, pick, empty) {
+      const el = document.createElement('div'); el.className = 'fssheet';
+      el.innerHTML = `<div class="fslist" role="listbox">${rows.map(([k, n, on]) => `<button type="button" role="option" aria-selected="${on}" data-k="${k}"><i>${on ? '&#10003;' : ''}</i>${esc(n)}</button>`).join('') || `<p>${empty}</p>`}</div>`;
+      el.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b && e.target !== el) return; el.remove(); if (b) pick(b.dataset.k); };   // tap outside the list to close
+      box.appendChild(el);
+    }
+    draw();
+  }
 
   async function drawIntel(my) {
     if (!ins) {
@@ -246,6 +276,7 @@ const Station = (() => {
     document.getElementById('ckFav').onclick = () => { favs = favs.includes(ins.id) ? favs.filter((x) => x !== ins.id) : [...favs, ins.id]; saveFavs(); drawIntel(++seq); };
     body().querySelectorAll('[data-tf]').forEach((b) => b.onclick = () => { itf = b.dataset.tf; ls.set('bj_stn_tf', itf); intel = null; drawIntel(++seq); });
     const cv = ckCv(); cv._after = ckFlags; cv._extent = ckExtent; ckBind(cv);
+    cv._fsui = fsDock; if (typeof bindZoom === 'function') bindZoom(cv);              // after ckBind: its flag dragging must hear the finger first
     ckRefresh = null; if (tk) drawConsole(my); else drawFly();
     const paintChart = () => { const c = ckCv(); if (c && intel) chart(c, { candles: { [itf]: intel.candles }, overlays: [], price: intel.price, digits: intel.digits }, itf, intel.name); };
     const load = async (first) => {
