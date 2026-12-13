@@ -28,13 +28,13 @@ The first plan starts at 1:1 and each new plan starts from the ratio you used la
 
 ## Trade on the chart
 
-Under the symbol chart (`web/trade.js`, same cTrader link and `/api/station/*` routes as the Combat Station, nothing new on the server):
+Under the symbol chart (`web/trade.js`, same cTrader link and `/api/station/*` routes as the Cockpit, nothing new on the server):
 
 - **BUY / SELL** shows a draft on the chart: red stop loss and green take profit lines. Drag them (the tag on the line or the price tag on the right edge), then **PLACE** (you confirm; DEMO or LIVE is shown).
 - An **open trade** is drawn on the chart: a triangle on the candle where it opened, a blue entry line with its live profit / loss, and its SL / TP lines. Drag SL or TP and the change goes to cTrader when you let go. **+SL / +TP** adds a missing stop.
 - **Closed trades** (last 7 days) stay on the chart: a triangle where it opened, a dot where it closed, a dotted line between and the result (green win, red loss).
 - **Pending orders** for the symbol show too (drag price, SL, TP). **CLOSE** and **CANCEL ORDER** are in the list under the chart.
-- The symbol must exist on the linked cTrader account under the same name (as for the Combat Station's TRADE button). Trading follows the station mode (`STATION_MODE`, demo by default).
+- The symbol must exist on the linked cTrader account under the same name (as for the Cockpit's TRADE button). Trading follows the station mode (`STATION_MODE`, demo by default).
 
 ### Set / cancel buttons, trailing SL and trailing TP
 
@@ -46,7 +46,7 @@ Under the symbol chart (`web/trade.js`, same cTrader link and `/api/station/*` r
   - TSL: the stop is kept x% behind the best price; it only tightens and never replaces a tighter stop you already have. It is a normal cTrader stop loss.
   - TTP: when the price falls x% back from its best price, the trade is closed at market and you get a Telegram message. The normal TP works independently next to it. If x% is bigger than the profit already made, the close can land below the entry, so pick a trigger that fits the percentage.
   - Routes: `GET /api/station/guards`, `POST /api/station/guard` (`tsl` / `tslAt` / `ttp` / `ttpAt`; `null` removes), and `trail: { tsl, tslAt, ttp, ttpAt }` on `POST /api/station/order`.
-- The same trailing guards are in the **Combat Station > Arsenal** order ticket (market orders): TRAILING STOP LOSS % / TRAILING SL STARTS AT PROFIT, TRAILING TAKE PROFIT % / TRAILING TP STARTS AT PROFIT. They are sent with the order and the server starts watching the trade once it fills.
+- The same trailing guards are in the **Cockpit > Arsenal** order ticket (market orders): TRAILING STOP LOSS % / TRAILING SL STARTS AT PROFIT, TRAILING TAKE PROFIT % / TRAILING TP STARTS AT PROFIT. They are sent with the order and the server starts watching the trade once it fills.
 - Drag the chart up and down as well as left and right (double tap resets).
 
 ## SMC indicator (market structure, BOS, CHoCH, inducement, liquidity sweeps)
@@ -350,13 +350,13 @@ There are no cards or menu buttons for these. Press and hold on the chart (about
 - **POSITION BOX**: the held price is the entry. `BUY` / `SELL` deploys the box with a one-ATR stop and a target at your last risk:reward. Drag the handles to adjust; the selected box has an `X` to remove it.
 - **DRAWING TOOLS** (the bot's Sniper Mode): the held price is your inducement. `BULL` / `BEAR` draws the inducement and disruption boxes (drag the handles), then `ARM` on the chart starts the alerts. Once armed the chart shows `DRAW ARMED` with a `STOP` button. Hold the chart again to draw a new one.
 
-**Instruments with no Deriv match (Combat Station).** The same hold-the-chart tools work on a Combat Station chart. If the instrument has the same name as a symbol the bot analyses (a Deriv Volatility index), the alert or drawing is stored under that symbol and checked as before. Every other instrument has no symbol in the bot, so its **price alerts and drawing tools are checked against the cTrader price** of your own linked account (`server/stnwatch.js`):
+**Instruments with no Deriv match (Cockpit).** The same hold-the-chart tools work on a Cockpit chart. If the instrument has the same name as a symbol the bot analyses (a Deriv Volatility index), the alert or drawing is stored under that symbol and checked as before. Every other instrument has no symbol in the bot, so its **price alerts and drawing tools are checked against the cTrader price** of your own linked account (`server/stnwatch.js`):
 - They are stored under the key `stn:<demo|live>:<account id>:<cTrader symbolId>` (price alerts in `price_alerts`, drawing tools in `sniper_flows`, both in the Telegram backup like the others). The key carries the environment and account, so a demo alert never fires on a live price.
 - **Setting one** uses the live cTrader bid (the price the chart draws): the alert side (rises to / falls to) is worked out against it, and a drawing is refused if price already went beyond its disruption on the cTrader H1 candles.
 - **Watching** is done by the server every `STATION_WATCH_MS` (default 3000, minimum 1000), so it works with the app closed. The cTrader session of the person is kept alive by the watching, like the trailing guards, so cTrader must stay linked.
   - Price alert: fires when the cTrader bid reaches the level; the M5 candles after the alert was set (forming candle included) also count, so a spike between two checks is not missed (same rule as Deriv, `hitLevels` in `server/service.js`). One message with a chart picture of the timeframe it was set on, then the alert is gone.
   - Drawing tools (Sniper Mode): the SORK engine runs on the cTrader H4 / H1 / M5 candles (closed candles; each size is downloaded again only when a new candle of that size has closed) and every new event is sent once, with the same messages as for Deriv symbols.
-- The messages carry an **Open Combat Station** button instead of an Open chart button.
+- The messages carry an **Open Cockpit** button instead of an Open chart button.
 
 ## Key level confirmations (M5)
 Inside the M5 key level POI box (the H1 box when there is no M5 order block) the bot waits for one of: bullish / bearish harami, bullish / bearish engulf, morning star (buys) or evening star (sells). A breakout out of the box is no longer a confirmation. The Telegram alert names it on the first line, e.g. `🟢 KEY LEVEL · BULLISH HARAMI` or `🔴 KEY LEVEL · EVENING STAR`, and so does the tag on the chart image.
