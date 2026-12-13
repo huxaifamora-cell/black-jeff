@@ -780,6 +780,8 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .dl-plate{fill:var(--inner);stroke:var(--edge);stroke-width:1.5}
 .dl-t{font:700 10px var(--mono);text-anchor:middle}
 .dl-big{font:700 20px var(--mono);text-anchor:middle}
+.mi-box{fill:#0e1209;stroke:var(--edge);stroke-width:1.2}.mi-c{fill:#0c0f08;stroke:var(--edge);stroke-width:.7}.mi-cs{fill:var(--inner)}
+.mi-d{font-family:var(--mono);font-weight:700;text-anchor:middle}
 .nd{transition:transform .8s cubic-bezier(.3,1.35,.5,1)}
 .st-lamps{display:flex;gap:4px;margin-top:5px}.st-lamps i{width:9px;height:9px;border-radius:50%;background:var(--hint)}.st-lamps i.u{background:var(--up)}.st-lamps i.d{background:var(--down)}
 .st-key{margin:8px 0 0}

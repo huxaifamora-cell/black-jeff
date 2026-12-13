@@ -363,6 +363,25 @@ const Station = (() => {
     const sl = o.sl ? o.sl : (o.tp ? en - d * Math.abs(o.tp - en) * .5 : en - d * df), tp = o.tp ? o.tp : (o.sl ? en + d * Math.abs(en - o.sl) * 2 : en + d * df), tr = (v) => (v - sl) / (tp - sl);
     return { te: tr(en), t: kind === 'ord' ? tr(en) : Math.max(.02, Math.min(.98, tr(now))) };
   }
+  // MILOMETER: an odometer counter inside the dial, at the foot of the needle, showing the trade's current profit / loss: "$" first, at least 3 digit cells
+  // (a 4th, 5th... only when the amount needs them) and the cents in two small cells. Green = in profit, red = losing (a red "-" sits before the "$").
+  // Open position: live P/L, ticking with the gauge. Closed trade: the final P/L. A pending order has no P/L yet, so it gets no counter (an empty placeholder).
+  function milo(o, kind, big, cx, cy) {
+    const at = `data-mi="1" data-cx="${cx}" data-cy="${cy}" data-big="${big ? 1 : 0}"`, v = o.pnl;
+    if (kind === 'ord' || v === null || v === undefined || !isFinite(v)) return `<g class="mi" ${at}></g>`;
+    const k = big ? 1.75 : 1, w = 8 * k, h = 13 * k, fs = 10.5 * k, dw = 6 * k, dh = 10 * k, sw = 7 * k, gp = 1.2 * k, base = cy - (big ? 9 : 6);
+    const col = v > 0 ? GC.up : v < 0 ? GC.down : GC.hint, parts = [], [ip, dc] = Math.abs(v).toFixed(2).split('.');
+    if (v < 0) parts.push({ t: '-', w: sw, c: GC.down, k: 's' });
+    parts.push({ t: '$', w: sw, c: col, k: 's' });
+    ip.padStart(3, '0').split('').forEach((c) => parts.push({ t: c, w, c: '#EDEBD8', k: 'd' }));
+    parts.push({ t: '.', w: 4 * k, c: col, k: 'p' });
+    dc.split('').forEach((c) => parts.push({ t: c, w: dw, c: '#BFC4A8', k: 'c' }));
+    const tot = parts.reduce((a, q) => a + q.w + gp, -gp), x0 = cx - tot / 2; let x = x0, out = '';
+    parts.forEach((q) => { const hh = q.k === 'c' ? dh : h, cell = q.k === 'd' || q.k === 'c';
+      if (cell) out += `<rect x="${x.toFixed(1)}" y="${(base - hh).toFixed(1)}" width="${q.w.toFixed(1)}" height="${hh.toFixed(1)}" rx="${(1.2 * k).toFixed(1)}" class="mi-c${q.k === 'c' ? ' mi-cs' : ''}"/>`;
+      out += `<text class="mi-d" x="${(x + q.w / 2).toFixed(1)}" y="${(base - hh / 2 + fs * (q.k === 'c' ? .3 : .36)).toFixed(1)}" font-size="${(q.k === 'c' ? fs * .85 : fs).toFixed(1)}" fill="${q.c}">${q.t}</text>`; x += q.w + gp; });
+    return `<g class="mi" ${at}><rect x="${(x0 - 5 * k).toFixed(1)}" y="${(base - h - 4 * k).toFixed(1)}" width="${(tot + 10 * k).toFixed(1)}" height="${(h + 8 * k).toFixed(1)}" rx="${(3 * k).toFixed(1)}" class="mi-box"/>${out}</g>`;
+  }
   function gauge(o, kind, big, mx) {
     const r = big ? 118 : 62, cx = big ? 180 : 90, cy = big ? 150 : 80, bw = r * .13, rb = r - bw / 2 - 3, vb = big ? '0 0 360 190' : '0 0 180 104';
     const pt = (t, q) => [cx + q * Math.cos(Math.PI * (1 - t)), cy - q * Math.sin(Math.PI * (1 - t))], f1 = (n) => n.toFixed(1);
@@ -375,8 +394,8 @@ const Station = (() => {
     const ticks = [...Array(11).keys()].map((k) => { const a = pt(k / 10, r - bw - 6), b = pt(k / 10, r - bw - (k % 5 ? 9 : 12)); return `<line x1="${f1(a[0])}" y1="${f1(a[1])}" x2="${f1(b[0])}" y2="${f1(b[1])}" stroke="${GC.hint}" stroke-opacity=".5"/>`; }).join('');
     const ea = pt(te, r - 1), eb = pt(te, rb - bw / 2 - 3);
     return `<svg class="st-dial" viewBox="${vb}" data-g="${o.id === undefined ? '' : o.id}" data-k="${kind}" role="img" aria-label="${esc(o.symbol)} gauge"><path d="M${cx - r - 8} ${cy} A${r + 8} ${r + 8} 0 0 1 ${cx + r + 8} ${cy} Z" class="dl-plate"/>${bands}${ticks}<line x1="${f1(ea[0])}" y1="${f1(ea[1])}" x2="${f1(eb[0])}" y2="${f1(eb[1])}" stroke="#EDEBD8" stroke-width="2.5"/>${ends}
-      <g class="nd" data-n="1" data-deg="${(t * 180).toFixed(1)}" style="transform-origin:${cx}px ${cy}px;transform:rotate(0deg)"><line x1="${cx}" y1="${cy}" x2="${cx - (r - bw - 10)}" y2="${cy}" stroke="${col}" stroke-width="3" stroke-linecap="round"/></g><circle cx="${cx}" cy="${cy}" r="5" fill="#EDEBD8"/>
-      ${big && kind === 'ord' ? `<text class="dl-big" x="${cx}" y="${cy - 40}" fill="${GC.gold}">STANDBY</text>` : ''}${big && kind === 'pos' ? `<text class="dl-big" x="${cx}" y="${cy - 40}" fill="${o.pnl >= 0 ? GC.up : GC.down}" data-plg>${o.pnl === null ? '-' : money(o.pnl)}</text>` : ''}</svg>`;
+      <g class="nd" data-n="1" data-deg="${(t * 180).toFixed(1)}" style="transform-origin:${cx}px ${cy}px;transform:rotate(0deg)"><line x1="${cx}" y1="${cy}" x2="${cx - (r - bw - 10)}" y2="${cy}" stroke="${col}" stroke-width="3" stroke-linecap="round"/></g>${milo(o, kind, big, cx, cy)}<circle cx="${cx}" cy="${cy}" r="5" fill="#EDEBD8"/>
+      ${big && kind === 'ord' ? `<text class="dl-big" x="${cx}" y="${cy - 40}" fill="${GC.gold}">STANDBY</text>` : ''}</svg>`;
   }
   const swing = () => requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll('svg.st-dial [data-n]').forEach((n) => { n.style.transform = `rotate(${n.dataset.deg}deg)`; })));
   const edHtml = (p) => ed.mode === 'close'
@@ -453,7 +472,7 @@ const Station = (() => {
         if (sig !== sigOf && !ed) return paint();
         for (const p of n.positions) {
           body().querySelectorAll(`[data-pid="${p.id}"]`).forEach((row) => { const pl = row.querySelector('[data-pl]'); if (pl) { pl.textContent = p.pnl === null ? '-' : money(p.pnl); pl.className = 'st-pl ' + cls(p.pnl); } const nw = row.querySelector('[data-now]'); if (nw) nw.textContent = p.price === null ? '-' : fx(p.price, p.digits);
-            const nd = row.querySelector('svg.st-dial [data-n]'); if (nd) { nd.style.transform = `rotate(${(gexe(p, 'pos').t * 180).toFixed(1)}deg)`; const ln = nd.firstElementChild; if (ln) ln.setAttribute('stroke', p.pnl >= 0 ? GC.up : GC.down); const pg = row.querySelector('[data-plg]'); if (pg) { pg.textContent = p.pnl === null ? '-' : money(p.pnl); pg.setAttribute('fill', p.pnl >= 0 ? GC.up : GC.down); } } });
+            const nd = row.querySelector('svg.st-dial [data-n]'); if (nd) { nd.style.transform = `rotate(${(gexe(p, 'pos').t * 180).toFixed(1)}deg)`; const ln = nd.firstElementChild; if (ln) ln.setAttribute('stroke', p.pnl >= 0 ? GC.up : GC.down); const mg = row.querySelector('svg.st-dial [data-mi]'); if (mg) mg.outerHTML = milo(p, 'pos', mg.dataset.big === '1', Number(mg.dataset.cx), Number(mg.dataset.cy)); const pg = row.querySelector('[data-plg]'); if (pg) { pg.textContent = p.pnl === null ? '-' : money(p.pnl); pg.setAttribute('fill', p.pnl >= 0 ? GC.up : GC.down); } } });
         }
         const t = document.getElementById('opPl'); if (t) { t.textContent = money(n.pnl); t.className = cls(n.pnl); }
         const lm = document.getElementById('opLamps'); if (lm) lm.innerHTML = n.positions.map((p) => `<i class="${p.pnl >= 0 ? 'u' : 'd'}"></i>`).join('');
