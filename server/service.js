@@ -6,7 +6,7 @@ import { PRIVATE_ONLY_KINDS } from './privatealerts.js';
 
 // H1 needs the last 6 months (h1Days x 24 candles, the Deriv indices trade round the clock) plus a small margin; H4 covers the same span.
 // Deriv returns at most 5000 candles per request, so the counts are capped there.
-const countsFor = (p) => ({ [H4]: Math.min(5000, p.h1Days * 6 + 40), [H1]: Math.min(5000, Math.ceil(p.h1Days * 24) + 48), [M5]: 500 });
+export const countsFor = (p) => ({ [H4]: Math.min(5000, p.h1Days * 6 + 40), [H1]: Math.min(5000, Math.ceil(p.h1Days * 24) + 48), [M5]: 500 });
 
 // Number of decimals to show, guessed from the prices (Deriv indices use 2 to 4).
 export function digitsFor(candles) {
@@ -134,6 +134,18 @@ export function stepsOf(st) {
 export const KL_FORMING_WINDOW = 200;   // key level forming is still alerted up to 200 candles of its timeframe (H1) after the candle that made it valid
 export const keepEvent = (ev, now, catchUp) => now - ev.t <= (ev.kind === 'kl_forming' ? KL_FORMING_WINDOW : 3) * ev.tf || (catchUp && ev.kind === 'kl_forming');
 export const CATCHUP_KINDS = new Set(['kl_forming', 'kl_unmitigated']);   // sent to Telegram during the first pass after a restart (the rest of the first pass stays silent)
+
+// Which of these price alerts has price reached? `price` = the live price, `m5` = M5 candles { t, o, h, l, c } (the one still forming included). Live price counts at once;
+// the M5 candles after the alert was set catch a spike that came and went between two checks. The candle the alert was set in is skipped (its earlier highs and lows are not news).
+// Deriv symbols and cTrader instruments (stnwatch.js) use this one rule.
+// `price` may be missing (NaN / null: no quote right now, market closed): then only the candles can fire an alert.
+export function hitLevels(list, price, m5 = []) {
+  const live = price !== null && price !== undefined && Number.isFinite(Number(price)), p = Number(price);
+  return list.filter((a) => {
+    const after = m5.filter((c) => c.t >= Math.ceil(a.created / M5) * M5);
+    return a.side === 1 ? (live && p >= a.price) || after.some((c) => c.h >= a.price) : (live && p <= a.price) || after.some((c) => c.l <= a.price);
+  });
+}
 
 export class Service {
   constructor(store, params = defaultParams, log = console) {
@@ -264,11 +276,8 @@ export class Service {
   hitPriceAlerts(sid, list) {
     const st = this.states.get(sid);
     if (!st || st.price == null) return [];
-    const ent = this.cache.get(sid)[M5], m5 = (ent && ent.cs) || [];
-    return list.filter((a) => {
-      const after = m5.filter((c) => c.t >= Math.ceil(a.created / M5) * M5);
-      return a.side === 1 ? st.price >= a.price || after.some((c) => c.h >= a.price) : st.price <= a.price || after.some((c) => c.l <= a.price);
-    });
+    const ent = this.cache.get(sid)[M5];
+    return hitLevels(list, st.price, (ent && ent.cs) || []);
   }
 
   // Chart data for the picture sent with a price alert (see chartimg.js).
@@ -286,9 +295,15 @@ export class Service {
   // Alerts = the SORK events that came AFTER the flow was set (reclamation, key level, QML, bjeff zone, break / change of structure, and the
   // invalidation of the person's disruption). Nothing is sent for events that happened before, or that are older than 3 candles of their timeframe.
   sniperEvents(sid, flow, now = Date.now() / 1000) {
-    const s = this.byId.get(sid), c = this.cache.get(sid) || {}, h4 = c[H4] && c[H4].cs, h1 = c[H1] && c[H1].cs, m5 = c[M5] && c[M5].cs;
-    if (!s || !h4 || !h1 || !m5 || !h4.length || !h1.length || !m5.length) return null;
-    const digits = digitsFor(m5), manual = { dir: flow.dir, ind: flow.ind, dis: flow.dis };
+    const s = this.byId.get(sid), c = this.cache.get(sid) || {};
+    if (!s) return null;
+    return this.sniperEventsOn(sid, s.name, flow, { h4: c[H4] && c[H4].cs, h1: c[H1] && c[H1].cs, m5: c[M5] && c[M5].cs }, now);
+  }
+  // The same evaluation on candles the caller brings (closed candles { t, o, h, l, c }, oldest first). `sid` is the key of the flow, `name` the name shown in the messages.
+  // Used for instruments the bot has no symbol for (Combat Station, cTrader candles, see stnwatch.js): the SORK rules do not know where a candle came from.
+  sniperEventsOn(sid, name, flow, { h4, h1, m5 } = {}, now = Date.now() / 1000) {
+    if (!h4 || !h1 || !m5 || !h4.length || !h1.length || !m5.length) return null;
+    const s = { name }, digits = digitsFor(m5), manual = { dir: flow.dir, ind: flow.ind, dis: flow.dis };
     const res = evaluate(h4, h1, m5, this.p, digits, { manual });
     const iv = res.state.o && res.state.o.invalidated, invT = iv ? iv.t + H1 : null, alerts = [];
     for (const ev of res.events) {
@@ -308,8 +323,9 @@ export class Service {
   // Has price already gone beyond this disruption POI? (Checked when a flow is set, so a flow that is already dead is refused.)
   sniperDead(sid, spec) {
     const ent = (this.cache.get(sid) || {})[H1]; if (!ent || !ent.cs.length) return false;
-    return !!manualOrderFlow(closedOnly(ent.cs), spec).invalidated;
+    return this.sniperDeadOn(ent.cs, spec);
   }
+  sniperDeadOn(h1, spec) { return !!(h1 && h1.length) && !!manualOrderFlow(closedOnly(h1), spec).invalidated; }
 
   // ONE source of truth for every screen (radar, watchlist, symbol page, checklist, cards, Sniper suggestion): when the SMC flow runs, its state is the
   // state. The old SORK engine (this.states) is then only used for what the SMC state does not carry: the candles the chart draws.

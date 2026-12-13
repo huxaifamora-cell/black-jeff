@@ -198,16 +198,38 @@ export class CTraderDesk {
   }
 
   // ---------------------------------------------------------------- INTEL
+  async #bars(e, d, tf, count) {                                                    // candle objects { t, o, h, l, c }, oldest first, the forming candle last
+    const period = PERIOD[tf], to = this.now(), span = Math.min(MAX_RANGE_MS[period], count * IVL[tf] * 1000 * 2.3);
+    const r = await e.ses.ask(PT.GET_TRENDBARS_REQ, { ctidTraderAccountId: e.acct.id, fromTimestamp: Math.floor(to - span), toTimestamp: to, period, symbolId: d.id, count }, 20000);
+    if (isError(r)) throw bad('No candles: ' + errorText(r), 502);
+    return (r.payload.trendbar || []).map(trendbarToCandle).filter(Boolean).sort((a, b) => a.t - b.t).slice(-count);
+  }
   async intel(tgId, env, acct, id, tf = 'h1', count = 300) {
     if (!PERIOD[tf]) throw bad('Unknown timeframe.');
     const e = await this.#entry(tgId, env, acct), d = await this.#detail(e, id);
     await this.#subscribe(e, [d.id]);
-    const period = PERIOD[tf], to = this.now(), span = Math.min(MAX_RANGE_MS[period], count * IVL[tf] * 1000 * 2.3);
-    const r = await e.ses.ask(PT.GET_TRENDBARS_REQ, { ctidTraderAccountId: e.acct.id, fromTimestamp: Math.floor(to - span), toTimestamp: to, period, symbolId: d.id, count }, 20000);
-    if (isError(r)) throw bad('No candles: ' + errorText(r), 502);
-    const candles = (r.payload.trendbar || []).map(trendbarToCandle).filter(Boolean).sort((a, b) => a.t - b.t).slice(-count).map((c) => [c.t, c.o, c.h, c.l, c.c]);
+    const candles = (await this.#bars(e, d, tf, count)).map((c) => [c.t, c.o, c.h, c.l, c.c]);
     const q = this.#quote(e, d.id);
     return { id: d.id, name: d.name, digits: d.digits, tf, candles, price: q ? q.bid : (candles.length ? candles[candles.length - 1][4] : null), quote: q, analysis: analyse(candles), bot: this.botOf(d.name) };
+  }
+
+  // ---------------------------------------------------------------- ON-CHART TOOLS of instruments the bot has no symbol for (server/stnwatch.js)
+  // A price alert or a drawing tool (Sniper Mode) on a Combat Station instrument that has no Deriv match is checked against THIS price: the person's own cTrader quote.
+  // spots: the live price (bid, the price the chart draws), the name and the digits of each instrument. Asking also keeps the session and the price subscription alive.
+  async spots(tgId, env, acct, ids) {
+    const e = await this.#entry(tgId, env, acct), out = new Map();
+    const details = [];
+    for (const i of [...new Set(ids.map(Number))]) { try { details.push(await this.#detail(e, i)); } catch (err) { if (!(err instanceof DeskError) || err.status !== 404) throw err; } }   // an instrument this account does not have is skipped
+    await this.#subscribe(e, details.map((d) => d.id));
+    for (const d of details) { const q = this.#quote(e, d.id); out.set(d.id, { id: d.id, name: d.name, digits: d.digits, bid: q ? q.bid : null, ask: q ? q.ask : null }); }
+    return out;
+  }
+  // bars: candles { t, o, h, l, c } of one instrument. Closed candles only unless `forming` (then the candle still forming is the last one, with forming: true).
+  async bars(tgId, env, acct, id, tf, count = 300, forming = false) {
+    if (!PERIOD[tf]) throw bad('Unknown timeframe.');
+    const e = await this.#entry(tgId, env, acct), d = await this.#detail(e, id);
+    const rows = await this.#bars(e, d, tf, count), now = this.now() / 1000, ivl = IVL[tf];
+    return rows.filter((c) => forming || c.t + ivl <= now + 1).map((c) => (c.t + ivl > now + 1 ? { ...c, forming: true } : c));
   }
 
   // ---------------------------------------------------------------- OPERATIONS

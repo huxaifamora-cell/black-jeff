@@ -17,6 +17,7 @@ import { CTraderCopyEngine } from './ctradercopy.js';
 import { CTraderLink } from './ctraderlink.js';
 import { CTraderDesk, DeskError, TIMEFRAMES } from './ctraderdesk.js';
 import { TrailGuard } from './trailguard.js';
+import { StationWatch, isStn, parseStn } from './stnwatch.js';
 import { SYMBOLS, norm } from './symbols.js';
 import { demoTradeTest, demoWatch } from './derivprobe.js';
 import { Bot } from './telegram.js';
@@ -105,6 +106,17 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   const sseClients = new Set();
 
   const priceNow = (sid) => { const st = svc.states.get(sid); return st && st.price != null ? st.price : null; };
+  // The live price a price alert is set against. A symbol of the bot uses its own price (Deriv, or the cTrader price source for the symbols listed in symbols.js).
+  // An instrument with no Deriv match (Combat Station key "stn:...") uses the person's own cTrader quote, the same price the server later watches (stnwatch.js).
+  async function alertPrice(uid, sym) {
+    if (!isStn(sym)) { const cur = priceNow(sym); return cur === null ? { error: 'No live price for this symbol yet.' } : { cur }; }
+    if (!parseStn(sym)) return { error: 'This symbol is not monitored.' };
+    try {
+      const sp = await stn.spot(uid, sym);
+      if (!sp) return { error: 'Your cTrader account does not have this instrument.' };
+      return sp.price > 0 ? { cur: sp.price } : { error: 'No live price for this instrument right now (market closed?).' };
+    } catch (e) { if (e instanceof DeskError) return { error: e.message }; throw e; }
+  }
   // ------------------------------------------------------------ http
   const json = (res, code, data) => {
     const body = JSON.stringify(data);
@@ -232,8 +244,8 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
       return json(res, 200, { alerts: store.paList(user.id, q.get('symbol') || undefined) });
     }
     if (path === '/api/price-alerts' && req.method === 'POST') {
-      const b = await readJson(req), cur = priceNow(b.symbol), price = Number(b.price);
-      if (cur === null) return json(res, 400, { error: 'No live price for this symbol yet.' });
+      const b = await readJson(req), price = Number(b.price), p = await alertPrice(user.id, b.symbol), cur = p.cur;
+      if (p.error) return json(res, 400, { error: p.error });
       if (!(price > 0) || !Number.isFinite(price) || Math.abs(price - cur) < 1e-9) return json(res, 400, { error: 'Pick a price different from the current price.' });
       store.upsertUser(user.id, user.first_name || '');
       const a = store.paAdd(user.id, b.symbol, price, price > cur ? 1 : -1, tfOf(b.tf));
@@ -242,8 +254,9 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     if (path === '/api/price-alerts/update' && req.method === 'POST') {
       const b = await readJson(req), mine = store.paList(user.id).find((a) => a.id === b.id), price = Number(b.price);
       if (!mine) return json(res, 404, { error: 'Alert not found.' });
-      const cur = priceNow(mine.symbol);
-      if (cur === null || !(price > 0) || !Number.isFinite(price) || Math.abs(price - cur) < 1e-9) return json(res, 400, { error: 'Pick a price different from the current price.' });
+      const p = await alertPrice(user.id, mine.symbol), cur = p.cur;
+      if (p.error) return json(res, 400, { error: p.error });
+      if (!(price > 0) || !Number.isFinite(price) || Math.abs(price - cur) < 1e-9) return json(res, 400, { error: 'Pick a price different from the current price.' });
       store.paUpdate(user.id, b.id, price, price > cur ? 1 : -1, TF_SECONDS[b.tf] || 0);
       return json(res, 200, { alert: store.paList(user.id).find((a) => a.id === b.id) });
     }
@@ -260,8 +273,8 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
       return json(res, 200, { flow, suggest });
     }
     if (path === '/api/sniper' && req.method === 'POST') {
-      const b = await readJson(req), sid = String(b.symbol || ''), s = svc.byId.get(sid), now = Math.floor(Date.now() / 1000);
-      if (!s || !s.available) return json(res, 400, { error: 'This symbol is not monitored.' });
+      const b = await readJson(req), sid = String(b.symbol || ''), ct = isStn(sid), s = ct ? null : svc.byId.get(sid), now = Math.floor(Date.now() / 1000);
+      if (ct ? !parseStn(sid) : (!s || !s.available)) return json(res, 400, { error: 'This symbol is not monitored.' });      // ct = an instrument with no Deriv match: it is checked against the cTrader price (stnwatch.js)
       const dir = Number(b.dir), poi = (x) => ({ lo: Number(x && x.lo), hi: Number(x && x.hi), t: Math.floor(Number(x && x.t)) });
       const spec = { dir, ind: poi(b.ind), dis: poi(b.dis) };
       if (dir !== 1 && dir !== -1) return json(res, 400, { error: 'Pick bullish or bearish.' });
@@ -271,7 +284,13 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
       }
       if (dir === 1 ? !(spec.ind.lo > spec.dis.hi) : !(spec.ind.hi < spec.dis.lo))
         return json(res, 400, { error: dir === 1 ? 'For a bullish order flow the inducement must sit above the disruption.' : 'For a bearish order flow the inducement must sit below the disruption.' });
-      if (svc.sniperDead(sid, spec)) return json(res, 400, { error: 'Price already went beyond your disruption since it formed, so this order flow is over. Pick a disruption that still holds.' });
+      let dead = false;
+      if (ct) {
+        let c; try { c = await stn.candles(user.id, sid); } catch (e) { if (e instanceof DeskError) return json(res, 400, { error: e.message }); throw e; }
+        if (!c) return json(res, 400, { error: 'No cTrader candles for this instrument right now. Try again in a moment.' });
+        dead = svc.sniperDeadOn(c.h1, spec);
+      } else dead = svc.sniperDead(sid, spec);
+      if (dead) return json(res, 400, { error: 'Price already went beyond your disruption since it formed, so this order flow is over. Pick a disruption that still holds.' });
       store.upsertUser(user.id, user.first_name || '');
       const flow = store.sniperSet(user.id, sid, spec, now);
       return flow ? json(res, 200, { flow }) : json(res, 400, { error: `You can have at most ${MAX_SNIPER_FLOWS} Sniper Mode flows. Stop one first.` });
@@ -643,7 +662,20 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     }
   }
 
-  // Price alerts that price has reached: one private message each (with Telegram's notification sound) and the alert is removed.
+  // The private message of a price alert that price has reached (with Telegram's notification sound), with the chart picture when there is one.
+  const escHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  async function sendPriceAlert(a, { name, digits, short, button, snap }) {
+    const text = `🔔 <b>PRICE ALERT</b>\n${escHtml(name)}\nPrice ${a.side === 1 ? 'rose to' : 'fell to'} <b>${a.price.toFixed(digits)}</b>`;
+    let png = null;
+    if (snap && bot.sendPhoto) { try { png = renderChart(snap); } catch (e) { log.warn('price alert chart failed:', e.message); } }
+    try {
+      if (png) { try { await bot.sendPhoto(a.tg_id, png, text, button); } catch (e) { log.warn('price alert picture not sent, sending text only:', e.message); await bot.send(a.tg_id, text, button); } }
+      else await bot.send(a.tg_id, text, button);
+      log.info('price alert sent', short || name, a.price, 'to', a.tg_id);
+    } catch (e) { log.warn('could not send the price alert to', a.tg_id + ':', e.message); }
+  }
+
+  // Price alerts that price has reached: one private message each and the alert is removed.
   async function checkPriceAlerts(sid) {
     if (!bot) return;
     const list = store.paBySymbol(sid);
@@ -651,22 +683,30 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     for (const a of svc.hitPriceAlerts(sid, list)) {
       if (!store.paDelete(null, a.id)) continue;                                  // already handled (two refreshes at once)
       const s = svc.byId.get(sid), digits = (svc.states.get(sid) || {}).digits ?? 3, short = s.name.replace('Volatility ', 'V').replace(' Index', '');
-      const text = `🔔 <b>PRICE ALERT</b>\n${s.name.replace(/&/g, '&amp;').replace(/</g, '&lt;')}\nPrice ${a.side === 1 ? 'rose to' : 'fell to'} <b>${a.price.toFixed(digits)}</b>`;
       const param = alertParam({ symbol: sid, concept: 'K' }, cfg.botToken, false);
       const button = cfg.miniAppLink ? { text: `Open ${short} chart`, url: `${cfg.miniAppLink}?startapp=${param}`, plain: true }
         : cfg.webappUrl ? { text: `Open ${short} chart`, url: `${cfg.webappUrl}/?p=${param}`, plain: false } : null;
-      let png = null;
-      if (bot.sendPhoto) { try { const snap = svc.priceSnap(sid, a.price, a.tf); png = snap && renderChart(snap); } catch (e) { log.warn('price alert chart failed:', e.message); } }
-      try {
-        if (png) { try { await bot.sendPhoto(a.tg_id, png, text, button); } catch (e) { log.warn('price alert picture not sent, sending text only:', e.message); await bot.send(a.tg_id, text, button); } }
-        else await bot.send(a.tg_id, text, button);
-        log.info('price alert sent', sid, a.price, 'to', a.tg_id);
-      } catch (e) { log.warn('could not send the price alert to', a.tg_id + ':', e.message); }
+      let snap = null; try { snap = svc.priceSnap(sid, a.price, a.tf); } catch (e) { log.warn('price alert chart failed:', e.message); }
+      await sendPriceAlert(a, { name: s.name, digits, short, button, snap });
     }
   }
 
   // Sniper Mode: for every active flow on this symbol, send the person each new SORK event (private message with a chart). The event keys are saved
   // BEFORE sending, so a failed send is never repeated. When the person's disruption was invalidated the flow ends (the person sets the next one).
+  // buttonFor(style) = the button under the message (green for a bullish event, red for a bearish one), or null.
+  async function sendSniperAlerts(flow, fresh, buttonFor) {
+    for (const a of fresh) {
+      const style = a.dir === 1 && a.kind !== 'invalidated' ? 'success' : a.dir === -1 && a.kind !== 'invalidated' ? 'danger' : undefined, button = buttonFor(style);
+      const text = formatSniperAlert(a); let png = null;
+      if (a.snap && bot.sendPhoto) { try { png = renderChart(a.snap); } catch (e) { log.warn('sniper chart failed:', e.message); } }
+      try {
+        if (png) { try { await bot.sendPhoto(flow.tg_id, png, text, button); } catch (e) { log.warn('sniper picture not sent, sending text only:', e.message); await bot.send(flow.tg_id, text, button); } }
+        else await bot.send(flow.tg_id, text, button);
+        log.info('sniper alert', a.key, 'to', flow.tg_id);
+      } catch (e) { log.warn('could not send the sniper alert to', flow.tg_id + ':', e.message); }
+      await sleep(50);
+    }
+  }
   async function checkSniperFlows(sid) {
     if (!bot) return;
     for (const flow of store.sniperActive(sid)) {
@@ -676,22 +716,18 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
       if (fresh.length) store.sniperMark(flow.id, fresh.map((a) => a.key));
       const s = svc.byId.get(sid), short = s.name.replace('Volatility ', 'V').replace(' Index', '');
       const param = alertParam({ symbol: sid, concept: 'K' }, cfg.botToken, false);
-      for (const a of fresh) {
-        const style = a.dir === 1 && a.kind !== 'invalidated' ? 'success' : a.dir === -1 && a.kind !== 'invalidated' ? 'danger' : undefined;
-        const button = cfg.miniAppLink ? { text: `Open ${short} chart`, url: `${cfg.miniAppLink}?startapp=${param}`, plain: true, style }
-          : cfg.webappUrl ? { text: `Open ${short} chart`, url: `${cfg.webappUrl}/?p=${param}`, plain: false, style } : null;
-        const text = formatSniperAlert(a); let png = null;
-        if (a.snap && bot.sendPhoto) { try { png = renderChart(a.snap); } catch (e) { log.warn('sniper chart failed:', e.message); } }
-        try {
-          if (png) { try { await bot.sendPhoto(flow.tg_id, png, text, button); } catch (e) { log.warn('sniper picture not sent, sending text only:', e.message); await bot.send(flow.tg_id, text, button); } }
-          else await bot.send(flow.tg_id, text, button);
-          log.info('sniper alert', a.key, 'to', flow.tg_id);
-        } catch (e) { log.warn('could not send the sniper alert to', flow.tg_id + ':', e.message); }
-        await sleep(50);
-      }
+      await sendSniperAlerts(flow, fresh, (style) => cfg.miniAppLink ? { text: `Open ${short} chart`, url: `${cfg.miniAppLink}?startapp=${param}`, plain: true, style }
+        : cfg.webappUrl ? { text: `Open ${short} chart`, url: `${cfg.webappUrl}/?p=${param}`, plain: false, style } : null);
       if (r.ended) store.sniperEnd(flow.id);
     }
   }
+
+  // Price alerts and drawing tools of Combat Station instruments with no Deriv match: watched against the person's cTrader price (see stnwatch.js).
+  const stnButton = (style) => cfg.miniAppLink ? { text: 'Open Combat Station', url: cfg.miniAppLink, plain: true, style } : cfg.webappUrl ? { text: 'Open Combat Station', url: cfg.webappUrl, plain: false, style } : null;
+  const stn = new StationWatch({ store, desk, svc, log, intervalMs: Number(cfg.stationWatchMs) >= 1000 ? Number(cfg.stationWatchMs) : 3000, send: {
+    priceAlert: async (a, { name, digits, snap }) => { if (bot) await sendPriceAlert(a, { name, digits, button: stnButton(), snap }); },
+    sniper: async (flow, fresh) => { if (bot) await sendSniperAlerts(flow, fresh, stnButton); },
+  } });
 
   async function feedLoop() {
     while (!abort.signal.aborted) {
@@ -828,7 +864,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     await new Promise((r) => server.listen(port, '0.0.0.0', r));
     if (!background) return server.address().port;
     await restoreUsers();
-    engine.start(); ctEngine.start(); guards.start();                           // after the backup is read, so open copies and trail guards are known
+    engine.start(); ctEngine.start(); guards.start(); stn.start();                           // after the backup is read, so open copies and trail guards are known
     keepAlive();
     tasks.push(feedLoop());
     if (smc && smc.pinned.size) tasks.push(pinSmc());
@@ -843,7 +879,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   async function stop() {
     abort.abort();
     smc?.stop();
-    engine.stop(); ctEngine.stop(); guards.stop(); desk.shutdown();
+    engine.stop(); ctEngine.stop(); guards.stop(); stn.stop(); desk.shutdown();
     for (const r of sseClients) { try { r.end(); } catch { /* ignore */ } }
     bot?.stop();
     await backup?.flush();
@@ -853,7 +889,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     store.close?.();
   }
 
-  return { server, start, stop, svc, store, notify, checkPriceAlerts, checkSniperFlows, smc, prices };
+  return { server, start, stop, svc, store, notify, checkPriceAlerts, checkSniperFlows, smc, prices, desk, stn };
 }
 
 // ------------------------------------------------------------ main

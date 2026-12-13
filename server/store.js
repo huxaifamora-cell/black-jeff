@@ -178,6 +178,7 @@ export class Store {
       : this.db.prepare('SELECT id, symbol, price, side, created, tf FROM price_alerts WHERE tg_id=? ORDER BY created').all(tgId);
   }
   paBySymbol(symbol) { return this.db.prepare('SELECT id, tg_id, symbol, price, side, created, tf FROM price_alerts WHERE symbol=?').all(symbol); }
+  paStn() { return this.db.prepare("SELECT id, tg_id, symbol, price, side, created, tf FROM price_alerts WHERE symbol LIKE 'stn:%'").all(); }
   // tf = seconds of the chart timeframe the alert was set on (300, 3600 or 14400); its picture is drawn from that timeframe.
   paAdd(tgId, symbol, price, side, tf = 300, now = Math.floor(Date.now() / 1000)) {
     if (this.db.prepare('SELECT COUNT(*) n FROM price_alerts WHERE tg_id=?').get(tgId).n >= MAX_PRICE_ALERTS) return null;
@@ -259,6 +260,8 @@ export class Store {
     return rows.map(Store.sniperRow);
   }
   sniperActive(symbol) { return this.db.prepare("SELECT * FROM sniper_flows WHERE symbol=? AND status='active'").all(symbol).map((r) => ({ ...Store.sniperRow(r), seen: JSON.parse(r.seen || '[]') })); }
+  // The flows and price alerts of instruments with no Deriv match (symbol key "stn:...", see stnwatch.js): the cTrader price watcher reads them here.
+  sniperActiveStn() { return this.db.prepare("SELECT * FROM sniper_flows WHERE symbol LIKE 'stn:%' AND status='active'").all().map((r) => ({ ...Store.sniperRow(r), seen: JSON.parse(r.seen || '[]') })); }
   sniperSet(tgId, symbol, spec, now = Math.floor(Date.now() / 1000)) {
     const had = this.db.prepare('SELECT id FROM sniper_flows WHERE tg_id=? AND symbol=?').get(tgId, symbol);
     if (!had && this.db.prepare('SELECT COUNT(*) n FROM sniper_flows WHERE tg_id=?').get(tgId).n >= MAX_SNIPER_FLOWS) return null;
