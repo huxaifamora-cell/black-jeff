@@ -7,7 +7,7 @@ export const PT = { HEARTBEAT: 51, APP_AUTH_REQ: 2100, APP_AUTH_RES: 2101, ACCOU
   SUBSCRIBE_SPOTS_REQ: 2127, SUBSCRIBE_SPOTS_RES: 2128, UNSUBSCRIBE_SPOTS_REQ: 2129, UNSUBSCRIBE_SPOTS_RES: 2130, SPOT_EVENT: 2131, GET_POSITION_UNREALIZED_PNL_REQ: 2187, GET_POSITION_UNREALIZED_PNL_RES: 2188,
   // market data for the cTrader price source (ctraderdata.js)
   SUBSCRIBE_LIVE_TRENDBAR_REQ: 2135, UNSUBSCRIBE_LIVE_TRENDBAR_REQ: 2136, GET_TRENDBARS_REQ: 2137, GET_TRENDBARS_RES: 2138,
-  // Combat Station (ctraderdesk.js): cancel / amend pending orders, order errors, closed deals
+  // Cockpit (ctraderdesk.js): cancel / amend pending orders, order errors, closed deals
   CANCEL_ORDER_REQ: 2108, AMEND_ORDER_REQ: 2109, ORDER_ERROR_EVENT: 2132, DEAL_LIST_REQ: 2133, DEAL_LIST_RES: 2134,
   // Operations > History: the orders of a period, to read the label / comment that tells a copied trade from a personal one
   ORDER_LIST_REQ: 2175, ORDER_LIST_RES: 2176 };

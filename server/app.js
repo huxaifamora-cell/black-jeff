@@ -71,7 +71,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   const resync = () => { const t = setTimeout(() => { engine.sync().catch(() => {}); ctEngine.sync().catch(() => {}); }, 0); t.unref?.(); };
   ctEngine ||= new CTraderCopyEngine({ social, ctrader, ledger, mode: cfg.copyEngine || 'off', log, notify: (...a) => engine.notify(...a), settleMs: Number(cfg.probeSettleMs) > 0 ? Number(cfg.probeSettleMs) : 6000 });
   link.onChange ||= resync; social.onChange ||= resync; ctrader.onChange ||= resync;
-  // Combat Station: trading on the person's own cTrader account. A cTrader instrument that has the same name as a symbol the bot analyses is tied to it (SETUP READY, entry, Intel).
+  // Cockpit: trading on the person's own cTrader account. A cTrader instrument that has the same name as a symbol the bot analyses is tied to it (SETUP READY, entry, Intel).
   const botByName = new Map(SYMBOLS.map((s) => [norm(s.name), s]));
   let botRows = { at: 0, map: new Map() };
   const botOf = (name) => {
@@ -107,7 +107,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
 
   const priceNow = (sid) => { const st = svc.states.get(sid); return st && st.price != null ? st.price : null; };
   // The live price a price alert is set against. A symbol of the bot uses its own price (Deriv, or the cTrader price source for the symbols listed in symbols.js).
-  // An instrument with no Deriv match (Combat Station key "stn:...") uses the person's own cTrader quote, the same price the server later watches (stnwatch.js).
+  // An instrument with no Deriv match (Cockpit key "stn:...") uses the person's own cTrader quote, the same price the server later watches (stnwatch.js).
   async function alertPrice(uid, sym) {
     if (!isStn(sym)) { const cur = priceNow(sym); return cur === null ? { error: 'No live price for this symbol yet.' } : { cur }; }
     if (!parseStn(sym)) return { error: 'This symbol is not monitored.' };
@@ -365,7 +365,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
       `<body style="font:16px system-ui;background:#0b0f14;color:#e6edf3;padding:32px;text-align:center"><h2>${title}</h2><p>${msg}</p>`);
   };
   const cookieOf = (req, name) => ((req.headers.cookie || '').split(';').map((x) => x.trim()).find((x) => x.startsWith(name + '=')) || '').slice(name.length + 1);
-  // ---- Combat Station: every answer is for the person who asks (their own link), on the environment they pick (?env=demo|live) and, if they have several, the account (?acct=).
+  // ---- Cockpit: every answer is for the person who asks (their own link), on the environment they pick (?env=demo|live) and, if they have several, the account (?acct=).
   const moneyOrNull = (v) => { if (v === null || v === '') return null; const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 1e9 ? Math.round(n * 100) / 100 : undefined; };   // a profit trigger in account money; null = none, undefined = not valid
   const pctOrNull = (v) => { if (v === null || v === 0 || v === '') return null; const n = Number(v); return Number.isFinite(n) && n >= 0.01 && n <= 50 ? Math.round(n * 100) / 100 : undefined; };   // null = none, undefined = not a valid percentage
   const guardView = (g) => ({ positionId: g.position_id, tsl: g.tsl, tslAt: g.tsl_at, tslOn: !!g.tsl_on, tslPeak: g.tsl_peak, ttp: g.ttp, ttpAt: g.ttp_at, ttpOn: !!g.ttp_on, ttpPeak: g.ttp_peak });
@@ -722,8 +722,8 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     }
   }
 
-  // Price alerts and drawing tools of Combat Station instruments with no Deriv match: watched against the person's cTrader price (see stnwatch.js).
-  const stnButton = (style) => cfg.miniAppLink ? { text: 'Open Combat Station', url: cfg.miniAppLink, plain: true, style } : cfg.webappUrl ? { text: 'Open Combat Station', url: cfg.webappUrl, plain: false, style } : null;
+  // Price alerts and drawing tools of Cockpit instruments with no Deriv match: watched against the person's cTrader price (see stnwatch.js).
+  const stnButton = (style) => cfg.miniAppLink ? { text: 'Open Cockpit', url: cfg.miniAppLink, plain: true, style } : cfg.webappUrl ? { text: 'Open Cockpit', url: cfg.webappUrl, plain: false, style } : null;
   const stn = new StationWatch({ store, desk, svc, log, intervalMs: Number(cfg.stationWatchMs) >= 1000 ? Number(cfg.stationWatchMs) : 3000, send: {
     priceAlert: async (a, { name, digits, snap }) => { if (bot) await sendPriceAlert(a, { name, digits, button: stnButton(), snap }); },
     sniper: async (flow, fresh) => { if (bot) await sendSniperAlerts(flow, fresh, stnButton); },

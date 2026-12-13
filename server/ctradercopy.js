@@ -618,7 +618,7 @@ export class CTraderCopyEngine {
     return c.state === 'closed' ? { ok: true } : { ok: false, reason: 'cTrader would not close it yet. Try again in a moment.' };
   }
 
-  // Whose trade is this position? Used by the Combat Station (Operations) to tell copied trades from the person's own.
+  // Whose trade is this position? Used by the Cockpit (Operations) to tell copied trades from the person's own.
   // Looks at the open copies, then at the recently closed ones, and last at the order comment ("copy <master>:<position>") that cTrader echoes back.
   copyFor(follower, positionId, comment = '') {
     const pos = String(positionId);

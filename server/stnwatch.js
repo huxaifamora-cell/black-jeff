@@ -1,9 +1,9 @@
-// STATION WATCH: the price alerts and drawing tools (Sniper Mode) of Combat Station instruments that have NO Deriv match are checked against the cTrader price.
+// STATION WATCH: the price alerts and drawing tools (Sniper Mode) of Cockpit instruments that have NO Deriv match are checked against the cTrader price.
 //
-// On the Combat Station chart an instrument whose name matches a symbol the bot analyses (a Deriv Volatility index) uses that symbol's key, and Deriv / the cTrader price
+// On the Cockpit chart an instrument whose name matches a symbol the bot analyses (a Deriv Volatility index) uses that symbol's key, and Deriv / the cTrader price
 // source of that symbol does the checking (feedLoop in app.js). Every other instrument has no symbol in the bot, so its alerts and flows are stored under a key of their own:
 //     stn:<env>:<account id>:<cTrader symbolId>      e.g.  stn:demo:1001:1     (an empty account id = the first account of that environment)
-// The key carries what is needed to find the price again: the person's own cTrader login (the Combat Station session, ctraderdesk.js), the demo / live environment and the account.
+// The key carries what is needed to find the price again: the person's own cTrader login (the Cockpit session, ctraderdesk.js), the demo / live environment and the account.
 //
 // What is checked, every `intervalMs` (the sessions are kept alive by the watching, like the trail guards):
 //   PRICE ALERTS   the live cTrader bid (the price the chart draws). The M5 candles after the alert was set (the forming one included) catch a spike between two checks,

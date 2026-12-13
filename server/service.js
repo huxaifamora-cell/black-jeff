@@ -300,7 +300,7 @@ export class Service {
     return this.sniperEventsOn(sid, s.name, flow, { h4: c[H4] && c[H4].cs, h1: c[H1] && c[H1].cs, m5: c[M5] && c[M5].cs }, now);
   }
   // The same evaluation on candles the caller brings (closed candles { t, o, h, l, c }, oldest first). `sid` is the key of the flow, `name` the name shown in the messages.
-  // Used for instruments the bot has no symbol for (Combat Station, cTrader candles, see stnwatch.js): the SORK rules do not know where a candle came from.
+  // Used for instruments the bot has no symbol for (Cockpit, cTrader candles, see stnwatch.js): the SORK rules do not know where a candle came from.
   sniperEventsOn(sid, name, flow, { h4, h1, m5 } = {}, now = Date.now() / 1000) {
     if (!h4 || !h1 || !m5 || !h4.length || !h1.length || !m5.length) return null;
     const s = { name }, digits = digitsFor(m5), manual = { dir: flow.dir, ind: flow.ind, dis: flow.dis };

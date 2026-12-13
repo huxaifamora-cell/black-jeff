@@ -1,4 +1,4 @@
-// Combat Station desk: the person's own cTrader account, used from the app (Terminal > Combat Station).
+// Cockpit desk: the person's own cTrader account, used from the app (Terminal > Cockpit).
 //   Arsenal (instruments + live prices), Intel (candles + a small analysis), Operations (open positions / pending orders / history), Service profile (account figures),
 //   and the trade actions: place an order, close, change stop loss / take profit, cancel / change a pending order.
 // It sits on top of CTraderLink (the login, the encrypted token, the app id) and talks to cTrader with the same CtSession as the rest of the app.
@@ -214,7 +214,7 @@ export class CTraderDesk {
   }
 
   // ---------------------------------------------------------------- ON-CHART TOOLS of instruments the bot has no symbol for (server/stnwatch.js)
-  // A price alert or a drawing tool (Sniper Mode) on a Combat Station instrument that has no Deriv match is checked against THIS price: the person's own cTrader quote.
+  // A price alert or a drawing tool (Sniper Mode) on a Cockpit instrument that has no Deriv match is checked against THIS price: the person's own cTrader quote.
   // spots: the live price (bid, the price the chart draws), the name and the digits of each instrument. Asking also keeps the session and the price subscription alive.
   async spots(tgId, env, acct, ids) {
     const e = await this.#entry(tgId, env, acct), out = new Map();
