@@ -393,8 +393,9 @@ function bindZoom(cv) {                                   // once per canvas ele
       const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), r = cv.getBoundingClientRect();
       if (pinch > 0 && d > 0) zoomBy(cv, pinch / d, frac((a.x + b.x) / 2 - r.left)); pinch = d; return;
     }
+    // vertical (price) pan works in full screen only
     const dy = e.clientY - lastY; lastY = e.clientY;        // drag down = the chart follows your finger down (look at higher prices); the price window moves with it
-    if (dy && cv._ppx && cv._ctx) { const tfk = cv._ctx.tf; cv._panY = cv._panY || {}; cv._panY[tfk] = (cv._panY[tfk] || 0) + dy * cv._ppx; chart(cv, cv._ctx.s, tfk, cv._ctx.name); }
+    if (dy && cv._ppx && cv._ctx && cv.parentElement.classList.contains('on')) { const tfk = cv._ctx.tf; cv._panY = cv._panY || {}; cv._panY[tfk] = (cv._panY[tfk] || 0) + dy * cv._ppx; chart(cv, cv._ctx.s, tfk, cv._ctx.name); }
     acc += lastX - e.clientX; lastX = e.clientX;            // drag right = look at older candles
     const stepPx = geo().step || 6, whole = Math.trunc(-acc / stepPx);
     if (whole) { acc += whole * stepPx; panBy(cv, whole); }
