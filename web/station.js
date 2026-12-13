@@ -363,13 +363,13 @@ const Station = (() => {
     const sl = o.sl ? o.sl : (o.tp ? en - d * Math.abs(o.tp - en) * .5 : en - d * df), tp = o.tp ? o.tp : (o.sl ? en + d * Math.abs(en - o.sl) * 2 : en + d * df), tr = (v) => (v - sl) / (tp - sl);
     return { te: tr(en), t: kind === 'ord' ? tr(en) : Math.max(.02, Math.min(.98, tr(now))) };
   }
-  // MILOMETER: an odometer counter inside the dial, at the foot of the needle, showing the trade's current profit / loss: "$" first, at least 3 digit cells
+  // MILOMETER: an odometer counter centred right below the dial (under the needle hub, outside the arc), showing the trade's current profit / loss: "$" first, at least 3 digit cells
   // (a 4th, 5th... only when the amount needs them) and the cents in two small cells. Green = in profit, red = losing (a red "-" sits before the "$").
   // Open position: live P/L, ticking with the gauge. Closed trade: the final P/L. A pending order has no P/L yet, so it gets no counter (an empty placeholder).
   function milo(o, kind, big, cx, cy) {
     const at = `data-mi="1" data-cx="${cx}" data-cy="${cy}" data-big="${big ? 1 : 0}"`, v = o.pnl;
     if (kind === 'ord' || v === null || v === undefined || !isFinite(v)) return `<g class="mi" ${at}></g>`;
-    const k = big ? 1.75 : 1, w = 8 * k, h = 13 * k, fs = 10.5 * k, dw = 6 * k, dh = 10 * k, sw = 7 * k, gp = 1.2 * k, base = cy - (big ? 9 : 6);
+    const k = big ? 1.75 : 1, w = 8 * k, h = 13 * k, fs = 10.5 * k, dw = 6 * k, dh = 10 * k, sw = 7 * k, gp = 1.2 * k, base = cy + 8 + 4 * k + h;
     const col = v > 0 ? GC.up : v < 0 ? GC.down : GC.hint, parts = [], [ip, dc] = Math.abs(v).toFixed(2).split('.');
     if (v < 0) parts.push({ t: '-', w: sw, c: GC.down, k: 's' });
     parts.push({ t: '$', w: sw, c: col, k: 's' });
@@ -383,7 +383,7 @@ const Station = (() => {
     return `<g class="mi" ${at}><rect x="${(x0 - 5 * k).toFixed(1)}" y="${(base - h - 4 * k).toFixed(1)}" width="${(tot + 10 * k).toFixed(1)}" height="${(h + 8 * k).toFixed(1)}" rx="${(3 * k).toFixed(1)}" class="mi-box"/>${out}</g>`;
   }
   function gauge(o, kind, big, mx) {
-    const r = big ? 118 : 62, cx = big ? 180 : 90, cy = big ? 150 : 80, bw = r * .13, rb = r - bw / 2 - 3, vb = big ? '0 0 360 190' : '0 0 180 104';
+    const r = big ? 118 : 62, cx = big ? 180 : 90, cy = big ? 150 : 80, bw = r * .13, rb = r - bw / 2 - 3, vb = big ? '0 0 360 204' : '0 0 180 114';
     const pt = (t, q) => [cx + q * Math.cos(Math.PI * (1 - t)), cy - q * Math.sin(Math.PI * (1 - t))], f1 = (n) => n.toFixed(1);
     const ar = (a, b, q) => { const m = pt(a, q), n = pt(b, q); return `M${f1(m[0])} ${f1(m[1])} A${q} ${q} 0 0 1 ${f1(n[0])} ${f1(n[1])}`; };
     let te = .5, t, col, bands, ends = '';
