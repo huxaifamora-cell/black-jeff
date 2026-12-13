@@ -215,6 +215,10 @@ const Station = (() => {
   const ckExtent = () => { if (!tk) return null; const v = [tk.sl, tk.tp, tk.type !== 'market' ? tk.price : null].filter((x) => Number.isFinite(x)); return v.length ? [Math.min(...v), Math.max(...v)] : null; };
   function ckBind(cv) {                                                         // dragging a flag moves its line; anywhere else the chart keeps its own pan / zoom
     const at = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    cv.addEventListener('touchstart', (e) => {                                  // a finger on an order flag drags the flag, it must not scroll the page
+      if (!tk || !ckHits.length || e.touches.length !== 1) return; const r = cv.getBoundingClientRect(), x = e.touches[0].clientX - r.left, y = e.touches[0].clientY - r.top;
+      if (ckHits.some((f) => x >= f.x && x <= f.x + f.w && y >= f.y - 4 && y <= f.y + f.h + 4)) e.preventDefault();
+    }, { passive: false });
     cv.addEventListener('pointerdown', (e) => {
       if (!tk || !ckHits.length) return; const p = at(e), hit = ckHits.find((f) => p.x >= f.x && p.x <= f.x + f.w && p.y >= f.y - 4 && p.y <= f.y + f.h + 4); if (!hit) return;
       e.stopImmediatePropagation(); e.preventDefault(); ckDrag = hit.key; cv._frz = { lo: cv._map.lo, hi: cv._map.hi }; try { cv.setPointerCapture(e.pointerId); } catch { /* ignore */ }

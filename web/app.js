@@ -418,6 +418,7 @@ const fsHeight = box => {
 function chart(cv, s, tf, name) {
   if (cv.id === 'stChart' || cv.id === 'chart') bindZoom(cv);
   const box = cv.parentElement, full = !!(box && box.classList && box.classList.contains('on'));
+  cv.style.touchAction = full ? 'none' : 'pan-y';                                   // full screen: the chart owns every touch. Otherwise an up / down swipe scrolls the page; sideways drags and pinch still go to the chart
   const W = cv.clientWidth, wide = W >= 600;                                        // desktop: bigger text and a taller chart
   const dpr = Math.max(window.devicePixelRatio || 1, 2), Hh = full ? fsHeight(box) : wide ? 440 : 340;   // always draw at 2x or more, so a normal desktop screen is as sharp as a phone
   const FS = wide ? 13 : 11, MONO = '"JetBrains Mono", ui-monospace, monospace';
