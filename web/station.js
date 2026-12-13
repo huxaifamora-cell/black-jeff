@@ -17,7 +17,7 @@ const Station = (() => {
 
   // ---- state (kept while the person moves between tabs and to the SORK page and back)
   let host = null, st = null, tabk = 'arsenal', scr = null, env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo', acct = '';
-  let list = null, listKey = '', ins = null, tk = null, ops = null, opsTab = 'positions', hist = null, ed = null, prof = null, intel = null, itf = ls.get('bj_stn_tf') || 'h1';
+  let list = null, listKey = '', ins = null, tk = null, ops = null, opsTab = 'positions', histTab = 'copied', hist = null, ed = null, prof = null, intel = null, itf = ls.get('bj_stn_tf') || 'h1';
   let q = '', grp = 'all', sub = 'all', allSel = false, opSel = null, opAll = false, quotes = {}, timer = null, seq = 0, queue = null, flashMsg = '', picking = false;
   let favs = []; try { favs = JSON.parse(ls.get('bj_stn_fav') || '[]').filter(Number.isInteger); } catch { favs = []; }
 
@@ -351,7 +351,7 @@ const Station = (() => {
   // ---------------------------------------------------------------- OPERATIONS: fuel gauges
   // Every position is a gauge: the needle is the live price between its stop loss (left end) and its take profit (right end), the white tick is where it was entered.
   // A pending order is the same gauge on standby (the needle parked on the entry tick); a closed trade is a gauge with its needle locked where it ended.
-  // Copied trades and personal trades are kept in two separate sections (Positions and History): who was copied is shown on every copied trade.
+  // Copied trades and personal trades are kept apart: two sections in Positions, two tabs in History. Who was copied is shown on every copied trade.
   const fromHtml = (name) => `<div class="st-from small">Copied from <b>${name ? esc(name) : 'a master trader'}</b></div>`;
   const secHtml = (title, body_, pl, empty, n) => `<div class="st-sec"><b>${title} <span>${n}</span></b>${pl === null || pl === undefined ? '' : `<em class="${cls(pl)}">${money(pl)}</em>`}</div>${n ? body_ : `<p class="mut st-secnone">${empty}</p>`}`;
   const sumPl = (xs) => xs.reduce((a, x) => a + (Number(x.pnl) || 0), 0);
@@ -427,16 +427,25 @@ const Station = (() => {
         return secHtml('COPIED TRADES', gGrid(cp, 'pos', detPos), cp.some((p) => p.pnl !== null) ? sumPl(cp) : null, 'No copied trades open.', cp.length) + secHtml('MY TRADES', gGrid(me, 'pos', detPos), me.some((p) => p.pnl !== null) ? sumPl(me) : null, 'No personal trades open.', me.length); })()
         + (o.positions.length > 1 ? (opAll ? `<div class="row st-allrow"><button class="btn sm danger" id="opAll">CONFIRM: CLOSE ALL ${o.positions.length}</button><button class="btn sm ghost" id="opCover">COVER</button></div>` : '<div class="row st-allrow"><button class="btn sm st-guard" id="opLift">CLOSE ALL POSITIONS: LIFT GUARD</button></div>') : '') : '<p class="mut">No open positions.</p>';
       else if (opsTab === 'orders') inner = o.orders.length ? gGrid(o.orders, 'ord', detOrd) : '<p class="mut">No pending orders.</p>';
-      else inner = hist ? (hist.trades.length ? (() => { const cp = hist.trades.filter((t) => t.copied), me = hist.trades.filter((t) => !t.copied), mx = Math.max(1, ...hist.trades.map((t) => Math.abs(Number(t.pnl) || 0)));
-        return `<p class="small">Last 7 days &middot; result <b class="${cls(hist.total)}">${money(hist.total)}</b> &middot; the needle is locked where each trade ended: left = loss, right = profit</p>` + secHtml('COPIED TRADES', gGrid(cp, 'his', null, mx), sumPl(cp), 'No copied trades closed in the last 7 days.', cp.length) + secHtml('MY TRADES', gGrid(me, 'his', null, mx), sumPl(me), 'No personal trades closed in the last 7 days.', me.length); })() : '<p class="mut">No closed trades in the last 7 days.</p>') : '<p class="mut">Loading...</p>';
+      else inner = hist ? histHtml() : '<p class="mut">Loading...</p>';
       body().innerHTML = `<div class="st-sum"><div><small>FLOATING P/L</small><b class="${cls(o.pnl)}" id="opPl">${money(o.pnl)}</b></div><div><small>MARGIN USED</small><b>${plain(o.margin)}</b></div><div><small>OPEN</small><b>${o.positions.length}</b><span class="st-lamps" id="opLamps">${o.positions.map((p) => `<i class="${p.pnl >= 0 ? 'u' : 'd'}"></i>`).join('')}</span></div></div>
         <div class="pills st-subs">${sub('positions', 'POSITIONS', o.positions.length)}${sub('orders', 'ORDERS', o.orders.length)}${sub('history', 'HISTORY')}</div>${opsTab === 'positions' && o.positions.length ? '<p class="small st-key">needle = live price &middot; left end = stop loss &middot; right end = take profit &middot; white tick = entry &middot; tap a gauge</p>' : ''}${inner}`;
       sigOf = ops.positions.map((p) => p.id + '|' + p.sl + '|' + p.tp + '|' + p.lots).join(',') + '#' + ops.orders.map((x) => x.id + '|' + x.price + '|' + x.sl + '|' + x.tp).join(',');
       wireOps(paint); swing();
     };
+    // History has one tab for copied trades and one for personal trades: each shows only its own trades, count and result.
+    const histHtml = () => {
+      const cp = hist.trades.filter((t) => t.copied), me = hist.trades.filter((t) => !t.copied), copied = histTab === 'copied', xs = copied ? cp : me;
+      const tab = (k, t, n) => `<button data-ht="${k}" class="${histTab === k ? 'on' : ''}" aria-pressed="${histTab === k}">${t} <span>${n}</span></button>`;
+      const tabs = `<div class="pills st-subs">${tab('copied', 'COPIED TRADES', cp.length)}${tab('mine', 'MY TRADES', me.length)}</div>`;
+      if (!xs.length) return `${tabs}<p class="mut">No ${copied ? 'copied' : 'personal'} trades closed in the last 7 days.</p>`;
+      const mx = Math.max(1, ...xs.map((t) => Math.abs(Number(t.pnl) || 0))), total = sumPl(xs);
+      return `${tabs}<p class="small">Last 7 days &middot; result <b class="${cls(total)}">${money(total)}</b> &middot; the needle is locked where each trade ended: left = loss, right = profit</p>${gGrid(xs, 'his', null, mx)}`;
+    };
     let sigOf = '';
     const wireOps = (repaint) => {
       body().querySelectorAll('[data-os]').forEach((b) => b.onclick = async () => { opsTab = b.dataset.os; ed = null; opSel = null; opAll = false; repaint(); if (opsTab === 'history' && !hist) { try { hist = await get('history'); } catch (e) { hist = { trades: [], total: 0 }; tell(e.message); } repaint(); } });
+      body().querySelectorAll('[data-ht]').forEach((b) => b.onclick = () => { histTab = b.dataset.ht; repaint(); });
       body().querySelectorAll('.st-gc[data-gid]:not([data-gid=""])').forEach((c) => { const t = () => { opSel = isSel(c.dataset.gid) ? null : c.dataset.gid; ed = null; repaint(); }; c.onclick = t; c.onkeydown = (e) => { if (e.key === 'Enter') t(); }; });
       body().querySelectorAll('[data-act]').forEach((b) => b.onclick = () => {
         const id = b.dataset.id, a = b.dataset.act;
