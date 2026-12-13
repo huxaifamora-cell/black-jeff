@@ -517,14 +517,14 @@ const Station = (() => {
     async mount(h) {
       host = h; stopTimer(); frame(); drawAcct(); await loadState();
       if (!alive()) return;
-      if (queue) {                                                                   // sent here from the symbol page: open that instrument's ticket with the bot's plan
+      if (queue) {                                                                   // sent here from the symbol page: show that instrument's cockpit chart (no ticket and no bot plan opened)
         const qn = queue; queue = null; tabk = 'arsenal';
-        try { await ensureList(); const s = list.symbols.find((x) => sq(x.name) === sq(qn.name)); if (s) return openTicket(s, qn.pre || {}); tell(`${qn.name} is not offered on your ${env} account.`); } catch (e) { tell(e.message); }
+        try { await ensureList(); const s = list.symbols.find((x) => sq(x.name) === sq(qn.name)); if (s) return pick(s.id); tell(`${qn.name} is not offered on your ${env} account.`); } catch (e) { tell(e.message); }
       }
       go(scr ? 'arsenal' : tabk);
     },
     unmount() { stopTimer(); unbindBack(); PageNav.clear(); host = null; },
-    // Called from the SORK symbol page: open the order ticket for that symbol (by its Deriv / cTrader name)
-    queue(name, pre) { queue = { name, pre: pre || {} }; scr = null; picking = false; },
+    // Called from the SORK symbol page: open the cockpit (Intel) for that symbol (by its Deriv / cTrader name)
+    queue(name) { queue = { name }; scr = null; picking = false; },
   };
 })();
