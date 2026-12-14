@@ -92,7 +92,7 @@ const Station = (() => {
     PageNav.active(k);
     drawAcct(); tell(flashMsg && !scr ? flashMsg : ''); flashMsg = '';                 // a result message shows once
     if (!st) { await loadState(); if (my !== seq || !alive()) return; drawAcct(); }
-    if (!st.linked && k !== 'profile') { body().innerHTML = unlinked(); wireGo(body()); return; }
+    if (!st.linked && k !== 'profile' && !(k === 'arsenal' && st.feed)) { body().innerHTML = unlinked(); wireGo(body()); return; }   // the instrument list can be browsed without a link (shared server list)
     try {
       if (scr === 'settings') return openSettings();
       if (picking) return await drawArsenal(my);
@@ -103,7 +103,7 @@ const Station = (() => {
   // ---------------------------------------------------------------- ARSENAL
   async function ensureList() {
     const key = env + '|' + acct;
-    if (list && listKey === key) return list;
+    if (list && listKey === key && !(list.shared && st && st.linked)) return list;
     list = await get('arsenal'); listKey = key;
     if (!acct && list.account) acct = ''; return list;
   }
@@ -146,7 +146,8 @@ const Station = (() => {
     const groups = [...new Set(list.symbols.map((s) => s.group || 'Other'))].sort();
     const chip = (k, t) => `<button class="${grp === k ? 'on' : ''}" data-g="${esc(k)}">${t}</button>`;
     body().innerHTML = `${picking ? `<div class="st-bar"><button class="st-back" id="stBk" aria-label="Back">${svg('back')}</button><b>PICK AN INSTRUMENT</b></div>` : ''}
-      ${(!canTrade() && !picking) ? '<p class="small st-ro">Read-only link: you can look at prices, but not trade. Allow trading in Service profile.</p>' : ''}
+      ${list.shared ? '<p class="small st-ro">Browsing every cTrader instrument. Link your cTrader account to see live prices, open charts and trade. <button class="btn sm ghost" data-go="profile">LINK CTRADER</button></p>' : ''}
+      ${(!list.shared && !canTrade() && !picking) ? '<p class="small st-ro">Read-only link: you can look at prices, but not trade. Allow trading in Service profile.</p>' : ''}
       <div class="wlsearch"><input id="stQ" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search ${list.symbols.length} instruments (EURUSD, gold, V75)" value="${esc(q)}"></div>
       <div class="pills st-chips" id="stGroups">${chip('all', 'ALL')}${chip('fav', '&#9733;')}</div><div id="stTop"></div><div class="st-subs2" id="stSubs"></div><div id="stList"></div>`;
     const readyIn = (g) => list.symbols.some((s) => (s.group || 'Other') === g && (list.bot || {})[s.id] && list.bot[s.id].status === 'ready');
@@ -183,8 +184,9 @@ const Station = (() => {
     document.getElementById('stQ').oninput = (e) => { q = e.target.value; paint(); };
     body().querySelectorAll('#stGroups button').forEach((b) => b.onclick = () => { grp = b.dataset.g; sub = 'all'; allSel = false; paint(); });
     const bk = document.getElementById('stBk'); if (bk) bk.onclick = back;
+    wireGo(body());
     const poll = async () => {
-      if (!alive() || scr || tabk !== 'arsenal' || mode() !== 'list') return;
+      if (!alive() || scr || tabk !== 'arsenal' || mode() !== 'list' || list.shared) return;     // the shared list has no live prices
       const ids = [...new Set([...favs, ...rowsOf().slice(0, 14).map((s) => s.id)])].slice(0, 30); if (!ids.length) return;
       try {
         const r = await get('quotes', { ids: ids.join(',') });
@@ -201,6 +203,7 @@ const Station = (() => {
   // Tapping an instrument opens its cockpit (Intel). The SELL / BUY buzzers there open the order console.
   function pick(id) {
     const s = list.symbols.find((x) => x.id === id); if (!s) return;
+    if (list.shared) return tell('Link your cTrader account (Service profile) to open charts and trade this instrument.');
     picking = false; ins = s; intel = null; tk = null; unbindBack(); go('intel');
   }
 
