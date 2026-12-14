@@ -19,6 +19,7 @@ document.getElementById('tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.pg) return PageNav.click(b.dataset.pg);
   if (b.dataset.tab === 'symbols') { radarSub = 'radar'; wlOpen = false; }   // tapping Radar always opens the radar scope (the Watchlist is opened from the tab under it)
+  if (b.dataset.tab === 'rank') rkSub = null;   // tapping Rank always opens the four dog tags first
   if (b.dataset.tab === 'alerts') alTab = null;   // tapping Alerts always opens the two dog tags first
   if (b.dataset.tab === 'copy') termSub = null;   // tapping Terminal always opens the Terminal page first; no sub-menu opens until one is picked
   setTab(b.dataset.tab);

@@ -673,12 +673,20 @@ const XPHEAD = {
   air: '<svg viewBox="0 0 56 28"><g class="ct"><path d="M0 13h24" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M6 17h18" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/><path d="M10 9h14" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/></g><path d="M55 14L41 12 31 3h-4l5 9h-8l-3-4h-2l2 6-2 6h2l3-4h8l-5 9h4l10-9 14-2z" fill="#E4ECF3" stroke="#0B2540" stroke-width="1.1" stroke-linejoin="round"/><path d="M44 13.2l5 .8-5 .8z" fill="#0B2540"/></svg>',
   navy: '<svg viewBox="0 0 56 28"><g class="wk"><path d="M0 22q4-3 8 0t8 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M4 26q4-3 8 0t8 0" stroke="#fff" stroke-width="1.5" fill="none" stroke-linecap="round" opacity=".7"/></g><g class="ship"><path d="M14 17h40l-5 6H19z" fill="#6B7886" stroke="#1F2A36" stroke-width="1"/><path d="M22 17v-4h9v4M31 17v-7h6v7M37 17v-3h5v3" fill="#8D99A6" stroke="#1F2A36" stroke-width="1"/><path d="M42 14.5h11" stroke="#1F2A36" stroke-width="2" stroke-linecap="round"/><path d="M34 10V4M31 6h6" stroke="#1F2A36" stroke-width="1.2"/></g></svg>',
 };
-let rkSub = 'rank', ldSub = null, balPage = false, balSel = null;   // balPage: the CONQUEST missions list is open under Missions   // ldSub: the open page of the Rank ladder tab (shared ranks, one service, or missions); null = your own service
+let rkSub = null, ldSub = null, balPage = false, balSel = null;   // balPage: the CONQUEST missions list is open under Missions   // ldSub: the open page of the Rank ladder tab (shared ranks, one service, or missions); null = your own service
 const LADTABS = [
   ['base', 'Shared ranks', '<path d="M5 10.5l7-5 7 5M5 15.5l7-5 7 5M5 20.5l7-5 7 5M12 1.5v2"/>'],
   ['army', 'Army rank', ICON.army], ['navy', 'Navy rank', ICON.navy], ['air', 'Air Force rank', ICON.air],
 ];
+// Rank opens on four dog tags (Service record, Missions, Medals, Rank ladder). Each opens its page with a Back to the tags; the bottom bar keeps the main menu.
+function rkHome() {
+  PageNav.clear();
+  const T = [['rank', 'Service record', 'Rank, XP and callsign', '#8FD14F'], ['missions', 'Missions', 'Drills, exams and CONQUEST', '#E3C16A'], ['medals', 'Medals', 'What you have earned', '#6FA8DC'], ['ladder', 'Rank ladder', 'Every rank of every service', '#B28DDB']];
+  view.innerHTML = `<h3 class="ctr" style="margin-top:0">Rank</h3><p class="small">Pick a page.</p><div class="cs-tgs pa-tgs">${T.map(([k, name, sub, col]) => `<button type="button" class="cs-tg" style="--c:${col}" data-rk="${k}"><i class="cs-tg-hole"></i><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${SUBTABS.find(x => x[0] === k)[2]}</svg></span><b>${name}</b><small>${sub}</small></span></button>`).join('')}</div>`;
+  view.querySelectorAll('[data-rk]').forEach(b => b.onclick = () => { rkSub = b.dataset.rk; balPage = false; renderRank(); });
+}
 async function renderRank() {
+  if (!rkSub) { if (tab === 'rank') rkHome(); return; }
   const s = await rk(), i = rankOf(s), L = ladder(s), nx = L[i + 1], cur = L[i][1], br = BRANCHES[s.branch];
   const nxName = nx ? (i === 0 && !s.branch ? 'your service rank' : rankName(i + 1, s)) : '';
   const held = i < rankIdx(s.xp, s), gate = GATES[i] && !GATES[i].ok(s) ? GATES[i] : null;      // held: enough XP, but the requirement is still open
@@ -761,10 +769,10 @@ async function renderRank() {
     ladder: `<h3 class="ctr" style="margin-top:0">Rank ladder</h3>` + ldPage(),
   };
   if (tab === 'rank') {
-    if (rkSub === 'ladder') PageNav.set(LADTABS.map(([k, t, ic]) => [k, t.replace(' rank', '').replace('Shared ranks', 'Shared'), ic]), ld, k => { ldSub = k; renderRank(); }, { label: 'Back', go: () => { rkSub = 'rank'; balPage = false; renderRank(); } });   // the ladder's own tabs; Back returns to the Rank menu
-    else subNav(SUBTABS, rkSub, k => { rkSub = k; balPage = false; renderRank(); });
-  }   // Rank / Missions / Medals / Rank ladder sit on the bottom bar
-  view.innerHTML = pages[rkSub];
+    if (rkSub === 'ladder') PageNav.set(LADTABS.map(([k, t, ic]) => [k, t.replace(' rank', '').replace('Shared ranks', 'Shared'), ic]), ld, k => { ldSub = k; renderRank(); }, { label: 'Back', go: () => { rkSub = null; balPage = false; renderRank(); } });   // the ladder's own tabs; Back returns to the four Rank tags
+    else PageNav.clear();   // every other page keeps the main menu on the bottom bar
+  }
+  view.innerHTML = (balPage ? '' : '<div class="row"><button class="back" id="rkBack">&#8249; Rank</button></div>') + pages[rkSub];
   const dh = document.getElementById('mdacct'); if (dh && typeof DerivAcct !== 'undefined') DerivAcct.mount(dh, true);   // Link Deriv button (or the live balance once linked)
   const ch = document.getElementById('mctacct'); if (ch && typeof CTraderAcct !== 'undefined') CTraderAcct.mount(ch, true);   // the same for cTrader
   const on = (id, f) => { const e = document.getElementById(id); if (e) e.onclick = f; };
@@ -772,6 +780,7 @@ async function renderRank() {
   const gateGo = [() => (s.ch.length >= CHAPTERS.length ? askBranch(true) : setTab('guide')), renderDrill, renderQuizMenu, renderAnalysis];
   const rq = document.getElementById('reqgo');
   if (rq && gateGo[i]) { rq.onclick = () => gateGo[i](); rq.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); gateGo[i](); } }; }
+  on('rkBack', () => { rkSub = null; balPage = false; renderRank(); });
   on('gbal', () => { balPage = true; balSel = null; renderRank(); }); on('bback', () => { balPage = false; renderRank(); });
   on('bchk', async () => { await syncFloor(); renderRank(); });
   // the CONQUEST map: a live canvas. Picking a territory (tap on the map, or a numbered button) opens its orders and outlines its operation; a locked one only toasts.
