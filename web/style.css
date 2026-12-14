@@ -908,3 +908,11 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .cs-dt .cs-big{margin:4px 0 0;font-size:32px}.cs-dt .cs-big small{margin-left:5px;font-size:12px}
 .cs-dt .cs-rk{margin:8px 0 0}
 .cs-dt>.cs-dt-in>.cs-btn,.cs-dt .cs-dt-in .cs-btn{margin-top:10px}
+
+/* Portfolio: the dog tag pair (balance, copied profit) */
+.cs-pt{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:26px 0 14px}
+.cs-pt .cs-dt{margin:0}
+.cs-pt .cs-dt:nth-child(1){transform:rotate(-1.5deg)}.cs-pt .cs-dt:nth-child(2){transform:rotate(1.5deg)}
+.cs-pt .cs-dt-in{padding:20px 10px 12px;text-align:left}
+.cs-pt .cs-big{margin:6px 0 4px;font-size:26px;overflow-wrap:anywhere}
+.cs-dt-s{display:block;font:500 11px var(--mono);color:var(--hint)}

@@ -148,7 +148,7 @@ const CopyTab = (() => {
     const off = me.engine === 'live' ? '' : note(me.engine === 'demo' ? 'Copying is in demo-only mode: copies are placed on demo accounts only.' : 'Trade copying is not switched on yet. You can follow masters and choose your rules now, and nothing is traded for you.');
     return { title: 'Copy Trading', sub: 'Follow a trader. Keep your own rules.',
       body: tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following')
-        + tile('ops', {}, 'pulse', 'Open copies', 'Copy offers and open copies', me.pendingOffers ? String(me.pendingOffers) : '') + tile('me', {}, 'id', 'Profile', 'Roles, profiles, follows, alerts, accounts') + off };
+        + tile('portfolio', {}, 'pulse', 'Portfolio', 'Open copies, masters I copy, history, accounts', me.pendingOffers ? String(me.pendingOffers) : '') + tile('me', {}, 'id', 'Profile', 'Roles, master and follower profile, symbols, alerts') + off };
   } };
 
   function mcard(m) {
@@ -317,7 +317,7 @@ const CopyTab = (() => {
     const r = await call('/api/copy/follow', { master: m }); if (!r) return render();
     if (r.pending) { ls.set('cpyKit' + m, JSON.stringify({ kit, account })); msg = 'Request sent. You will get a message when they answer.'; }
     else { await applyKit(m, kit, account); msg = 'You are following. Copies start on your demo account unless you chose live.'; }
-    await loadMe(); stack = [{ name: 'home', params: {} }, { name: 'me', params: {} }, { name: 'f-hub', params: {} }, { name: 'follows', params: {} }]; render();
+    await loadMe(); stack = [{ name: 'home', params: {} }, { name: 'portfolio', params: {} }, { name: 'follows', params: {} }]; render();
   }
   async function applyPendingKits() {        // a follow request that was approved since: give it the kit chosen at the time
     for (const f of fl()) { const k = ls.get('cpyKit' + f.master); if (!k) continue; ls.del('cpyKit' + f.master); try { const v = JSON.parse(k); await applyKit(f.master, v.kit, v.account); await loadMe(); } catch { /* skip */ } }
@@ -366,7 +366,7 @@ const CopyTab = (() => {
       body: tile('s-method', { m: p.m }, 'scope', 'Trade size', esc(sizeSum(f))) + tile('x-list', { m: p.m }, 'flag', 'Exits', esc(exitSum(f))) + tile('p-list', { m: p.m }, 'shield', 'Protection', esc(guardSum(G())))
         + tile('mode', { m: p.m }, 'id', 'Copy mode', `${f.mode === 'auto' ? 'Auto-copy' : 'Manual copy'}, ${f.account === 'live' ? 'Live' : 'Demo'}`) + tile('e-list', { m: p.m }, 'bolt', 'More options', 'Symbols, reverse, limits'),
       foot: btn('Unfollow', { id: 'funf', cls: 'ghost' }),
-      wire(root) { root.querySelector('#funf').onclick = () => ask('Unfollow this master?', async () => { if (await call('/api/copy/unfollow', { master: p.m })) { await loadMe(); stack = [{ name: 'home', params: {} }, { name: 'me', params: {} }, { name: 'f-hub', params: {} }, { name: 'follows', params: {} }]; render(); } }); } };
+      wire(root) { root.querySelector('#funf').onclick = () => ask('Unfollow this master?', async () => { if (await call('/api/copy/unfollow', { master: p.m })) { await loadMe(); stack = [{ name: 'home', params: {} }, { name: 'portfolio', params: {} }, { name: 'follows', params: {} }]; render(); } }); } };
   } };
   S.mode = { draw(p) {
     const f = folOf(p.m); if (!f) return gone; const { locked, ok, dm } = liveState();
@@ -711,6 +711,22 @@ const CopyTab = (() => {
   } };
 
   // ---------------------------------------------------------------- Me
+  // ---------------------------------------------------------------- Portfolio: money and positions. Dog tag pair on top, then the tabs that moved here from Home and Profile.
+  S.portfolio = { draw() {
+    const f = fl(), nf = f.length, nOn = f.filter((x) => x.mode === 'auto').length, net = f.reduce((t, x) => t + (Number(x.net) || 0), 0), copied = f.reduce((t, x) => t + (Number(x.copied) || 0), 0);
+    const linked = !!me.ctLinked, trade = me.ctScope === 'trading', bal = me.balance;
+    const rib1 = !linked ? ['NOT LINKED', 'ro'] : trade ? ['TRADING', 'tr'] : ['READ-ONLY', 'ro'];
+    const eng = me.engine === 'live' ? 'Live copying on' : me.engine === 'demo' ? 'Demo copies only' : 'Copying not on yet';
+    const tags = `<div class="cs-pt"><div class="cs-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb ${rib1[1]}">${rib1[0]}</span>
+        <small class="cs-dt-l">BALANCE</small><div class="cs-big ${bal === null || bal === undefined ? 'mut' : ''}">${bal === null || bal === undefined ? '-' : Number(bal).toFixed(2)}</div><small class="cs-dt-s">${eng}</small></div></div>
+      <div class="cs-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb ${nf ? 'tr' : 'ro'}">${nf ? `FOLLOWING ${nf}` : 'NO FOLLOWS'}</span>
+        <small class="cs-dt-l">COPIED PROFIT</small><div class="cs-big ${copied ? (net >= 0 ? 'up' : 'down') : 'mut'}">${copied ? money(net) : '-'}<small>USD</small></div><small class="cs-dt-s">${copied} closed ${copied === 1 ? 'copy' : 'copies'}</small></div></div></div>`;
+    return { sect: 'COPY TRADING · PORTFOLIO', title: 'Portfolio', sub: 'Your money and your copies.',
+      body: tags + tile('ops', {}, 'pulse', 'Open copies', 'Copy offers and trades open now', me.pendingOffers ? String(me.pendingOffers) : '')
+        + tile('follows', {}, 'users', 'Masters I copy', nf ? `${nf} following, ${nOn} on auto-copy` : 'Nobody yet')
+        + tile('ops-recent', {}, 'check', 'Copy history', 'What was copied, skipped or failed')
+        + tile('accounts', {}, 'link', 'Linked accounts', linked ? (trade ? 'cTrader linked, can trade' : 'cTrader linked, read-only') : 'Link cTrader') };
+  } };
   S.me = { draw() {
     const mm = me.master, req = mm ? mm.requests.length : 0, nf = fl().length;
     return { sect: 'COPY TRADING · PROFILE', title: 'Profile', sub: 'Your setup.',
@@ -719,17 +735,15 @@ const CopyTab = (() => {
         + tile('f-hub', {}, 'id', 'Follower profile', me.follower ? (nf ? `Following ${nf}` : 'Not following anyone yet') : 'Copy other masters')
         + tile('symbols', {}, 'scope', 'Symbol filter', G().symbolsOnly ? `${(G().symbols || []).length} switched on` : 'All symbols are copied')
         + tile('alerts', {}, 'bell', 'Notifications', 'Telegram messages')
-        + tile('accounts', {}, 'link', 'Linked accounts', me.ctLinked ? (me.ctScope === 'trading' ? 'cTrader linked, can trade' : 'cTrader linked, read-only') : 'Link cTrader')
         + (me.admin ? tile('admin', {}, 'shield', 'Admin', 'How the copy engine is doing') : '') };
   } };
-  // Follower profile: the follower's own corner of the Profile. Masters I copy lives here.
+  // Follower profile: the follower's own corner of the Profile. Masters I copy now lives in Portfolio.
   S['f-hub'] = { draw() {
     const nf = fl().length, nOn = fl().filter((x) => x.mode === 'auto').length;
     if (!me.follower) return { sect: 'COPY TRADING · FOLLOWER PROFILE', title: 'Follower profile', sub: 'Copy the trades of masters you pick.', body: note('Switch the follower role on first. Then you can follow masters and set your own rules for each.'), foot: btn('Switch on the follower role', { id: 'fon' }),
       wire(root) { root.querySelector('#fon').onclick = async () => { if (await setRole('follower', true)) render(); }; } };
     return { sect: 'COPY TRADING · FOLLOWER PROFILE', title: 'Follower profile', sub: nf ? `Following ${nf} master${nf === 1 ? '' : 's'}` : 'Nobody yet.',
-      body: tile('follows', {}, 'users', 'Masters I copy', nf ? `${nf} following, ${nOn} on auto-copy` : 'Nobody yet')
-        + tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following')
+      body: tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following')
         + tile('symbols', {}, 'scope', 'Symbol filter', G().symbolsOnly ? `${(G().symbols || []).length} switched on` : 'All symbols are copied') };
   } };
   // Symbols settings: every symbol cTrader offers, grouped by index (asset class) and sub-index (category), with how many are on in each. With "Copy only these symbols" on,
@@ -814,7 +828,7 @@ const CopyTab = (() => {
       } };
   } };
   S.accounts = { draw() {
-    return { sect: 'COPY TRADING · PROFILE', title: 'Linked accounts', sub: 'Where trades are placed.', body: '<div id="ctacct"></div><div id="dacct"></div>',
+    return { sect: 'COPY TRADING · PORTFOLIO', title: 'Linked accounts', sub: 'Where trades are placed.', body: '<div id="ctacct"></div><div id="dacct"></div>',
       wire(root) { CTraderAcct.mount(root.querySelector('#ctacct')); DerivAcct.mount(root.querySelector('#dacct'));
         setTimeout(() => { const a = root.querySelector('#ctacct'), d = root.querySelector('#dacct'); if (a && d && !a.children.length && !d.children.length) a.innerHTML = note('Linking accounts is not switched on for this app yet. The owner sets it up in the server settings.'); }, 2500); } };
   } };
