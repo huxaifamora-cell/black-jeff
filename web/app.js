@@ -43,7 +43,7 @@ const subNav = (items, active, pick) => PageNav.set(items, active, pick, { label
 function setTab(t) {
   PageNav.clear(); tab = t; current = null; liveCtx = null; clearInterval(timer); symReturn = null; Station.unmount();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (t === 'guide' ? 'barracks' : t)));
-  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.hide(); }
+  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(symBack); tg.BackButton.hide(); }   // symBack must come off too, or it stays on the Back button after a symbol page and fires on every later Back
   Radar.unmount();
   ({ symbols: renderSymbols, alerts: renderAlerts, guide: renderGuide, copy: renderCopyOps, barracks: renderBarracks, rank: renderRank })[t]();
 }
@@ -90,7 +90,7 @@ async function renderSymbols() {
     const map = `<div class="scope"><canvas id="radar" tabindex="0" role="img" aria-label="Live radar: ${ready.length} symbol(s) ready to trade"></canvas>
       <div class="scopeinfo"><span id="rdBrg">BRG 000&deg;</span><span class="blink">TARGETS <b id="rdN">${ready.length}</b></span><span id="rdClk"></span></div></div>`;
     const subs = '';
-    if (tg) { tg.BackButton.offClick(wlBackH); if (radarSub === 'watchlist') { tg.BackButton.onClick(wlBackH); tg.BackButton.show(); } else tg.BackButton.hide(); }   // Telegram's Back leaves the Watchlist for the radar
+    if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(symBack); if (radarSub === 'watchlist') { tg.BackButton.onClick(wlBackH); tg.BackButton.show(); } else tg.BackButton.hide(); }   // Telegram's Back leaves the Watchlist for the radar
     if (radarSub === 'radar') {
       view.innerHTML = subs + `<h3 class="ctr" style="margin-top:0">Tactical radar</h3>${searchBox('rdSearch', wlQuery, symPh)}<div id="rdList">${foundHtml()}</div>${map}
         <div class="legend"><span><i style="background:#5AFF64"></i>BUY READY</span><span><i style="background:#FF6955"></i>SELL READY</span></div>
@@ -139,12 +139,12 @@ async function renderSymbols() {
 // ------------------------------------------------------------ symbol page
 function openSymbol(id) {
   Radar.unmount(); current = id; tf = 'h1'; ZOOM = {}; liveCtx = null; showAlerts = showDetails = false; clearInterval(timer); Pos.open(id); Trade.open(id); PA.open(id); Snipe.open(id); SMC.open(id);
-  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.show(); tg.BackButton.onClick(symBack); }
+  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(symBack); tg.BackButton.show(); tg.BackButton.onClick(symBack); }
   liveDock = null; loadSymbol(); timer = setInterval(() => loadSymbol(), 3000);   // live: the chart refreshes every 3 s
 }
 // Back from a symbol page: to the Alerts / Radar tab, or to wherever it was opened from (the Cockpit sets symReturn).
 function symBack() {
-  if (symReturn) { const f = symReturn; symReturn = null; clearInterval(timer); current = null; liveCtx = null; if (tg) tg.BackButton.hide(); f(); return; }
+  if (symReturn) { const f = symReturn; symReturn = null; clearInterval(timer); current = null; liveCtx = null; if (tg) { tg.BackButton.offClick(symBack); tg.BackButton.hide(); } f(); return; }
   setTab(tab === 'alerts' ? 'alerts' : 'symbols');
 }
 // TRADE on a symbol page: open this instrument's cockpit chart (Intel) in the Cockpit.
