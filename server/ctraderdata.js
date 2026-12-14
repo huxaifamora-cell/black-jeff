@@ -41,6 +41,7 @@ export class CTraderData {
     Object.assign(this, { clientId, clientSecret, tokenFor, accountId: String(accountId || ''), env: env === 'live' ? 'live' : 'demo', symbolMap, wsImpl, urlFor, log, gapMs });
     this.ses = null; this.connecting = null; this.acct = null;
     this.names = new Map();          // normalised name or description -> symbolId
+    this.catalog = null;             // { at, list: [{ id, name, description, group, sub }] } the grouped symbol list shown to everybody
     this.subs = new Map();           // `${symbolId}|${period}` -> Set of { onMessage, gran, code }
     this.spots = new Map();          // symbolId -> number of live subscriptions on it
     this.chain = Promise.resolve();  // history requests go one after the other, with a pause (the API allows a few per second)
@@ -73,15 +74,7 @@ export class CTraderData {
       }
       const au = await ses.ask(PT.ACCOUNT_AUTH_REQ, { ctidTraderAccountId: Number(id), accessToken: token });
       if (isError(au)) throw new Error(`cTrader account login: ${errorText(au)}`);
-      const sy = await ses.ask(PT.SYMBOLS_REQ, { ctidTraderAccountId: Number(id) });
-      if (isError(sy)) throw new Error(`cTrader symbol list: ${errorText(sy)}`);
-      this.names = new Map(); this.list = [];
-      for (const x of (sy.payload.symbol || [])) {
-        this.list.push({ id: Number(x.symbolId), name: String(x.symbolName || ''), description: String(x.description || '') });
-        const n = Number(x.symbolId);
-        if (x.symbolName) this.names.set(norm(String(x.symbolName)), n);
-        if (x.description && !this.names.has(norm(String(x.description)))) this.names.set(norm(String(x.description)), n);
-      }
+      await this.#loadSymbols(ses, Number(id));
       this.acct = Number(id);
     } catch (e) { ses.close(); throw e; }
     const prevClose = ses.ws.onclose;
@@ -108,6 +101,47 @@ export class CTraderData {
       const msg = { msg_type: 'ohlc', ohlc: { open_time: c.t, open: c.o, high: c.h, low: c.l, close: c.c } };
       for (const h of [...set]) { try { h.onMessage(msg); } catch (e) { this.log.warn?.('cTrader stream handler failed:', e.message); } }
     }
+  }
+
+  // Reads the account's symbol list (names for matching, plus the grouped catalogue the app shows to everybody) over an open, logged-in session.
+  async #loadSymbols(ses, id) {
+    const sy = await ses.ask(PT.SYMBOLS_REQ, { ctidTraderAccountId: id });
+    if (isError(sy)) throw new Error(`cTrader symbol list: ${errorText(sy)}`);
+    const names = new Map(), list = [], raw = sy.payload.symbol || [];
+    for (const x of raw) {
+      list.push({ id: Number(x.symbolId), name: String(x.symbolName || ''), description: String(x.description || '') });
+      const n = Number(x.symbolId);
+      if (x.symbolName) names.set(norm(String(x.symbolName)), n);
+      if (x.description && !names.has(norm(String(x.description)))) names.set(norm(String(x.description)), n);
+    }
+    // The groups: cTrader's asset class (Forex, Indices...) is the group, its symbol category (Majors...) the sub-group. Not essential: without them everything is ungrouped.
+    const cls = new Map(), cat = new Map();
+    try {
+      const ac = await ses.ask(PT.ASSET_CLASS_LIST_REQ, { ctidTraderAccountId: id }, 5000);
+      if (!isError(ac)) for (const x of ac.payload.assetClass || []) cls.set(String(x.id), String(x.name || ''));
+      const sc = await ses.ask(PT.SYMBOL_CATEGORY_REQ, { ctidTraderAccountId: id }, 5000);
+      if (!isError(sc)) for (const x of sc.payload.symbolCategory || []) cat.set(String(x.id), { sub: String(x.name || ''), group: cls.get(String(x.assetClassId)) || '' });
+    } catch { /* ungrouped */ }
+    this.names = names; this.list = list;
+    this.catalog = { at: Date.now(), list: raw.filter((x) => x.symbolName && x.enabled !== false).map((x) => {
+      const c = cat.get(String(x.symbolCategoryId)) || {};
+      return { id: Number(x.symbolId), name: String(x.symbolName), description: String(x.description || ''), group: c.group || '', sub: c.sub || '' };
+    }).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })) };
+  }
+  // Every symbol the price account offers, grouped, for the people who have not linked cTrader themselves (same idea as the Deriv symbol list: the server holds the login).
+  // Loaded when the feed connects, renewed after an hour, and the last good list is kept if a renewal fails. null when cTrader is not set up or nothing could be read yet.
+  async catalogue({ maxAgeMs = 3600000 } = {}) {
+    if (!this.configured) return null;
+    const fresh = () => this.catalog && Date.now() - this.catalog.at < maxAgeMs;
+    if (fresh()) return this.catalog.list;
+    if (!this.catRun && Date.now() - (this.catFailAt || 0) > 30000) {
+      this.catRun = (async () => {
+        const ses = await this.#open();                                          // a new connection reads the list itself
+        if (!fresh()) await this.#loadSymbols(ses, this.acct);
+      })().catch((e) => { this.catFailAt = Date.now(); this.log.warn?.('cTrader symbol catalogue not loaded:', e.message); }).finally(() => { this.catRun = null; });
+    }
+    if (this.catRun) await this.catRun;
+    return this.catalog ? this.catalog.list : null;
   }
 
   // ------------------------------------------------------------------ symbols

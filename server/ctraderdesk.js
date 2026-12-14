@@ -183,6 +183,12 @@ export class CTraderDesk {
     for (const s of e.symbols) { const b = this.botOf(s.name); if (b) bot[s.id] = b; }
     return { account: e.acct, accounts: e.accounts, canTrade: e.canTrade, mode: this.mode, symbols: e.symbols.map(({ baseAssetId, quoteAssetId, ...s }) => s), bot };
   }
+  // The Arsenal for a person who has not linked cTrader: the server's shared symbol list (ctraderdata.js catalogue), browse only. The ids are the price account's, so there are no quotes and no trading until the person links.
+  browse(list) {
+    const bot = {};
+    for (const s of list) { const b = this.botOf(s.name); if (b) bot[s.id] = b; }
+    return { shared: true, account: null, accounts: [], canTrade: false, mode: this.mode, symbols: list.map((s) => ({ ...s })), bot };
+  }
   async quotes(tgId, env, acct, ids) {
     const e = await this.#entry(tgId, env, acct);
     await this.#subscribe(e, ids);

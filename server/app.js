@@ -52,6 +52,8 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   const dataUser = cfg.ctraderDataUser || (cfg.adminIds || [])[0] || 0;
   prices ||= new PriceSource({ deriv, ids: cfg.ctraderSymbols || [], log, ct: new CTraderData({ clientId: cfg.ctraderClientId, clientSecret: cfg.ctraderClientSecret, accountId: cfg.ctraderDataAccount,
     env: cfg.ctraderDataEnv, symbolMap: cfg.ctraderSymbolMap || {}, log, tokenFor: async () => cfg.ctraderDataToken || (dataUser ? ctrader.accessToken(dataUser) : null) }) });
+  // Every cTrader symbol, read once by the server's own price login (like the Deriv list): people do not have to link cTrader to see it. null when the price login is not set up or could not read it.
+  const sharedSymbols = async () => { try { return prices.ct && prices.ct.configured && prices.ct.catalogue ? await prices.ct.catalogue() : null; } catch { return null; } };
   ledger ||= social && social.ledger ? social.ledger : new CopyLedger();
   social ||= new CopySocial({ ledger });
   social.ledger ||= ledger;
@@ -385,12 +387,16 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     try {
       if (sub === 'state' && req.method === 'GET') {
         const out = { ...desk.info(uid), timeframes: TIMEFRAMES };
+        if (!out.linked) out.feed = !!(await sharedSymbols());                  // not linked, but the full instrument list can still be browsed
         if (out.linked) { const a = await ctrader.accounts(uid).catch(() => null); out.accounts = a && a.accounts ? a.accounts : []; out.permission = a && a.scope; }
         return json(res, 200, out);
       }
       if (req.method === 'GET') {
         const id = Number(q.get('id'));
-        if (sub === 'arsenal') return json(res, 200, await desk.arsenal(uid, env, acct));
+        if (sub === 'arsenal') {
+          if (!ctrader.status(uid).linked) { const shared = await sharedSymbols(); if (shared) return json(res, 200, desk.browse(shared)); }
+          return json(res, 200, await desk.arsenal(uid, env, acct));
+        }
         if (sub === 'quotes') return json(res, 200, await desk.quotes(uid, env, acct, String(q.get('ids') || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 40)));
         if (sub === 'instrument') return json(res, 200, await desk.instrument(uid, env, acct, id));
         if (sub === 'intel') return json(res, 200, await desk.intel(uid, env, acct, id, String(q.get('tf') || 'h1')));
@@ -506,9 +512,12 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     const id = (v) => { const n = Number(v); return Number.isInteger(n) ? n : null; };
     if (path === '/api/copy/me' && get) return json(res, 200, { ...social.me(user.id), id: user.id, admin: isAdmin(user.id), demoFirst: { need: Number(cfg.copyDemoFirst) || 0, done: ledger.closedCopies(user.id, 'demo'), exempt: isAdmin(user.id) }, linked: !!linked(), ctLinked: ctrader.enabled && ctrader.status(user.id).linked, ctScope: ctrader.enabled ? ctrader.status(user.id).scope : null, engine: engine.mode, pendingOffers: activity(user.id).offers.length, balance: ctEngine.fbal.get(user.id) ?? null });
     if (path === '/api/copy/symbols' && get) {                     // every symbol cTrader offers, for the Symbols settings page
+      // Someone who linked cTrader gets the list of their own account (their broker's names). Everybody else, and anyone whose own list fails, gets the server's shared list: no linking needed.
+      if (ctrader.enabled && ctrader.status(user.id).linked) { const r = await ctrader.allSymbols(user.id); if (r.ok) return json(res, 200, { symbols: r.symbols }); }
+      const shared = await sharedSymbols();
+      if (shared) return json(res, 200, { symbols: shared.map(({ name, description, group, sub }) => ({ name, description, group, sub })) });
       if (!ctrader.enabled) return json(res, 503, { error: 'cTrader linking is not set up on this server yet.' });
-      if (!ctrader.status(user.id).linked) return bad('Link your cTrader account first (Terminal, Profile, Linked accounts).');
-      const r = await ctrader.allSymbols(user.id); return r.ok ? json(res, 200, { symbols: r.symbols }) : json(res, 502, { error: r.reason });
+      return bad('The cTrader symbol list is not available yet. Link your cTrader account (Terminal, Profile, Linked accounts).');
     }
     if (path === '/api/copy/masters' && get) {
       const q = new URL(req.url, 'http://x').searchParams;
@@ -864,7 +873,8 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     await new Promise((r) => server.listen(port, '0.0.0.0', r));
     if (!background) return server.address().port;
     await restoreUsers();
-    engine.start(); ctEngine.start(); guards.start(); stn.start();                           // after the backup is read, so open copies and trail guards are known
+    engine.start(); ctEngine.start(); guards.start(); stn.start();
+    sharedSymbols().then((l) => l && log.info(`cTrader symbol list ready: ${l.length} symbols (shared, no linking needed)`));    // read once now, so the first person to open the list does not wait                           // after the backup is read, so open copies and trail guards are known
     keepAlive();
     tasks.push(feedLoop());
     if (smc && smc.pinned.size) tasks.push(pinSmc());
