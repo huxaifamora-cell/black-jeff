@@ -149,10 +149,9 @@ const CopyTab = (() => {
   S.home = { draw() {
     const nf = fl().length;
     const off = me.engine === 'live' ? '' : note(me.engine === 'demo' ? 'Copying is in demo-only mode: copies are placed on demo accounts only.' : 'Trade copying is not switched on yet. You can follow masters and choose your rules now, and nothing is traded for you.');
+    const tg = (go, icon, name, sub, col, badge = '') => `<button type="button" class="cs-tg" style="--c:${col}" data-go="${go}" data-p="${P({})}"><i class="cs-tg-hole"></i>${badge ? `<em class="cs-tg-bdg">${badge}</em>` : ''}<span class="cs-tg-in"><span class="cs-tg-ic">${ico(icon)}</span><b>${name}</b><small>${sub}</small></span></button>`;      // one dog tag per section, the same metal as the Combat Station tags
     return { title: 'Copy Trading', sub: 'Follow a trader. Keep your own rules.',
-      body: tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following')
-        + tile('portfolio', {}, 'pulse', 'Portfolio', 'Open copies, masters I copy, history, accounts', me.pendingOffers ? String(me.pendingOffers) : '') + tile('me', {}, 'id', 'Profile', 'Master profile and follower profile')
-        + tile('settings', {}, 'bolt', 'Settings', 'Account, trading, notifications, help') + (me.admin ? tile('admin', {}, 'shield', 'Admin', 'How the copy engine is doing') : '') + off };
+      body: `<div class="cs-tgs">${tg('discover', 'scope', 'Discover', 'Find masters to follow', '#8FD14F')}${tg('portfolio', 'pulse', 'Portfolio', nf ? `Following ${nf}` : 'Copies and money', '#E3C16A', me.pendingOffers ? String(me.pendingOffers) : '')}${tg('me', 'id', 'Profile', 'Master and follower', '#6FA8DC')}${tg('settings', 'bolt', 'Settings', 'Account, trading, help', '#B28DDB')}${me.admin ? tg('admin', 'shield', 'Admin', 'Copy engine status', '#E39A5A') : ''}</div>` + off };
   } };
 
   function mcard(m) {
