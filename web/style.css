@@ -974,3 +974,9 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .pa-dt .cs-dt-rb{text-transform:uppercase}
 .pa-dt .cs-dt-in .row{margin-top:0}
 .pa-dt .cs-dt-in>.small{margin:2px 0 8px}
+
+/* Radar > Watchlist: Ready to trade, Building and Quiet as dog tags. While a search is typed the tags rest (the search covers every status). */
+.wl-tgs.off{opacity:.5}
+.wl-tgs.off .cs-tg.on{border-color:var(--hint)}
+.wl-tgs.off .cs-tg.on .cs-tg-in{border-color:#58683f}
+.wl-tgs .cs-tg b{font-size:clamp(13px,3.9vw,17px)}

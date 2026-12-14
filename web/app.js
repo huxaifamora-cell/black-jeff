@@ -99,17 +99,17 @@ async function renderSymbols() {
       const wlRows = () => wlQuery.trim() ? foundHtml() : (G[radarTab].length ? G[radarTab].map(row).join('') : `<p class="mut">${{ ready: 'No symbols are ready to trade.', building: 'Nothing is building right now.', quiet: 'No quiet symbols.' }[radarTab]}</p>`);
       view.innerHTML = subs + `<div class="row"><button class="back" id="wlBack">&#8249; Radar</button></div><h3 class="ctr" style="margin-top:0">Watchlist</h3>` +
         searchBox('wlSearch', wlQuery, symPh) +
-        `<div class="rtabs${wlQuery.trim() ? ' off' : ''}" role="tablist">${[['ready', 'Ready to trade'], ['building', 'Building'], ['quiet', 'Quiet']].map(([k, t]) => `<button role="tab" class="${radarTab === k ? 'on' : ''}" data-rt="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${RT_ICON[k]}</svg><em>${t} <span>${G[k].length}</span></em></button>`).join('')}</div>` +
+        `<div class="cs-tgs pa-tgs wl-tgs${wlQuery.trim() ? ' off' : ''}" role="tablist">${[['ready', 'Ready to trade', '#8FD14F'], ['building', 'Building', '#E3C16A'], ['quiet', 'Quiet', '#8DC3FF']].map(([k, t, col]) => `<button type="button" role="tab" class="cs-tg${radarTab === k ? ' on' : ''}${G[k].length ? ' has' : ''}" style="--c:${col}" data-rt="${k}"><i class="cs-tg-hole"></i><em class="cs-tg-bdg">${G[k].length}</em><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${RT_ICON[k]}</svg></span><b>${t}</b><small>${G[k].length} symbol${G[k].length === 1 ? '' : 's'}</small></span></button>`).join('')}</div>` +   // the three Watchlist tabs are dog tags on chains
         `<div id="wlList">${wlRows()}</div>`;
       document.getElementById('wlBack').onclick = wlBackH;
       const wlBind = () => view.querySelectorAll('#wlList .rrow').forEach(b => b.onclick = () => openSymbol(b.dataset.id));
       document.getElementById('wlSearch').oninput = e => {          // only the list is redrawn, so the keyboard stays open
         wlQuery = e.target.value;
         document.getElementById('wlList').innerHTML = wlRows(); wlBind();
-        view.querySelector('.rtabs').classList.toggle('off', !!wlQuery.trim());
+        view.querySelector('.wl-tgs').classList.toggle('off', !!wlQuery.trim());
       };
     }
-    view.querySelectorAll('.rtabs button').forEach(b => b.onclick = () => { radarTab = b.dataset.rt; wlQuery = ''; renderSymbols(); });
+    view.querySelectorAll('.wl-tgs button').forEach(b => b.onclick = () => { radarTab = b.dataset.rt; wlQuery = ''; renderSymbols(); });
     view.querySelectorAll('.rrow').forEach(b => b.onclick = () => openSymbol(b.dataset.id));
     if (radarSub !== 'radar') return;
     const brg = document.getElementById('rdBrg'), clk = document.getElementById('rdClk');
