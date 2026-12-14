@@ -723,11 +723,11 @@ const CopyTab = (() => {
   S.settings = { draw() {
     const g = G(), f = fl(), allPaused = f.length > 0 && f.every((x) => x.paused);
     return { sect: 'COPY TRADING · SETTINGS', title: 'Settings', sub: 'How copy trading works for you.',
-      body: tile('set-acct', {}, 'id', 'Account settings', me.ctLinked ? (me.ctScope === 'trading' ? 'cTrader linked, can trade' : 'cTrader linked, read-only') : 'Link cTrader, roles, balance')
-        + tile('set-trade', {}, 'scope', 'Trading preferences', g.symbolsOnly ? `Symbol filter on, ${(g.symbols || []).length} switched on` : 'Symbols, protection, defaults')
-        + tile('alerts', {}, 'bell', 'Notifications', 'Telegram messages')
-        + tile('set-safe', {}, 'shield', 'Privacy and safety', allPaused ? 'All copying is paused' : 'Pause all, confirmations')
-        + tile('set-help', {}, 'flag', 'Help and support', 'Guide, glossary, report a problem') };
+      body: tagsOf((tile) => tile('set-acct', {}, 'id', 'Account', me.ctLinked ? (me.ctScope === 'trading' ? 'cTrader linked, can trade' : 'cTrader linked, read-only') : 'Link cTrader, roles, balance')
+        + tile('set-trade', {}, 'scope', 'Trading', g.symbolsOnly ? `Symbol filter on, ${(g.symbols || []).length} switched on` : 'Symbols, protection, defaults')
+        + tile('alerts', {}, 'bell', 'Alerts', 'Telegram messages')
+        + tile('set-safe', {}, 'shield', 'Safety', allPaused ? 'All copying is paused' : 'Pause all, confirmations')
+        + tile('set-help', {}, 'flag', 'Help', 'Guide, glossary, report a problem')) };
   } };
   S['set-acct'] = { draw() {
     const mm = me.master;
