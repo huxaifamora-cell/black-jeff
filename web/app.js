@@ -18,7 +18,7 @@ const arrow = t => t === 1 ? '<span class="arr up" title="Uptrend">&#9650;</span
 document.getElementById('tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.pg) return PageNav.click(b.dataset.pg);
-  if (b.dataset.tab === 'symbols') radarSub = 'radar';   // tapping Radar always opens the radar scope (the Watchlist is opened from the tab under it)
+  if (b.dataset.tab === 'symbols') { radarSub = 'radar'; wlOpen = false; }   // tapping Radar always opens the radar scope (the Watchlist is opened from the tab under it)
   if (b.dataset.tab === 'copy') termSub = null;   // tapping Terminal always opens the Terminal page first; no sub-menu opens until one is picked
   setTab(b.dataset.tab);
 });
@@ -56,10 +56,10 @@ const RT_ICON = {
   quiet: '<path d="M2 20.5L12 4l10 16.5z"/><path d="M12 20.5l-3-6.5h6z"/><path d="M12 4V2"/>',
 };
 // ---- tactical radar: a live sweeping scope (web/radar.js); only ready symbols are shown as targets
-let radarTab = 'ready', radarSub = 'radar', wlQuery = '', alQuery = '';
+let radarTab = 'ready', radarSub = 'radar', wlOpen = false, wlQuery = '', alQuery = '';   // wlOpen: a Watchlist list (Ready to trade, Building or Quiet) is open
 // The Watchlist is a tab under the tactical radar (not on the bottom bar): tapping it opens the Watchlist page, and Back (or the Radar button below) returns to the radar.
 const WL_ICON = '<path d="M3 6.5h6.5l2 2.5H21v11H3z"/><path d="M12 12.2l1 2 2.2.3-1.6 1.5.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.5 2.2-.3z"/>';   // dossier folder with star
-function wlBackH() { if (tab !== 'symbols' || radarSub === 'radar') return; radarSub = 'radar'; renderSymbols(); }
+function wlBackH() { if (tab !== 'symbols' || radarSub === 'radar') return; if (wlOpen) { wlOpen = false; wlQuery = ''; } else radarSub = 'radar'; renderSymbols(); }   // Back: list -> Watchlist tags -> radar
 // ---- symbol search, shared by Radar, Watchlist and Alerts. Ignores spaces and brackets and matches the code (V75s), the short name (V75 (1s)) or the full Deriv name.
 const sq = t => String(t).replace(/[\s()]/g, '').toLowerCase();
 const symHit = (q, ...parts) => { q = sq(q); return !q || sq(parts.join('|')).includes(q); };
@@ -77,8 +77,15 @@ async function renderSymbols() {
       return `<button class="rrow ${cls}" data-id="${s.id}"><span class="mid"><b>${esc(s.short)}</b><span class="st ${cls || 'quiet'}">${label}</span>${s.qml ? '<span class="tag alt">QML</span>' : ''}<br><span class="small">${sub}</span></span>
         <span><span class="px">${s.price != null ? N(s.price, s.digits) : ''}</span>${arrow(s.trend)}</span></button>`;
     };
+    // Watchlist lists: every symbol is a dog tag on a chain (same design as General alerts). Tap a tag to open the symbol.
+    const trow = s => {
+      const buy = s.plan && s.plan.dir === 1, st = s.status, cls = st === 'ready' ? (buy ? 'buy' : 'sell') : st === 'building' ? 'build' : 'quiet', bd = st === 'ready' ? (buy ? 'BUY' : 'SELL') : st === 'building' ? 'BUILD' : 'QUIET';
+      const sub = !s.available ? 'not on Deriv' : s.price == null ? 'waiting for data'
+        : st === 'ready' ? `${s.plan && s.plan.type === 'reclamation' ? 'reclamation' : 'key level'} &middot; entry ${N(s.plan.entry, s.digits)}` : (s.next ? esc(s.next) : 'No setup');
+      return `<button type="button" class="arow wlt ${cls}" data-id="${s.id}"><span class="bdg">${bd}</span><span class="at"><b>${esc(s.short)}${s.qml ? ' <span class="tag alt">QML</span>' : ''}</b><span class="m">${sub}</span></span><span class="wlp"><span class="px">${s.price != null ? N(s.price, s.digits) : ''}</span>${arrow(s.trend)}</span></button>`;
+    };
     const found = () => [...G.ready, ...G.building, ...G.quiet].filter(s => symHit(wlQuery, s.id, s.short, s.name));
-    const foundHtml = () => { if (!wlQuery.trim()) return ''; const hit = found(); return `<p class="small wlcount">${hit.length} of ${symbols.length} symbols match</p>` + (hit.length ? hit.map(row).join('') : `<p class="mut">No symbol matches "${esc(wlQuery.trim())}".</p>`); };
+    const foundHtml = (tags) => { if (!wlQuery.trim()) return ''; const hit = found(); return `<p class="small wlcount">${hit.length} of ${symbols.length} symbols match</p>` + (hit.length ? (tags ? `<div class="alist dtl">${hit.map(trow).join('')}</div>` : hit.map(row).join('')) : `<p class="mut">No symbol matches "${esc(wlQuery.trim())}".</p>`); };
     const symPh = `Search all ${symbols.length} symbols (e.g. V75, 100 1s)`;
     const map = `<div class="scope"><canvas id="radar" tabindex="0" role="img" aria-label="Live radar: ${ready.length} symbol(s) ready to trade"></canvas>
       <div class="scopeinfo"><span id="rdBrg">BRG 000&deg;</span><span class="blink">TARGETS <b id="rdN">${ready.length}</b></span><span id="rdClk"></span></div></div>`;
@@ -95,21 +102,30 @@ async function renderSymbols() {
         l.querySelectorAll('.rrow').forEach(b => b.onclick = () => openSymbol(b.dataset.id));
       };
     } else {
-      // Search covers ALL symbols (every status); with an empty box the three tabs work as before
-      const wlRows = () => wlQuery.trim() ? foundHtml() : (G[radarTab].length ? G[radarTab].map(row).join('') : `<p class="mut">${{ ready: 'No symbols are ready to trade.', building: 'Nothing is building right now.', quiet: 'No quiet symbols.' }[radarTab]}</p>`);
-      view.innerHTML = subs + `<div class="row"><button class="back" id="wlBack">&#8249; Radar</button></div><h3 class="ctr" style="margin-top:0">Watchlist</h3>` +
-        searchBox('wlSearch', wlQuery, symPh) +
-        `<div class="cs-tgs pa-tgs wl-tgs${wlQuery.trim() ? ' off' : ''}" role="tablist">${[['ready', 'Ready to trade', '#8FD14F'], ['building', 'Building', '#E3C16A'], ['quiet', 'Quiet', '#8DC3FF']].map(([k, t, col]) => `<button type="button" role="tab" class="cs-tg${radarTab === k ? ' on' : ''}${G[k].length ? ' has' : ''}" style="--c:${col}" data-rt="${k}"><i class="cs-tg-hole"></i><em class="cs-tg-bdg">${G[k].length}</em><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${RT_ICON[k]}</svg></span><b>${t}</b><small>${G[k].length} symbol${G[k].length === 1 ? '' : 's'}</small></span></button>`).join('')}</div>` +   // the three Watchlist tabs are dog tags on chains
-        `<div id="wlList">${wlRows()}</div>`;
-      document.getElementById('wlBack').onclick = wlBackH;
-      const wlBind = () => view.querySelectorAll('#wlList .rrow').forEach(b => b.onclick = () => openSymbol(b.dataset.id));
-      document.getElementById('wlSearch').oninput = e => {          // only the list is redrawn, so the keyboard stays open
-        wlQuery = e.target.value;
-        document.getElementById('wlList').innerHTML = wlRows(); wlBind();
-        view.querySelector('.wl-tgs').classList.toggle('off', !!wlQuery.trim());
-      };
+      const KIND = { ready: ['Ready to trade', 'Symbols with a valid setup right now, buy or sell. Tap a tag to open the symbol.', 'No symbols are ready to trade.'], building: ['Building', 'Setups that are still forming, with what is missing. Tap a tag to open the symbol.', 'Nothing is building right now.'], quiet: ['Quiet', 'Symbols with no setup forming yet. Tap a tag to open the symbol.', 'No quiet symbols.'] };
+      const tagsHtml = `<div class="cs-tgs pa-tgs wl-tgs${wlQuery.trim() ? ' off' : ''}" role="menu">${[['ready', '#8FD14F'], ['building', '#E3C16A'], ['quiet', '#8DC3FF']].map(([k, col]) => `<button type="button" role="menuitem" class="cs-tg${G[k].length ? ' has' : ''}" style="--c:${col}" data-rt="${k}"><i class="cs-tg-hole"></i><em class="cs-tg-bdg">${G[k].length}</em><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${RT_ICON[k]}</svg></span><b>${KIND[k][0]}</b><small>${G[k].length} symbol${G[k].length === 1 ? '' : 's'}</small></span></button>`).join('')}</div>`;   // the three Watchlist doors are dog tags on chains
+      const wlBind = () => view.querySelectorAll('#wlList .wlt').forEach(b => b.onclick = () => openSymbol(b.dataset.id));
+      if (!wlOpen) {
+        // Watchlist menu: the three tags. The search box covers ALL symbols (every status) and lists the matches below as tags.
+        view.innerHTML = subs + `<div class="row"><button class="back" id="wlBack">&#8249; Radar</button></div><h3 class="ctr" style="margin-top:0">Watchlist</h3>` + searchBox('wlSearch', wlQuery, symPh) + tagsHtml + `<div id="wlList">${foundHtml(true)}</div>`;
+        document.getElementById('wlSearch').oninput = e => {          // only the list is redrawn, so the keyboard stays open
+          wlQuery = e.target.value; document.getElementById('wlList').innerHTML = foundHtml(true); wlBind();
+          view.querySelector('.wl-tgs').classList.toggle('off', !!wlQuery.trim());
+        };
+        view.querySelectorAll('.wl-tgs button').forEach(b => b.onclick = () => { radarTab = b.dataset.rt; wlOpen = true; wlQuery = ''; renderSymbols(); });
+      } else {
+        // One list page, built like General alerts: heading with the count, a line of help, a search box, then the dog tags on one chain.
+        const [title, blurb, none] = KIND[radarTab], items = G[radarTab];
+        const pageRows = () => { const q = wlQuery.trim(), list = q ? items.filter(s => symHit(wlQuery, s.id, s.short, s.name)) : items;
+          return { n: list.length, html: list.length ? `<div class="alist dtl">${list.map(trow).join('')}</div>` : `<p class="mut">${q ? `No symbol matches "${esc(q)}" here.` : none}</p>` }; };
+        const first = pageRows();
+        view.innerHTML = subs + `<div class="row"><button class="back" id="wlBack">&#8249; Watchlist</button></div><h3 style="margin-top:0">${title}<span id="wlN"> &middot; ${first.n}</span></h3><p class="small">${blurb}</p>` + searchBox('wlSearch', wlQuery, `Search ${title.toLowerCase()} (e.g. V75, 100 1s)`) + `<div id="wlList">${first.html}</div>`;
+        document.getElementById('wlSearch').oninput = e => {
+          wlQuery = e.target.value; const r = pageRows(); document.getElementById('wlList').innerHTML = r.html; document.getElementById('wlN').textContent = ' \u00B7 ' + r.n; wlBind();
+        };
+      }
+      document.getElementById('wlBack').onclick = wlBackH; wlBind();
     }
-    view.querySelectorAll('.wl-tgs button').forEach(b => b.onclick = () => { radarTab = b.dataset.rt; wlQuery = ''; renderSymbols(); });
     view.querySelectorAll('.rrow').forEach(b => b.onclick = () => openSymbol(b.dataset.id));
     if (radarSub !== 'radar') return;
     const brg = document.getElementById('rdBrg'), clk = document.getElementById('rdClk');
