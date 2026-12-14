@@ -19,6 +19,7 @@ document.getElementById('tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.pg) return PageNav.click(b.dataset.pg);
   if (b.dataset.tab === 'symbols') { radarSub = 'radar'; wlOpen = false; }   // tapping Radar always opens the radar scope (the Watchlist is opened from the tab under it)
+  if (b.dataset.tab === 'alerts') alTab = null;   // tapping Alerts always opens the two dog tags first
   if (b.dataset.tab === 'copy') termSub = null;   // tapping Terminal always opens the Terminal page first; no sub-menu opens until one is picked
   setTab(b.dataset.tab);
 });
@@ -43,7 +44,7 @@ const subNav = (items, active, pick) => PageNav.set(items, active, pick, { label
 function setTab(t) {
   PageNav.clear(); tab = t; current = null; liveCtx = null; clearInterval(timer); symReturn = null; Station.unmount();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (t === 'guide' ? 'barracks' : t)));
-  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(symBack); tg.BackButton.hide(); }   // symBack must come off too, or it stays on the Back button after a symbol page and fires on every later Back
+  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(symBack); tg.BackButton.offClick(alBackH); tg.BackButton.hide(); }   // symBack must come off too, or it stays on the Back button after a symbol page and fires on every later Back
   Radar.unmount();
   ({ symbols: renderSymbols, alerts: renderAlerts, guide: renderGuide, copy: renderCopyOps, barracks: renderBarracks, rank: renderRank })[t]();
 }
@@ -139,7 +140,7 @@ async function renderSymbols() {
 // ------------------------------------------------------------ symbol page
 function openSymbol(id) {
   Radar.unmount(); current = id; tf = 'h1'; ZOOM = {}; liveCtx = null; showAlerts = showDetails = false; clearInterval(timer); Pos.open(id); Trade.open(id); PA.open(id); Snipe.open(id); SMC.open(id);
-  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(symBack); tg.BackButton.show(); tg.BackButton.onClick(symBack); }
+  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(alBackH); tg.BackButton.offClick(symBack); tg.BackButton.show(); tg.BackButton.onClick(symBack); }
   liveDock = null; loadSymbol(); timer = setInterval(() => loadSymbol(), 3000);   // live: the chart refreshes every 3 s
 }
 // Back from a symbol page: to the Alerts / Radar tab, or to wherever it was opened from (the Cockpit sets symReturn).
@@ -644,13 +645,20 @@ const clock = ts => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit'
 const alertHtml = (a, withOpen, xpb = {}) => `<details class="arow"><summary><span class="bdg">${esc(a.concept || '')}</span><span class="at"><b>${esc(a.title.replace(/^[A-Z]+: /, ''))}</b><span class="m">${esc(a.symbol_name.replace('Volatility ', 'V').replace(' Index', ''))}</span>${xpb[a.oid] || ''}</span><span class="tm">${clock(a.ts)}</span></summary>
   <div class="ab">${esc(a.body)}${withOpen ? `<div><button class="btn" data-open="${esc(a.symbol)}">Open chart</button></div>` : ''}</div></details>`;
 // ALERTS menu: General = what the bot posts to the Telegram channel and group, Private = what you switch on for your own private messages from the bot.
-let alTab = 'general';
+let alTab = null;   // null = the Alerts page with its two dog tags; 'general' or 'private' = that page is open
 const AL_ICON = {   // General = loudspeaker (broadcast to the channel and group), Private = padlock (sealed dispatch, for you only)
   general: '<path d="M3 10v4h4l7 4V6L7 10z"/><path d="M17 9a4 4 0 010 6M19.5 6.5a8 8 0 010 11"/>',
   private: '<path d="M6 11h12v9H6z"/><path d="M8.5 11V8a3.5 3.5 0 017 0v3"/><path d="M12 15v2"/>',
 };
-const alTabs = () => { if (tab === 'alerts') subNav(['general', 'private'].map(k => [k, k === 'general' ? 'General' : 'Private', AL_ICON[k]]), alTab, k => { alTab = k; renderAlerts(); }); return ''; };   // General / Private sit on the bottom bar
-const bindAlTabs = () => view.querySelectorAll('#alTabs button').forEach(b => b.onclick = () => { alTab = b.dataset.at; renderAlerts(); });
+// Alerts opens on two dog tags (General alerts, Private alerts). Each opens its page; Back (on screen or Telegram's) returns to the two tags.
+function alBackH() { if (tab !== 'alerts' || !alTab) return; alTab = null; renderAlerts(); }
+const alTabs = () => '<div class="row"><button class="back" id="alBack">&#8249; Alerts</button></div>';
+const bindAlTabs = () => { const b = document.getElementById('alBack'); if (b) b.onclick = alBackH; };
+const alHome = () => {
+  const tag = (k, name, sub, col) => `<button type="button" class="cs-tg" style="--c:${col}" data-at="${k}"><i class="cs-tg-hole"></i><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${AL_ICON[k]}</svg></span><b>${name}</b><small>${sub}</small></span></button>`;
+  view.innerHTML = `<h3 class="ctr" style="margin-top:0">Alerts</h3><p class="small">Pick which alerts to open.</p><div class="cs-tgs pa-tgs">${tag('general', 'General alerts', 'Channel and group, same for everyone', '#8FD14F')}${tag('private', 'Private alerts', 'Only to you, you choose', '#E3C16A')}</div>`;
+  view.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { alTab = b.dataset.at; renderAlerts(); });
+};
 const PA_NAME = { S: 'Structure', O: 'Order flow', R1: 'H1 reclamation', R5: 'M5 reclamation', K: 'Key level and QML' };
 const PA_SNAV = SNAV.flatMap(x => x[0] === 'R' ? [['R1', 'H1 Reclaim', x[2]], ['R5', 'M5 Reclaim', x[2]]] : [x]);   // Alerts > Private: H1 and M5 reclamation each get their own submenu and switches   // the submenu buttons are one letter; the card below spells it out
 let paGroup = '';   // the open submenu under Alerts > Private
@@ -702,6 +710,8 @@ async function renderPrivateAlerts(me, types) {
 const generalTypesHtml = types => types.length ? `<div class="cs-dt pa-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb tr">Sent to channel and group</span><p class="small">These always go out and cannot be switched off.</p><div class="lockgrid">${types.map(t => `<div class="lockbox" role="switch" aria-checked="true" aria-disabled="true" title="Always on"><span class="lbl">${esc(t.label)}</span><span class="lsw" aria-hidden="true"><i></i></span></div>`).join('')}</div></div></div>` : '';
 async function renderAlerts() {
   const SHOWN = 40;
+  if (tg) { tg.BackButton.offClick(alBackH); tg.BackButton.offClick(symBack); tg.BackButton.offClick(wlBackH); if (alTab) { tg.BackButton.onClick(alBackH); tg.BackButton.show(); } else tg.BackButton.hide(); }
+  if (!alTab) return alHome();
   view.innerHTML = '<p class="mut">Loading...</p>';
   try {
     const [{ alerts }, { me, private_types, general_types }] = await Promise.all([api('/api/alerts?limit=100'), api('/api/me')]);
@@ -716,7 +726,7 @@ async function renderAlerts() {
     };
     const first = await build();
     const last = alerts[0], lastHtml = last ? `<div class="latest"><span>LATEST</span><span style="flex:1">${esc(last.title)}</span><span class="mut">${T(last.ts)}</span></div>` : '';
-    view.innerHTML = `${alTabs()}<h3 style="margin-top:0">General alerts<span id="alN">${first.n ? ` &middot; ${first.n}` : ''}</span></h3><p class="small">These are the public alerts the bot posts to the Telegram channel and group, the same for everyone there. For alerts sent only to you, use the Private tab.</p>${lastHtml}${searchBox('alSearch', alQuery, 'Search alerts by symbol (e.g. V75, 100 1s)')}${snavHtml(alerts, concept, true)}` +
+    view.innerHTML = `${alTabs()}<h3 style="margin-top:0">General alerts<span id="alN">${first.n ? ` &middot; ${first.n}` : ''}</span></h3><p class="small">These are the public alerts the bot posts to the Telegram channel and group, the same for everyone there. For alerts sent only to you, open Private alerts.</p>${lastHtml}${searchBox('alSearch', alQuery, 'Search alerts by symbol (e.g. V75, 100 1s)')}${snavHtml(alerts, concept, true)}` +
       `<div id="alList">${first.html}</div>` + generalTypesHtml(general_types || []);   // the fixed General list sits at the bottom of the page
     view.querySelectorAll('.snav button, .pa-tgs button[data-sc]').forEach(b => b.onclick = () => { concept = concept === b.dataset.sc ? '' : b.dataset.sc; renderAlerts(); });
     view.querySelectorAll('.ksub button').forEach(b => b.onclick = () => { kSub = b.dataset.ks; renderAlerts(); });   // tap the active menu again to see every alert
