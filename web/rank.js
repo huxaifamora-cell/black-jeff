@@ -548,7 +548,7 @@ window.addEventListener('load', () => { rk().then(() => { rkHeader(); setTimeout
 // ---- rank page
 // Insignia for ladder position i (0 = Recruit, then the 19 ranks of the chosen service).
 //   Enlisted (positions 1 to 8), every service: 1 to 3 chevrons, then 3 chevrons with 1 and 2 bars (positions 4 and 5), then a ring with 1 to 3 stars
-//         for the three warrant ranks (positions 6 to 8). Dark green for the Army, navy blue and gold for the Navy, air force blue and sky blue for the Air Force.
+//         for the three warrant ranks (positions 6 to 8). Dark green for the Army, navy blue and white for the Navy, air force blue and sky blue for the Air Force.
 //   Officers (positions 9 to 19): Army: 1 to 3 stars (Second Lieutenant to Captain), an oak leaf (Major), two oak leaves (Lieutenant Colonel), an eagle (Colonel),
 //         then 1 to 4 large silver stars for the generals and a ring of five stars for the Field Marshal.
 //         Navy / Air Force: sleeve stripes. Broad stripes for the officers, then one wide band with 0 to 4 thin stripes under it for the flag officers
@@ -594,7 +594,7 @@ function insignia(i, size = 44, branch = null) {
   const c = '#E3C16A', label = `Rank ${rankName(i, { branch })}`;
   const svg = (bg, edge, g) => `<svg width="${size}" height="${size}" viewBox="0 0 26 26" role="img" aria-label="${label}"><rect x="1" y="1" width="24" height="24" rx="3" fill="${bg}" stroke="${edge}" stroke-width="1.5"/>${g}</svg>`;
   if (i <= 0) return svg('#0C1109', '#3A4A2A', '<path d="M8 13h10" stroke="#3A4A2A" stroke-width="2.2"/>');   // Recruit: a single dull bar
-  const bg = branch === 'navy' ? '#0A1A33' : branch === 'air' ? '#0B2540' : '#0C1109', col = branch === 'air' ? '#8EC5F0' : c;
+  const bg = branch === 'navy' ? '#0A1A33' : branch === 'air' ? '#0B2540' : '#0C1109', col = branch === 'air' ? '#8EC5F0' : branch === 'navy' ? '#FFFFFF' : c;   // Navy insignia are white on navy
   if (i <= 8) return svg(bg, col, enlistedSvg(i, col));
   const k = i - 9;
   if (branch === 'navy') return svg(bg, col, barsSvg(NAVY_BARS[k] || 'wtttt', col));
