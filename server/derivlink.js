@@ -99,6 +99,22 @@ export function redact(v, depth = 0) {
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET_KEY.test(k) ? '[hidden]' : redact(x, depth + 1)]));
   return v;
 }
+// IB / affiliate probe: Deriv's docs list no field that names the affiliate a client signed up under, so this looks at everything the test already reads
+// (account list, wallets, account settings, account status) for any key that looks like an affiliate, referral, IB or partner detail. Only the matching keys are kept
+// (their values go through redact), never the rest of the settings answer (it holds personal details).
+const AFFILIATE_KEY = /affiliate|referr|referal|introduc|partner|utm_|campaign|(^|_)ib(_|$)|^t$/i;
+export function findAffiliate(v, path = '', depth = 0, out = []) {
+  if (v == null || depth > 6 || out.length >= 30) return out;
+  if (Array.isArray(v)) { v.slice(0, 50).forEach((x, i) => findAffiliate(x, `${path}[${i}]`, depth + 1, out)); return out; }
+  if (typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) {
+      const here = path ? `${path}.${k}` : k;
+      if (AFFILIATE_KEY.test(k)) out.push({ path: here, value: typeof x === 'string' && !/^wss?:\/\//i.test(x) ? x.slice(0, 300) : redact(x) });   // an affiliate token is a public referral code, so it is shown (nested secrets still hidden)
+      else findAffiliate(x, here, depth + 1, out);
+    }
+  }
+  return out;
+}
 const findWss = (v, depth = 0) => {
   if (typeof v === 'string') return /^wss:\/\//i.test(v) ? v : null;
   if (depth > 5 || !v || typeof v !== 'object') return null;
@@ -285,7 +301,7 @@ export class DerivLink {
     if (!st.linked) return { linked: false, expired: !!st.expired };
     const hit = this.cache.get(tgId);
     if (hit && this.now() - hit.at < 10000) return hit.report;
-    const report = { ...st, scope: this.scope, steps: [], accounts: [], balances: [], mt5: [], wallets: null };
+    const report = { ...st, scope: this.scope, steps: [], accounts: [], balances: [], mt5: [], wallets: null, affiliate: { found: [], fields: {}, errors: [] } };
     const tok = this.token(tgId), step = (name, ok, extra = {}) => report.steps.push({ name, ok, ...extra });
     if (!tok) return { linked: false };
     let list;
@@ -306,8 +322,13 @@ export class DerivLink {
         const url = findWss(o.body);
         step(`one-time connection (${label})`, !!url, { status: o.status, body: url ? undefined : redact(o.body) });
         if (!url) continue;
-        const w = await wsAsk(this.wsImpl, url, [{ balance: 1 }, { mt5_login_list: 1 }]);
-        const [bal, mt5] = w.replies;
+        const w = await wsAsk(this.wsImpl, url, [{ balance: 1 }, { mt5_login_list: 1 }, { get_settings: 1 }, { get_account_status: 1 }]);
+        const [bal, mt5, set, acs] = w.replies;
+        for (const [name, r] of [['get_settings', set], ['get_account_status', acs]]) {          // affiliate probe: field names only, plus any affiliate-looking key
+          const body = r && r[name];
+          if (body && typeof body === 'object') { report.affiliate.fields[`${label} ${name}`] = Object.keys(body).slice(0, 80); report.affiliate.found.push(...findAffiliate(body, `${label} ${name}`)); }
+          else report.affiliate.errors.push(`${label} ${name}: ${(r && r.error && `${r.error.code || ''} ${r.error.message || ''}`.trim()) || w.error || 'no answer'}`);
+        }
         report.balances.push(bal && bal.balance ? { account: label, ok: true, ...redact(bal.balance) } : { account: label, ok: false, error: (bal && bal.error && bal.error.message) || w.error || 'no answer' });
         if (mt5 && Array.isArray(mt5.mt5_login_list)) {
           report.mt5.push({ account: label, ok: true, list: mt5.mt5_login_list.map((m) => ({ ...redact(m), fields: Object.keys(m || {}) })) });
@@ -322,6 +343,7 @@ export class DerivLink {
         if (w.status === 200) report.wallets = redact(w.body);
       } catch (e) { step('list wallets (REST, payment scope)', false, { error: e.message }); }
     }
+    report.affiliate.found.push(...findAffiliate(report.accounts, 'accounts'), ...(report.wallets ? findAffiliate(report.wallets, 'wallets') : []));
     this.cache.set(tgId, { at: this.now(), report });
     return report;
   }
