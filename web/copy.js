@@ -57,6 +57,9 @@ const CopyTab = (() => {
   // ---------------------------------------------------------------- small building blocks (strings)
   const P = (p) => esc(JSON.stringify(p || {}));
   const tile = (go, p, icon, title, desc, badge = '') => `<button class="cs-tile" data-go="${go}" data-p="${P(p)}"><span class="cs-ib"><span>${ico(icon)}</span></span><span class="cs-tx"><b>${title}</b><span>${desc}</span></span>${badge ? `<em class="cs-bdg">${badge}</em>` : ''}${ico('chev', 'cs-ch')}</button>`;
+  // tagsOf: a menu as dog tags on chains (same look as the Copy Trading home). fn gets a tile() that makes one tag; each tag gets the next colour.
+  const TGC = ['#8FD14F', '#E3C16A', '#6FA8DC', '#B28DDB', '#E39A5A', '#A3C46B', '#D98AAE', '#E8745A'];
+  const tagsOf = (fn) => { let i = 0; const t = (go, p, icon, name, sub, badge = '') => `<button type="button" class="cs-tg" style="--c:${TGC[i++ % TGC.length]}" data-go="${go}" data-p="${P(p)}"><i class="cs-tg-hole"></i>${badge ? `<em class="cs-tg-bdg">${badge}</em>` : ''}<span class="cs-tg-in"><span class="cs-tg-ic">${ico(icon)}</span><b>${name}</b><small>${sub}</small></span></button>`; return `<div class="cs-tgs">${fn(t)}</div>`; };
   const row = (title, sub, ctl = '', o = {}) => `<div class="cs-r${o.go ? ' cs-go' : ''}"${o.go ? ` data-go="${o.go}" data-p="${P(o.p)}"` : ''}><span class="cs-tx"><b>${title}${o.star ? '<i class="cs-star">&#9733;</i>' : ''}</b>${sub ? `<span>${sub}</span>` : ''}</span>${ctl}${o.chev ? ico('chev', 'cs-ch') : ''}</div>`;
   const stp = (f, v, o = {}) => `<span class="cs-stp${o.dim ? ' dim' : ''}${o.big ? ' big' : ''}" data-f="${f}" data-step="${o.step ?? 1}" data-min="${o.min ?? 0}" data-max="${o.max ?? 1e6}" data-dp="${o.dp ?? 0}"><button type="button" data-d="-1" aria-label="Less">${ico('minus')}</button><input type="number" inputmode="decimal" step="any" value="${esc(String(v ?? 0))}" aria-label="${esc(o.label || f)}"><button type="button" data-d="1" aria-label="More">${ico('plus')}</button>${o.unit ? `<em>${o.unit}</em>` : ''}</span>`;
   const gated = (title, sub, key, on, inner, o = {}) => `<div class="cs-g${on ? '' : ' off'}"><div class="cs-r"><span class="cs-tx"><b>${title}${o.star ? '<i class="cs-star">&#9733;</i>' : ''}</b>${sub ? `<span>${sub}</span>` : ''}</span>${sw(key, on)}</div><div class="cs-gs">${inner}</div></div>`;
@@ -330,10 +333,13 @@ const CopyTab = (() => {
   // ---------------------------------------------------------------- my follows and the rules of one master
   S.follows = { load: applyPendingKits, draw() {
     const f = fl();
-    const card = (x) => `<div class="cs-mc"><div class="cs-hd">${avatar()}<span class="cs-tx" data-go="profile" data-p="${P({ id: x.master })}"><b>${esc(x.name)}</b><span>${x.copied ? `net <i class="${x.net >= 0 ? 'up' : 'down'}">${money(x.net)} USD</i>` : 'No closed copies yet'}</span></span>
-      <span class="cs-pw"><button type="button" class="cs-sw${x.paused ? '' : ' on'}" role="switch" data-pm="${x.master}"></button><small>${x.paused ? 'PAUSED' : 'COPYING'}</small></span></div>
+    const card = (x) => `<div class="cs-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in">
+      <span class="cs-dt-rb ${x.paused ? 'ro' : 'tr'}">${x.paused ? 'PAUSED' : 'COPYING'}</span>
+      <div class="cs-dt-nm" data-go="profile" data-p="${P({ id: x.master })}" style="cursor:pointer"><b>${esc(x.name)}</b><span>${x.copied ? `${x.copied} closed ${x.copied === 1 ? 'copy' : 'copies'}` : 'No closed copies yet'}</span></div>
+      <div class="cs-dt-grid"><div><small class="cs-dt-l">NET PROFIT</small>${x.copied ? `<div class="cs-big ${x.net >= 0 ? 'up' : 'down'}">${money(x.net)}<small>USD</small></div>` : '<div class="cs-big mut">-</div>'}</div>
+        <span class="cs-pw"><button type="button" class="cs-sw${x.paused ? '' : ' on'}" role="switch" aria-label="Copying ${esc(x.name)}" data-pm="${x.master}"></button><small>${x.paused ? 'PAUSED' : 'COPYING'}</small></span></div>
       <div class="cs-chips" role="group" aria-label="Copy mode"><button type="button" class="cs-chip${x.mode === 'auto' ? '' : ' on'}" data-md="manual" data-m="${x.master}" aria-pressed="${x.mode === 'auto' ? 'false' : 'true'}">Manual copy</button><button type="button" class="cs-chip${x.mode === 'auto' ? ' on' : ''}" data-md="auto" data-m="${x.master}" aria-pressed="${x.mode === 'auto' ? 'true' : 'false'}">Auto-copy</button></div>
-      <button class="cs-btn ghost" data-go="hub" data-p="${P({ m: x.master })}">Rules ${ico('chev')}</button></div>`;
+      <button class="cs-btn ghost" data-go="hub" data-p="${P({ m: x.master })}">Rules ${ico('chev')}</button></div></div>`;
     const allBar = f.length > 1 ? `<p class="cs-lab">All masters</p><div class="cs-chips"><button type="button" class="cs-chip${f.every((x) => x.mode !== 'auto') ? ' on' : ''}" data-mall="manual">All: Manual copy</button><button type="button" class="cs-chip${f.every((x) => x.mode === 'auto') ? ' on' : ''}" data-mall="auto">All: Auto-copy</button></div>` : '';
     return { sect: 'COPY TRADING · FOLLOWING', title: 'Masters I copy', sub: f.length ? 'Switch between manual copy and auto-copy any time. Tap Rules for the rest.' : 'Nobody yet.',
       body: f.length ? allBar + f.map(card).join('') : `<p class="cs-empty">You are not following anyone yet.</p>${btn('Discover masters', { id: 'ffind' })}`,
@@ -800,7 +806,7 @@ const CopyTab = (() => {
   S.me = { draw() {
     const mm = me.master, req = mm ? mm.requests.length : 0, nf = fl().length;
     return { sect: 'COPY TRADING · PROFILE', title: 'Profile', sub: 'Your setup.',
-      body: tile('m-hub', {}, 'flag', 'Master profile', mm ? `${mm.followers} follower${mm.followers === 1 ? '' : 's'}` : 'Let others copy you', req ? String(req) : '')        + tile('f-hub', {}, 'id', 'Follower profile', me.follower ? (nf ? `Following ${nf}` : 'Not following anyone yet') : 'Copy other masters') };
+      body: tagsOf((tile) => tile('m-hub', {}, 'flag', 'Master profile', mm ? `${mm.followers} follower${mm.followers === 1 ? '' : 's'}` : 'Let others copy you', req ? String(req) : '')        + tile('f-hub', {}, 'id', 'Follower profile', me.follower ? (nf ? `Following ${nf}` : 'Not following anyone yet') : 'Copy other masters')) };
   } };
   // Follower profile: the follower's own corner of the Profile. Masters I copy now lives in Portfolio.
   S['f-hub'] = { draw() {
@@ -808,7 +814,7 @@ const CopyTab = (() => {
     if (!me.follower) return { sect: 'COPY TRADING · FOLLOWER PROFILE', title: 'Follower profile', sub: 'Copy the trades of masters you pick.', body: note('Switch the follower role on first. Then you can follow masters and set your own rules for each.'), foot: btn('Switch on the follower role', { id: 'fon' }),
       wire(root) { root.querySelector('#fon').onclick = async () => { if (await setRole('follower', true)) render(); }; } };
     return { sect: 'COPY TRADING · FOLLOWER PROFILE', title: 'Follower profile', sub: nf ? `Following ${nf} master${nf === 1 ? '' : 's'}` : 'Nobody yet.',
-      body: tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following') };
+      body: tagsOf((tile) => tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following')) };
   } };
   // Symbols settings: every symbol cTrader offers, grouped by index (asset class) and sub-index (category), with how many are on in each. With "Copy only these symbols" on,
   // a master's trade on any other symbol is skipped (for every master you follow).
@@ -948,9 +954,9 @@ const CopyTab = (() => {
       wire(root) { root.querySelector('#mon').onclick = async () => { if (await setRole('master', true, mfields(null))) render(); }; } };
     const ru = mm.rules || {};
     return { sect: 'COPY TRADING · MASTER PROFILE', title: 'Master profile', sub: mm.sharingPaused ? '<span class="down">Sharing is paused</span>' : `${mm.followers} follower${mm.followers === 1 ? '' : 's'}`,
-      body: tile('m-page', {}, 'id', 'Public profile', esc(mm.headline || 'Headline, about, style')) + tile('m-symbols', {}, 'scope', 'Instruments I trade', symParse(mm.symbols).length ? `${symParse(mm.symbols).length} on, followers see them` : 'Switch on the ones you trade') + tile('m-who', {}, 'users', 'Follower settings', `${mm.open ? 'Taking new followers' : 'Closed'}, ${mm.approval ? 'you approve each' : 'anyone'}`)
+      body: tagsOf((tile) => tile('m-page', {}, 'id', 'Public profile', esc(mm.headline || 'Headline, about, style')) + tile('m-symbols', {}, 'scope', 'Instruments I trade', symParse(mm.symbols).length ? `${symParse(mm.symbols).length} on, followers see them` : 'Switch on the ones you trade') + tile('m-who', {}, 'users', 'Follower settings', `${mm.open ? 'Taking new followers' : 'Closed'}, ${mm.approval ? 'you approve each' : 'anyone'}`)
         + tile('m-sl', {}, 'shield', 'Follower protection', ru.requireSl === 'off' ? 'No stop loss rule' : ru.requireSl === 'block' ? 'Stop loss required' : 'Stop loss flagged') + tile('m-promise', {}, 'flag', 'Risk limits', ru.declaredDdPct ? `Drawdown up to ${ru.declaredDdPct}%` : 'Drawdown, open trades, lot size')
-        + tile('m-pass', {}, 'link', 'Re-share copied trades', ru.passOn ? 'Shared with my followers' : 'Kept to myself') + tile('m-requests', {}, 'bell', 'Pending followers', mm.requests.length ? `${mm.requests.length} waiting` : 'None waiting', mm.requests.length ? String(mm.requests.length) : '') + tile('m-notes', {}, 'pulse', 'Trade comments', 'Tell followers why'),
+        + tile('m-pass', {}, 'link', 'Re-share copied trades', ru.passOn ? 'Shared with my followers' : 'Kept to myself') + tile('m-requests', {}, 'bell', 'Pending followers', mm.requests.length ? `${mm.requests.length} waiting` : 'None waiting', mm.requests.length ? String(mm.requests.length) : '') + tile('m-notes', {}, 'pulse', 'Trade comments', 'Tell followers why')),
       foot: btn(`${ico('share')}Share my page`, { id: 'mshare', cls: 'ghost' }) + lnk('Switch off the master role', 'moff'),
       wire(root) {
         root.querySelector('#mshare').onclick = async () => { try { const p = await api('/api/copy/master?id=' + me.id); share(p.shareUrl, me.name); } catch (e) { flash(e.message); } };
