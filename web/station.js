@@ -17,7 +17,7 @@ const Station = (() => {
 
   // ---- state (kept while the person moves between tabs and to the SORK page and back)
   let host = null, st = null, tabk = 'arsenal', scr = null, env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo', acct = '';
-  let list = null, listKey = '', ins = null, tk = null, ops = null, opsTab = 'positions', histTab = 'copied', posTab = 'mine', hist = null, ed = null, prof = null, intel = null, itf = ls.get('bj_stn_tf') || 'h1';
+  let list = null, listKey = '', ins = null, tk = null, ops = null, opsTab = 'positions', histTab = 'mine', posTab = 'mine', hist = null, ed = null, prof = null, intel = null, itf = ls.get('bj_stn_tf') || 'h1';
   let q = '', grp = 'all', sub = 'all', allSel = false, opSel = null, opAll = false, quotes = {}, timer = null, seq = 0, queue = null, flashMsg = '', picking = false;
   let favs = []; try { favs = JSON.parse(ls.get('bj_stn_fav') || '[]').filter(Number.isInteger); } catch { favs = []; }
 
@@ -536,7 +536,7 @@ const Station = (() => {
     const histHtml = () => {
       const cp = hist.trades.filter((t) => t.copied), me = hist.trades.filter((t) => !t.copied), copied = histTab === 'copied', xs = copied ? cp : me;
       const tab = (k, t, n) => `<button data-ht="${k}" class="${histTab === k ? 'on' : ''}" aria-pressed="${histTab === k}">${t} <span>${n}</span></button>`;
-      const tabs = `<div class="pills st-subs">${tab('copied', 'COPIED TRADES', cp.length)}${tab('mine', 'MY TRADES', me.length)}</div>`;
+      const tabs = `<div class="pills st-subs">${tab('mine', 'MY TRADES', me.length)}${tab('copied', 'COPIED TRADES', cp.length)}</div>`;
       if (!xs.length) return `${tabs}<p class="mut">No ${copied ? 'copied' : 'personal'} trades closed in the last 7 days.</p>`;
       const mx = Math.max(1, ...xs.map((t) => Math.abs(Number(t.pnl) || 0))), total = sumPl(xs);
       return `${tabs}<p class="small">Last 7 days &middot; result <b class="${cls(total)}">${money(total)}</b> &middot; the needle is locked where each trade ended: left = loss, right = profit</p>${gGrid(xs, 'his', null, mx)}`;
