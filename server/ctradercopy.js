@@ -477,7 +477,7 @@ export class CTraderCopyEngine {
     this.copies.delete(copy.key);
     { const a = this.done.get(copy.follower) || []; a.push({ pos: String(copy.followerPosition), master: copy.master, symbol: copy.symbol, at: this.now() }); this.done.set(copy.follower, a.slice(-200)); }
     if (p !== null) this.#dayResult(copy.follower, p);
-    this.#record(copy.follower, { state: 'closed', symbol: copy.symbol, master: copy.master, profit: p, account: copy.account, lagMs: copy.lagMs ?? null });
+    this.#record(copy.follower, { state: 'closed', symbol: copy.symbol, type: copy.side === 1 ? 'BUY' : 'SELL', volume: copy.volume, master: copy.master, profit: p, account: copy.account, lagMs: copy.lagMs ?? null });
     this.#say(copy.follower, `Closed your copy on ${copy.symbol}${why ? ` (${why})` : ''}: ${p === null ? 'result unknown' : (p >= 0 ? '+' : '') + p + ' USD'}.`, 'closed');
     this.ledger.copyClosed(copy.follower, copy.master, { profit: p, account: copy.account });
     this.#totalStop(copy.follower, copy.master);
@@ -630,7 +630,7 @@ export class CTraderCopyEngine {
   }
 
   // ---- what the app shows
-  #pub(c) { return { key: c.key, platform: 'ctrader', master: c.master, masterName: this.social.nameOf(c.master), symbol: c.symbol, type: c.side === 1 ? 'BUY' : 'SELL', reversed: !!c.reversed, lagMs: c.lagMs ?? null, note: (this.ledger.tradeOf(c.master, c.masterPosition) || {}).note || '', volume: c.volume, account: c.account, state: c.state, openedAt: c.openedAt }; }
+  #pub(c) { return { key: c.key, platform: 'ctrader', master: c.master, masterName: this.social.nameOf(c.master), symbol: c.symbol, type: c.side === 1 ? 'BUY' : 'SELL', reversed: !!c.reversed, lagMs: c.lagMs ?? null, note: (this.ledger.tradeOf(c.master, c.masterPosition) || {}).note || '', volume: c.volume, account: c.account, state: c.state, openedAt: c.openedAt, position: c.followerPosition === undefined ? null : String(c.followerPosition) }; }
   view(follower) {
     const t = this.now(), l = this.loss.get(follower);
     return {
