@@ -623,21 +623,56 @@ const CopyTab = (() => {
 
   // ---------------------------------------------------------------- live ops
   const lagTxt = (ms) => (ms === null || ms === undefined ? '' : ` &middot; ${sec(ms)} after them`);
+  // ---- fuel gauges (the same dial as Combat station > Ops, drawn by gauge.js).
+  // Open copy: needle = live price between the stop loss (left end) and take profit (right end), white tick = entry. Closed copy: needle locked on the result.
+  const pc = (n) => (n > 0 ? 'up' : n < 0 ? 'down' : 'mut');
+  const mny = (n) => (n === null || n === undefined || !isFinite(n) ? '-' : (n >= 0 ? '+' : '') + Number(n).toFixed(2));
+  const fxp = (p, d) => (p === null || p === undefined ? '-' : Number(p).toFixed(d ?? 5));
+  const sideCls = (t) => (String(t).toUpperCase() === 'BUY' ? 'b' : String(t).toUpperCase() === 'SELL' ? 's' : '');
+  const fromTag = (name) => `<small class="st-from">from <b>${name ? esc(name) : 'a master trader'}</b></small>`;
+  // Gauge data of an open copy, joined from the person's own cTrader positions (the copy carries the position id). null while the position is not readable yet.
+  const gdata = (c, pos) => (pos && pos.entry !== null && pos.entry !== undefined ? { id: c.key, symbol: c.symbol, side: String(c.type).toUpperCase(), lots: pos.lots, entry: pos.entry, price: pos.price, sl: pos.sl, tp: pos.tp, pnl: pos.pnl, digits: pos.digits } : null);
+  const gcard = (c, g, sel, still) => `<div class="st-gc ${sideCls(c.type)}${sel ? ' sel' : ''}" data-ck="${esc(c.key)}" role="button" tabindex="0">${Gauge.gauge(g, 'pos', 0, 0, still)}
+    <b>${esc(c.symbol)}</b><em class="st-bot st-copy">COPY</em><small>${esc(c.type)} ${g.lots}</small><span class="st-pl ${pc(g.pnl)}">${g.pnl === null ? '-' : mny(g.pnl)}</span>${fromTag(c.masterName)}</div>`;
+  const gdet = (c, g, still) => `<div class="st-det"><div class="st-ph"><b>${esc(c.symbol)}</b><em class="st-side ${sideCls(c.type)}">${esc(c.type)} ${g.lots}</em><em class="st-bot st-copy">COPY</em><span class="st-pl ${pc(g.pnl)}">${g.pnl === null ? '-' : mny(g.pnl)}</span></div>
+    <div class="st-from small">Copied from <b>${c.masterName ? esc(c.masterName) : 'a master trader'}</b>${c.reversed ? ' (reversed)' : ''}</div>${Gauge.gauge(g, 'pos', 1, 0, still)}
+    <div class="st-pr small">entry <span class="px">${fxp(g.entry, g.digits)}</span> &rarr; now <span class="px">${fxp(g.price, g.digits)}</span> &middot; SL <span class="px">${g.sl ? fxp(g.sl, g.digits) : 'none'}</span> &middot; TP <span class="px">${g.tp ? fxp(g.tp, g.digits) : 'none'}</span></div>
+    <p class="cs-hint">${esc(c.account)} account${lagTxt(c.lagMs)}${c.state === 'close_failed' ? ' &middot; <span class="down">could not close yet, retrying</span>' : ''}</p>${c.note ? `<div class="cs-quote">&ldquo;${esc(c.note)}&rdquo;</div>` : ''}
+    <div class="row"><button class="btn sm danger" data-close="${esc(c.key)}">CLOSE NOW</button></div></div>`;
+  // Same layout as Ops: two gauges a row, the detail of the tapped one opens full width under its row.
+  const gridOf = (items, sel, still) => {
+    let out = '<div class="st-gg">';
+    items.forEach((it, i) => {
+      out += gcard(it.c, it.g, it.c.key === sel, still);
+      const rowEnd = i % 2 === 1 || i === items.length - 1, pick = rowEnd ? items.slice(i - (i % 2), i + 1).find((x) => x.c.key === sel) : null;
+      if (pick) out += gdet(pick.c, pick.g, still);
+    });
+    return out + '</div>';
+  };
   S.ops = { draw() {
     return { sect: 'COPY TRADING · LIVE', title: 'Open copies', sub: 'Copy offers and open copies. Updates every few seconds.', body: '<div id="opsbody"><p class="cs-hint">Loading...</p></div>', foot: '<div id="opsfoot"></div>',
       wire(root) {
         const body = root.querySelector('#opsbody'), foot = root.querySelector('#opsfoot');
-        const paint = (a) => {
+        let sel = null, last = null, drawn = false;
+        const paint = (a, pos) => {
           if (!body.isConnected) return stopPoll();
-          const offers = ctOnly(a.offers), open = ctOnly(a.open);
+          last = { a, pos };
+          const offers = ctOnly(a.offers), open = ctOnly(a.open), still = drawn;
+          const gs = open.map((c) => ({ c, g: gdata(c, pos[c.position]) })), withG = gs.filter((x) => x.g), noGauge = gs.filter((x) => !x.g).map((x) => x.c);
+          if (sel && !open.some((c) => c.key === sel)) sel = null;
+          const total = withG.some((x) => x.g.pnl !== null) ? withG.reduce((t, x) => t + (Number(x.g.pnl) || 0), 0) : null;
           body.innerHTML = offers.map((o) => `<div class="cs-mc gold"><div class="cs-hd"><span class="cs-ring"><b>${o.secondsLeft}s</b></span><span class="cs-tx"><b>${esc(o.masterName)}</b><span>${esc(o.type)} ${esc(o.symbol)} &middot; volume ${o.volume / 100}</span></span></div><div class="cs-two"><button class="cs-btn" data-copy="${esc(o.id)}">${ico('check')}Copy</button><button class="cs-btn ghost" data-skip="${esc(o.id)}">Skip</button></div></div>`).join('')
-            + open.map((c) => `<div class="cs-mc"><div class="cs-trade"><span class="cs-side ${String(c.type).toUpperCase() === 'BUY' ? 'b' : 's'}">${esc(c.type)}</span><b>${esc(c.symbol)}</b>${c.reversed ? '<small>reversed</small>' : ''}</div>
+            + (open.length ? `<div class="st-sec"><b>OPEN COPIES <span>${open.length}</span></b>${total === null ? '' : `<em class="${pc(total)}">${mny(total)}</em>`}</div>` : '')
+            + (withG.length ? '<p class="small st-key">needle = live price &middot; left end = stop loss &middot; right end = take profit &middot; white tick = entry &middot; tap a gauge</p>' + gridOf(withG, sel, still) : '')
+            + noGauge.map((c) => `<div class="cs-mc"><div class="cs-trade"><span class="cs-side ${sideCls(c.type) || 'b'}">${esc(c.type)}</span><b>${esc(c.symbol)}</b>${c.reversed ? '<small>reversed</small>' : ''}</div>
               <p class="cs-hint">${esc(c.masterName)} &middot; volume ${c.volume / 100} &middot; ${esc(c.account)}${lagTxt(c.lagMs)}${c.state === 'close_failed' ? ' &middot; <span class="down">could not close yet, retrying</span>' : ''}</p>
               ${c.note ? `<div class="cs-quote">&ldquo;${esc(c.note)}&rdquo;</div>` : ''}<button class="cs-btn ghost" data-close="${esc(c.key)}">Close now</button></div>`).join('')
             + (offers.length || open.length ? '' : '<p class="cs-empty">Nothing right now. Copy offers from masters you follow in manual mode, and your open copies, show up here.</p>')
             + `<p class="cs-hint">Today's losses on copies: ${a.lostToday.toFixed(2)} USD &middot; closed ${a.closed.demo} demo, ${a.closed.live} live</p>` + row('Copy history', 'What was copied, skipped or failed', '', { go: 'ops-recent', chev: true });
+          if (!drawn) { drawn = true; Gauge.swing(); }
           foot.innerHTML = offers.length || open.length ? btn(`${ico('x')}Close all copies`, { id: 'panic', cls: 'danger' }) + lnk('Close all and pause everything', 'panicp') : '';
           wire(body);
+          body.querySelectorAll('.st-gc').forEach((g) => { const go2 = () => { sel = sel === g.dataset.ck ? null : g.dataset.ck; if (last) paint(last.a, last.pos); }; g.onclick = go2; g.onkeydown = (e) => { if (e.key === 'Enter') go2(); }; });
           body.querySelectorAll('[data-copy]').forEach((b) => b.onclick = async () => { b.disabled = true; await call('/api/copy/offer', { offer: b.dataset.copy }); tick(); });
           body.querySelectorAll('[data-skip]').forEach((b) => b.onclick = async () => { await call('/api/copy/offer', { offer: b.dataset.skip, action: 'skip' }); tick(); });
           body.querySelectorAll('[data-close]').forEach((b) => b.onclick = async () => { b.disabled = true; await call('/api/copy/close', { copy: b.dataset.close }); tick(); });
@@ -646,15 +681,29 @@ const CopyTab = (() => {
           const p1 = foot.querySelector('#panic'); if (p1) p1.onclick = () => panic(false);
           const p2 = foot.querySelector('#panicp'); if (p2) p2.onclick = () => panic(true);
         };
-        const tick = async () => { try { paint(await api('/api/copy/activity')); } catch (e) { if (body.isConnected) body.innerHTML = `<p class="down">${esc(e.message)}</p>`; } };
+        // The gauges need the price, stop loss and take profit: they come from the person's own cTrader positions (the Ops data), one call per account type that has a copy.
+        const positions = async (open) => {
+          const map = {};
+          for (const env of [...new Set(open.map((c) => (c.account === 'live' ? 'live' : 'demo')))]) {
+            try { const r = await api('/api/station/operations?env=' + env); for (const p of r.positions || []) map[String(p.id)] = p; } catch { /* no gauge for these: the plain card shows */ }
+          }
+          return map;
+        };
+        const tick = async () => { try { const a = await api('/api/copy/activity'); paint(a, await positions(ctOnly(a.open))); } catch (e) { if (body.isConnected) body.innerHTML = `<p class="down">${esc(e.message)}</p>`; } };
         tick(); stopPoll(); pollT = setInterval(tick, 5000);
       } };
   } };
+  // Copy history: every closed copy is a gauge with its needle locked on the result (red half = loss, green half = profit); skipped and failed copies stay as short lines.
   S['ops-recent'] = { load: () => api('/api/copy/activity'), draw(p, a) {
-    const rec = a ? a.recent : [];
+    const rec = a ? a.recent : [], done = rec.filter((r) => r.state === 'closed'), other = rec.filter((r) => r.state !== 'closed'), mx = Math.max(1, ...done.map((r) => Math.abs(Number(r.profit) || 0)));
+    const card = (r) => { const g = { symbol: r.symbol, pnl: r.profit === null || r.profit === undefined ? 0 : Number(r.profit) };
+      return `<div class="st-gc ${sideCls(r.type)}" data-kind="his">${Gauge.gauge(g, 'his', 0, mx, true)}<b>${esc(r.symbol)}</b><em class="st-bot st-copy">COPY</em>${r.type ? `<small>${esc(r.type)}${r.volume ? ' ' + r.volume / 100 : ''}</small>` : ''}
+        <span class="st-pl ${pc(r.profit)}">${r.profit === null || r.profit === undefined ? 'closed' : mny(r.profit)}</span>${fromTag(r.masterName)}<small>${esc(r.account)} account${lagTxt(r.lagMs)}</small></div>`; };
+    const total = done.some((r) => r.profit !== null && r.profit !== undefined) ? done.reduce((t, r) => t + (Number(r.profit) || 0), 0) : null;
     return { sect: 'COPY TRADING · LIVE', title: 'Copy history', sub: 'Copied, skipped or failed.',
-      body: rec.length ? rec.map((r) => r.state === 'closed' ? row(`${esc(r.masterName)} ${esc(r.symbol)}`, `${esc(r.account)} account${lagTxt(r.lagMs)}`, `<b class="cs-val ${r.profit !== null && r.profit < 0 ? 'down' : 'up'}">${r.profit === null ? 'closed' : money(r.profit)}</b>`)
-        : row(`${r.state === 'failed' ? 'Could not copy' : 'Skipped'} ${esc(r.masterName)} ${esc(r.symbol || '')}`, esc(r.reason || ''))).join('') : '<p class="cs-empty">No results yet.</p>' };
+      body: (done.length ? `<div class="st-sec"><b>CLOSED COPIES <span>${done.length}</span></b>${total === null ? '' : `<em class="${pc(total)}">${mny(total)}</em>`}</div><p class="small st-key">needle on the right = profit &middot; on the left = loss</p><div class="st-gg">${done.map(card).join('')}</div>` : '')
+        + (other.length ? `<div class="st-sec"><b>SKIPPED OR FAILED <span>${other.length}</span></b></div>` + other.map((r) => row(`${r.state === 'failed' ? 'Could not copy' : 'Skipped'} ${esc(r.masterName)} ${esc(r.symbol || '')}`, esc(r.reason || ''))).join('') : '')
+        + (rec.length ? '' : '<p class="cs-empty">No results yet.</p>') };
   } };
 
   // ---------------------------------------------------------------- Me
