@@ -762,10 +762,10 @@ async function renderBarracks() {
   if (!bLinks) { try { bLinks = (await api('/api/me')).links || {}; } catch { bLinks = {}; } }
   barNav('');
   const links = bLinks, ico = (d) => `<svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
-  const tile = (k, icon, name, desc, badge = '') => `<button class="cs-tile" data-k="${k}"><span class="cs-ib"><span>${ico(icon)}</span></span><span class="cs-tx"><b>${name}</b><span>${desc}</span></span>${badge ? `<em class="cs-bdg" data-bdg="${k}">${badge}</em>` : ''}<svg class="cs-i cs-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`;
+  const tile = (k, icon, name, desc, col, badge = '') => `<button type="button" class="cs-tg" style="--c:${col}" data-k="${k}"><i class="cs-tg-hole"></i>${badge ? `<em class="cs-tg-bdg" data-bdg="${k}">${badge}</em>` : ''}<span class="cs-tg-in"><span class="cs-tg-ic">${ico(icon)}</span><b>${name}</b><small>${desc}</small></span></button>`;      // one dog tag per door, the same metal as the Terminal and Copy Trading tags
   view.innerHTML = `<div class="cs-wrap"><div class="cs"><h2 class="cs-t1">Barracks</h2><p class="cs-t2">Where to, soldier?</p>
-    ${links.channel ? tile('channel', BARRACKS_ICON.channel, 'Command Post', 'Orders from HQ', 'LIVE') : ''}${links.group ? tile('group', BARRACKS_ICON.group, 'Mess Hall', 'Talk with the troops') : ''}${tile('guide', BAR_GUIDE_ICON, 'Field Guide', 'Chapters, PDF and exams')}</div></div>`;
-  view.querySelectorAll('.cs-tile').forEach(b => b.onclick = () => {
+    <div class="cs-tgs">${links.channel ? tile('channel', BARRACKS_ICON.channel, 'Command Post', 'Orders from HQ', '#8FD14F', 'LIVE') : ''}${links.group ? tile('group', BARRACKS_ICON.group, 'Mess Hall', 'Talk with the troops', '#E3C16A') : ''}${tile('guide', BAR_GUIDE_ICON, 'Field Guide', 'Chapters, PDF and exams', '#6FA8DC')}</div></div></div>`;
+  view.querySelectorAll('.cs-tg').forEach(b => b.onclick = () => {
     const k = b.dataset.k;
     if (k === 'guide') { setTab('guide'); return; }
     const u = links[k]; tg && tg.openTelegramLink ? tg.openTelegramLink(u) : window.open(u, '_blank');
