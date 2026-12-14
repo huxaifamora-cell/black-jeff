@@ -879,6 +879,89 @@ const CopyTab = (() => {
         paint();
         return sel;
   };
+  // Hex picker for Master profile > Instruments I trade: the same honeycomb as the Combat Station Arsenal (categories, then sub-categories, then the symbols with their on/off switches).
+  // Each hex shows how many symbols are on out of how many it holds, and glows brighter once something inside it is on. Returns the Set of symbols that are on.
+  const HXC = ['#8FD14F', '#E3C16A', '#E8745A', '#6FA8DC', '#B28DDB', '#E39A5A', '#A3C46B', '#A0A78A', '#D98AAE'];
+  const hexPts = (cx, cy, R) => [0, 1, 2, 3, 4, 5].map((k) => { const a = (k * 60 - 30) * Math.PI / 180; return (cx + R * Math.cos(a)).toFixed(1) + ',' + (cy + R * Math.sin(a)).toFixed(1); }).join(' ');
+  const hexLines = (n) => {      // the name on one or two lines (10 characters a line), as in the Arsenal
+    const words = String(n).replace(/cryptocurrenc(y|ies)/i, 'Crypto').replace(/commodit(y|ies)/i, 'Commod.').split(/\s+/).filter(Boolean), lines = [];
+    for (const w of words) { const last = lines.length - 1; if (last >= 0 && (lines[last] + ' ' + w).length <= 10) lines[last] += ' ' + w; else lines.push(w); }
+    const two = lines.slice(0, 2); if (lines.length > 2) two[1] += '.';
+    return two.map((l) => (l.length > 10 ? l.slice(0, 9) + '.' : l));
+  };
+  const hexG = (cx, cy, R, col, name, count, op, attr) => {
+    const ln = hexLines(name), fs = ln.some((l) => l.length > 8) ? 10.5 : 12, top = cy - (ln.length === 2 ? 15 : 7);
+    return `<g class="hx" ${attr}><title>${esc(name)}</title><polygon points="${hexPts(cx, cy, R)}" fill="${col}" fill-opacity="${op}" stroke="${col}" stroke-width="1.5" stroke-linejoin="round"/>${ln.map((l, k) => `<text x="${cx.toFixed(1)}" y="${(top + k * 13).toFixed(1)}" class="hx-n" style="font-size:${fs}px">${esc(l)}</text>`).join('')}<text x="${cx.toFixed(1)}" y="${(cy + (ln.length === 2 ? 17 : 12)).toFixed(1)}" class="hx-c">${count}</text></g>`;
+  };
+  const hexGrid = (items, colOf, aria, attrOf) => { const rows = Math.ceil(items.length / 3), H = 56 + (rows - 1) * 76 + 56; return `<svg class="hx-svg" viewBox="0 0 380 ${H}" role="group" aria-label="${esc(aria)}">${items.map((it, i) => hexG(77 + (i % 3) * 90 + (Math.floor(i / 3) % 2 ? 45 : 0), 56 + Math.floor(i / 3) * 76, 43, colOf(i), it.name, it.count, it.on ? .45 : .22, attrOf(it, i))).join('')}</svg>`; };
+  const symHexHtml = () => '<div id="symbody"><input class="cs-in" id="symq" type="search" placeholder="Search, or type a symbol" autocomplete="off" autocapitalize="characters" spellcheck="false">'
+    + '<div class="cs-chips"><button type="button" class="cs-chip" id="symon">Only those on</button><button type="button" class="cs-chip" id="symclr">Turn all off</button></div>'
+    + '<p class="cs-hint" id="symcount"></p><div id="symtop"></div><div id="symlist"></div></div>';
+  const symHexPicker = (root, d, initial, onPick) => {
+    const known = new Map(((d && d.symbols) || []).map((x) => [symNorm(x.name), x])), sel = new Set(symParse(initial)), MAX = 200, OTHER = 'Other';
+    const qin = root.querySelector('#symq'), top = root.querySelector('#symtop'), box = root.querySelector('#symlist'), cnt = root.querySelector('#symcount'), bOn = root.querySelector('#symon');
+    const tree = new Map(), put = (k, grp, sub) => { grp = grp || OTHER; if (!tree.has(grp)) tree.set(grp, new Map()); const m = tree.get(grp); if (!m.has(sub)) m.set(sub, []); m.get(sub).push(k); };
+    const grouped = [...known.values()].some((x) => x.group || x.sub);
+    known.forEach((x, k) => grouped ? put(k, x.group, x.sub || '') : put(k, 'All symbols', ''));
+    const nm = (k) => (known.get(k) || { name: k }).name, onIn = (ks) => ks.filter((k) => sel.has(k)).length;
+    let grp = null, sub = null, allSel = false, onlyOn = false, shown = [];
+    const paint = () => {
+      const needle = qin.value.trim().toLowerCase(), key = symNorm(qin.value), searching = !!(needle || onlyOn);
+      const t = new Map([...tree].map(([gn, m]) => [gn, new Map([...m].map(([sn, ks]) => [sn, ks.slice()]))]));
+      const ex = [...sel].filter((k) => !known.has(k)); if (ex.length) { if (!t.has(OTHER)) t.set(OTHER, new Map()); const m = t.get(OTHER); m.set('Added by you', [...(m.get('Added by you') || []), ...ex]); }
+      const gnames = [...t.keys()].sort((a, b) => (a === OTHER) - (b === OTHER) || nat(a, b)), single = gnames.length === 1;
+      if (single && grp === null) grp = gnames[0];
+      if (grp !== null && !t.has(grp)) { grp = single ? gnames[0] : null; sub = null; allSel = false; }
+      const snames = (g) => [...t.get(g).keys()].sort(nat), subs = grp !== null ? snames(grp) : [];
+      if (sub !== null && !(t.get(grp) || new Map()).has(sub)) sub = null;
+      const gcol = (g) => HXC[Math.max(0, gnames.indexOf(g)) % HXC.length];
+      const scol = (g, s) => HXC[(Math.max(0, gnames.indexOf(g)) + 1 + Math.max(0, snames(g).indexOf(s))) % HXC.length];
+      const all = (g) => [...t.get(g).values()].flat();
+      const hit = (k) => (!onlyOn || sel.has(k)) && (!needle || k.toLowerCase().includes(needle) || ((known.get(k) || {}).description || '').toLowerCase().includes(needle));
+      const mode = searching ? 'list' : grp === null ? 'grid' : (sub === null && !allSel && subs.length > 1) ? 'subs' : 'list';
+      const canUp = !(single && sub === null && !allSel);
+      const bar = (title) => `<div class="st-bar">${canUp ? `<button type="button" class="st-back" id="symup" aria-label="Back">${ico('back')}</button>` : ''}<b>${title}</b></div>`;
+      let rows = [], topHtml = '';
+      if (mode === 'grid') {
+        topHtml = hexGrid(gnames.map((g) => ({ name: g, count: `${onIn(all(g))}/${all(g).length}`, on: onIn(all(g)) > 0 })), (i) => gcol(gnames[i]), 'Categories', (it) => `data-g="${esc(it.name)}"`) + '<p class="small st-hxk">Tap a category, then switch on the symbols you trade.</p>';
+      } else if (mode === 'subs') {
+        topHtml = bar(esc(grp)) + hexGrid(subs.map((k) => { const ks = t.get(grp).get(k); return { name: k || OTHER, key: k, count: `${onIn(ks)}/${ks.length}`, on: onIn(ks) > 0 }; }), (i) => scol(grp, subs[i]), grp + ' sub-categories', (it) => `data-k="${esc(it.key)}"`)
+          + `<p class="small st-hxk">Tap a sub-category to see its symbols.</p><div class="row"><button type="button" class="btn sm ghost" id="symallsub">ALL ${esc(grp.toUpperCase())}</button></div>`;
+      } else {
+        if (searching) { for (const g of gnames) rows.push(...all(g).filter(hit)); }
+        else rows = (sub !== null ? t.get(grp).get(sub) : all(grp)).slice();
+        rows = [...new Set(rows)].sort((a, b) => nat(nm(a), nm(b)));
+        const title = searching ? '' : `${esc(grp)}${sub !== null ? ' &rsaquo; <span style="color:' + scol(grp, sub) + '">' + esc(sub || OTHER) + '</span>' : ''}`;
+        topHtml = (searching ? '' : bar(title)) + (rows.length ? `<div class="cs-chips"><button type="button" class="cs-chip" id="symbon2">${searching ? 'Turn these on' : 'All on'}</button><button type="button" class="cs-chip" id="symboff2">${searching ? 'Turn these off' : 'All off'}</button></div>` : '');
+      }
+      shown = rows;
+      const rowFor = (k) => { const x = known.get(k); return row(esc(x ? x.name : k), x ? (x.description && x.description !== x.name ? esc(x.description) : '') : 'Added by you', `<button type="button" class="cs-sw${sel.has(k) ? ' on' : ''}" role="switch" aria-checked="${sel.has(k) ? 'true' : 'false'}" aria-label="${esc(k)}" data-s="${esc(k)}"></button>`); };
+      const add = searching && key.length >= 2 && !known.has(key) && !sel.has(key) ? `<div class="cs-r"><span class="cs-tx"><b>${esc(key)}</b><span>Not in the cTrader list. Add it anyway</span></span><button type="button" class="cs-btn ghost sm" id="symadd">${ico('plus')}Add</button></div>` : '';
+      top.innerHTML = topHtml;
+      box.innerHTML = mode === 'list' ? (rows.length ? '' : add) + rows.slice(0, MAX).map(rowFor).join('') + (rows.length > MAX ? `<p class="cs-hint">Showing the first ${MAX} of ${rows.length}. Search to narrow it down.</p>` : '') + (!rows.length && !add ? '<p class="cs-empty">No symbol matches.</p>' : '') : '';
+      cnt.textContent = `${sel.size} switched on${known.size ? ` of ${known.size}` : ''}`; bOn.classList.toggle('on', onlyOn);
+    };
+    const bulkSet = (v) => { shown.forEach((k) => (v ? sel.add(k) : sel.delete(k))); if (v && shown.length) onPick(); paint(); };
+    top.onclick = (e) => {
+      const hx = e.target.closest('.hx');
+      if (hx) { if (hx.dataset.g !== undefined) { grp = hx.dataset.g; sub = null; allSel = false; } else if (hx.dataset.k !== undefined) sub = hx.dataset.k; paint(); return; }
+      if (e.target.closest('#symup')) { if (sub !== null || allSel) { sub = null; allSel = false; } else grp = null; paint(); return; }
+      if (e.target.closest('#symallsub')) { allSel = true; paint(); return; }
+      if (e.target.closest('#symbon2')) return bulkSet(true);
+      if (e.target.closest('#symboff2')) return bulkSet(false);
+    };
+    box.onclick = (e) => {
+      const sw1 = e.target.closest('[data-s]');
+      if (sw1) { const k = sw1.dataset.s; if (sel.has(k)) sel.delete(k); else { sel.add(k); onPick(); } paint(); return; }
+      if (e.target.closest('#symadd')) { sel.add(symNorm(qin.value)); onPick(); qin.value = ''; paint(); }
+    };
+    qin.addEventListener('input', paint);
+    qin.onkeydown = (e) => { if (e.key === 'Enter') { const a = box.querySelector('#symadd'); if (a) a.click(); } };
+    bOn.onclick = () => { onlyOn = !onlyOn; paint(); };
+    root.querySelector('#symclr').onclick = () => { sel.clear(); paint(); };
+    paint();
+    return sel;
+  };
   S.symbols = { load: () => api('/api/copy/symbols'), draw(p, d) {
     const g = G(), on = !!g.symbolsOnly;
     return { sect: 'COPY TRADING · SETTINGS', title: 'Symbol filter', sub: 'Which symbols your account copies.',
@@ -970,18 +1053,18 @@ const CopyTab = (() => {
         + lab('Style') + seg('style', [['', 'Not set'], ...Object.entries(STYLES)], mm.style, { wrap: true }),
       foot: btn('Save', { id: 'msave' }), wire(root) { root.querySelector('#msave').onclick = async () => { const v = collect(root); if (await setRole('master', true, mfields(mm, { headline: v.headline, bio: v.bio, style: v.style }))) { msg = 'Saved.'; popTo('m-hub'); } }; } };
   } };
-  // The symbols a master trades: his own sub menu. Every symbol cTrader offers, same layout as Profile > Symbols; the ones switched on show on his page for followers.
+  // The symbols a master trades: his own sub menu. Every symbol cTrader offers, laid out as the Arsenal honeycomb (categories, sub-categories, symbols); the ones switched on show on his page for followers.
   S['m-symbols'] = { load: () => api('/api/copy/symbols').catch(() => null), draw(p, d) {
     const mm = me.master; if (!mm) return gone;
     const have = !!(d && d.symbols && d.symbols.length), n = symParse(mm.symbols).length;
     return { sect: 'MASTER PROFILE', title: 'Instruments I trade', sub: 'Followers see these on your page.',
       body: `<div class="cs-big ${n ? 'up' : 'mut'}" id="symbig">${n}<small>SYMBOL${n === 1 ? '' : 'S'} ON &middot; SHOWN TO FOLLOWERS</small></div>`
-        + (have ? symPickerHtml(d) : `${d ? '' : note('The cTrader symbol list could not be loaded. Link cTrader under Linked accounts to pick from the full list. You can type symbols here meanwhile.')}<input class="cs-in" data-f="symbols" maxlength="${SYMMAX}" placeholder="e.g. XAUUSD EURUSD US30" value="${esc(mm.symbols)}">`),
+        + (have ? symHexHtml() : `${d ? '' : note('The cTrader symbol list could not be loaded. Link cTrader under Linked accounts to pick from the full list. You can type symbols here meanwhile.')}<input class="cs-in" data-f="symbols" maxlength="${SYMMAX}" placeholder="e.g. XAUUSD EURUSD US30" value="${esc(mm.symbols)}">`),
       foot: btn('Save', { id: 'msave' }),
       wire(root) {
         let sel = null; const big = root.querySelector('#symbig');
         if (have) {
-          sel = symPicker(root, d, mm.symbols, () => {});
+          sel = symHexPicker(root, d, mm.symbols, () => {});
           const count = () => { big.className = `cs-big ${sel.size ? 'up' : 'mut'}`; big.innerHTML = `${sel.size}<small>SYMBOL${sel.size === 1 ? '' : 'S'} ON &middot; SHOWN TO FOLLOWERS</small>`; };
           root.addEventListener('click', () => setTimeout(count, 0));
         }
