@@ -61,13 +61,15 @@ const Station = (() => {
     const el = document.getElementById('stAcct'); if (!el) return;
     const a = acctRow(), many = ((st && st.accounts) || []).filter((x) => x.live === (env === 'live'));
     const live = env === 'live';
+    if (tabk === 'operations') { el.className = 'st-acct st-hide'; el.innerHTML = ''; return; }   // Ops shows the account as periodic-table tiles instead
     el.className = 'st-acct' + (live ? ' live' : '');
     el.innerHTML = `<span class="st-env${live ? ' live' : ''}">${live ? 'LIVE' : 'DEMO'}</span>
       <div class="st-who">${st && st.linked ? (a ? `<b>${esc(a.broker || 'cTrader')} &middot; ${esc(a.login)}</b><span class="px">${a.balance === undefined ? '' : plain(a.balance) + (a.currency ? ' ' + esc(a.currency) : '')}</span>` : `<span class="mut">no ${env} account on this login</span>`) : '<span class="mut">not linked</span>'}</div>
       ${many.length > 1 ? `<select id="stAcctSel" aria-label="Account">${many.map((x) => `<option value="${x.id}"${String(x.id) === String(acct || (a && a.id)) ? ' selected' : ''}>${esc(x.login)}</option>`).join('')}</select>` : ''}
       ${live ? `<p class="st-warn">${st && st.mode === 'live' ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>` : ''}`;
-    const sel = el.querySelector('#stAcctSel'); if (sel) sel.onchange = () => { acct = sel.value; tk = null; list = null; ops = null; hist = null; prof = null; intel = null; quotes = {}; go(tabk); };
+    wireAcctSel(el.querySelector('#stAcctSel'));
   }
+  function wireAcctSel(sel) { if (sel) sel.onchange = () => { acct = sel.value; tk = null; list = null; ops = null; hist = null; prof = null; intel = null; quotes = {}; go(tabk); }; }
   function setEnv(e) { if (env === e) return; env = e; acct = ''; tk = null; opSel = null; ls.set('bj_stn_env', env); list = null; ops = null; hist = null; prof = null; intel = null; quotes = {}; go(tabk); }
   async function loadState() { try { st = await api('/api/station/state'); } catch (e) { st = { linked: false, error: e.message }; } }
 
@@ -480,6 +482,23 @@ const Station = (() => {
     <div class="st-pr small">SL <span class="px">${o.sl ? fx(o.sl, o.digits) : 'none'}</span> &middot; TP <span class="px">${o.tp ? fx(o.tp, o.digits) : 'none'}</span></div>
     ${ed && ed.kind === 'ord' && String(ed.id) === String(o.id) ? ordEd(o) : `<div class="row"><button class="btn sm" data-act="omod" data-id="${o.id}">EDIT</button><button class="btn sm danger" data-act="ocancel" data-id="${o.id}">CANCEL ORDER</button></div>`}</div>`;
   const gGrid = (list_, kind, det, mx) => { let out = '<div class="st-gg">'; list_.forEach((o, i) => { out += gCard(o, kind, mx); if (kind !== 'his' && (i % 2 === 1 || i === list_.length - 1) && list_.slice(i - (i % 2), i + 1).some((x) => isSel(x.id))) out += det(list_.find((x) => isSel(x.id))); }); return out + '</div>'; };
+  // opsTable: the Ops header as a periodic table. Every stat is an element tile (number, symbol, value, name) painted like the Arsenal hexes: its own colour from the HXC palette at a 22% fill with a solid outline. Positions, Orders and History are tiles too.
+  const opsTable = (o) => {
+    const a = acctRow(), live = env === 'live', many = ((st && st.accounts) || []).filter((x) => x.live === live);
+    const tile = (n, sym, val, name, col, extra, tag, attrs) => `<${tag || 'div'} class=\"ot${extra ? ' ' + extra : ''}\" style=\"--c:${col}\" ${attrs || ''}><i>${n}</i><em>${sym}</em>${val}<small>${name}</small></${tag || 'div'}>`;
+    const tab = (n, k, sym, val, name, col) => tile(n, sym, `<b>${val}</b>`, name, col, opsTab === k ? 'on' : '', 'button', `data-os=\"${k}\" aria-pressed=\"${opsTab === k}\"`);
+    const sel = many.length > 1 ? `<select id=\"stAcctSel\" aria-label=\"Account\">${many.map((x) => `<option value=\"${x.id}\"${String(x.id) === String(acct || (a && a.id)) ? ' selected' : ''}>${esc(x.login)}</option>`).join('')}</select>` : '';
+    return `<div class=\"ot-grid\">`
+      + tile('01', 'Bl', `<b>${a && a.balance !== undefined ? plain(a.balance) : '-'}</b>`, 'BALANCE' + (a && a.currency ? ' &middot; ' + esc(a.currency) : ''), HXC[0], 'big')
+      + tile('02', live ? 'Li' : 'De', `<b>${a ? esc(a.login) : '-'}</b>${sel}`, (live ? 'LIVE' : 'DEMO') + ' &middot; ' + esc((a && a.broker) || 'cTrader'), live ? HXC[2] : HXC[1], 'wide')
+      + tile('03', 'Pl', `<b class=\"${cls(o.pnl)}\" id=\"opPl\">${money(o.pnl)}</b>`, 'FLOATING P/L', HXC[3])
+      + tile('04', 'Mg', `<b>${plain(o.margin)}</b>`, 'MARGIN USED', HXC[5])
+      + tile('05', 'Op', `<b>${o.positions.length}</b><span class=\"st-lamps\" id=\"opLamps\">${o.positions.map((p) => `<i class=\"${p.pnl >= 0 ? 'u' : 'd'}\"></i>`).join('')}</span>`, 'OPEN', HXC[4])
+      + tab('06', 'positions', 'Ps', o.positions.length, 'POSITIONS', HXC[6])
+      + tab('07', 'orders', 'Or', o.orders.length, 'ORDERS', HXC[8])
+      + tab('08', 'history', 'Hi', '7D', 'HISTORY', HXC[2])
+      + `</div>${live ? `<p class=\"st-warn\">${st && st.mode === 'live' ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>` : ''}`;
+  };
   async function drawOps(my) {
     const sub = (k, t, n) => `<button data-os="${k}" class="${opsTab === k ? 'on' : ''}">${t}${n === undefined ? '' : ` <span>${n}</span>`}</button>`;
     if (!ops) { body().innerHTML = '<p class="mut">Loading...</p>'; ops = await get('operations'); if (my !== seq || !alive()) return; }
@@ -492,10 +511,9 @@ const Station = (() => {
         + (o.positions.length > 1 ? (opAll ? `<div class="row st-allrow"><button class="btn sm danger" id="opAll">CONFIRM: CLOSE ALL ${o.positions.length}</button><button class="btn sm ghost" id="opCover">COVER</button></div>` : '<div class="row st-allrow"><button class="btn sm st-guard" id="opLift">CLOSE ALL POSITIONS: LIFT GUARD</button></div>') : '') : '<p class="mut">No open positions.</p>';
       else if (opsTab === 'orders') inner = o.orders.length ? gGrid(o.orders, 'ord', detOrd) : '<p class="mut">No pending orders.</p>';
       else inner = hist ? histHtml() : '<p class="mut">Loading...</p>';
-      body().innerHTML = `<div class="st-sum"><div><small>FLOATING P/L</small><b class="${cls(o.pnl)}" id="opPl">${money(o.pnl)}</b></div><div><small>MARGIN USED</small><b>${plain(o.margin)}</b></div><div><small>OPEN</small><b>${o.positions.length}</b><span class="st-lamps" id="opLamps">${o.positions.map((p) => `<i class="${p.pnl >= 0 ? 'u' : 'd'}"></i>`).join('')}</span></div></div>
-        <div class="pills st-subs">${sub('positions', 'POSITIONS', o.positions.length)}${sub('orders', 'ORDERS', o.orders.length)}${sub('history', 'HISTORY')}</div>${opsTab === 'positions' && o.positions.length ? '<p class="small st-key">needle = live price &middot; left end = stop loss &middot; right end = take profit &middot; white tick = entry &middot; tap a gauge</p>' : ''}${inner}`;
+      body().innerHTML = `${opsTable(o)}${opsTab === 'positions' && o.positions.length ? '<p class="small st-key">needle = live price &middot; left end = stop loss &middot; right end = take profit &middot; white tick = entry &middot; tap a gauge</p>' : ''}${inner}`;
       sigOf = ops.positions.map((p) => p.id + '|' + p.sl + '|' + p.tp + '|' + p.lots).join(',') + '#' + ops.orders.map((x) => x.id + '|' + x.price + '|' + x.sl + '|' + x.tp).join(',');
-      wireOps(paint); swing();
+      wireOps(paint); wireAcctSel(document.getElementById('stAcctSel')); swing();
     };
     // History has one tab for copied trades and one for personal trades: each shows only its own trades, count and result.
     const histHtml = () => {

@@ -851,3 +851,19 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .wlgo span{flex:1}
 .wlgo em{font:500 12px var(--mono);font-style:normal;color:var(--hint)}
 .wlgo i{font:400 22px/1 var(--mono);font-style:normal;color:var(--hint)}
+
+/* Ops periodic table: element tiles painted like the Arsenal hexes (own colour, 22% fill, solid outline) */
+.st-acct.st-hide{display:none}
+.ot-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(86px,auto);gap:8px;margin:0 0 10px}
+.ot{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;padding:16px 4px 8px;text-align:center;color:var(--fg);font-family:var(--head);background:var(--card);background:color-mix(in srgb,var(--c) 22%,var(--inner));border:1.5px solid var(--c);border-radius:6px}
+.ot i{position:absolute;top:4px;left:6px;font:500 10px var(--mono);font-style:normal;color:var(--hint)}
+.ot em{font:700 26px/1 var(--head);font-style:normal;color:var(--c)}
+.ot b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 15px var(--mono)}
+.ot small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 10px var(--head);letter-spacing:1.5px;color:var(--hint)}
+.ot.big{grid-column:span 2;grid-row:span 2}.ot.big em{font-size:50px}.ot.big b{font-size:24px}
+.ot.wide{grid-column:span 2}
+.ot select{max-width:100%;margin-top:2px;padding:2px;font:11px var(--mono);color:var(--fg);background:var(--inner);border:1px solid var(--c)}
+.ot .st-lamps{justify-content:center;margin-top:2px}
+button.ot{cursor:pointer;-webkit-tap-highlight-color:transparent}
+button.ot:active{background:color-mix(in srgb,var(--c) 50%,var(--inner))}
+button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:inset 0 -3px 0 var(--gold)}
