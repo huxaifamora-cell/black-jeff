@@ -498,9 +498,9 @@ const Station = (() => {
       + tile('02', `<b>${a ? esc(a.login) : '-'}</b>${sel}`, (live ? 'LIVE' : 'DEMO') + ' &middot; ' + esc((a && a.broker) || 'cTrader'), live ? HXC[2] : HXC[1], 'wide')
       + tile('03', `<b class=\"${cls(o.pnl)}\" id=\"opPl\">${money(o.pnl)}</b>`, 'P/L', HXC[3])
       + tile('04', `<b>${plain(o.margin)}</b>`, 'MARGIN USED', HXC[5])
-      + tile('05', `<b>${o.positions.length}</b><span class=\"st-lamps\" id=\"opLamps\">${o.positions.map((p) => `<i class=\"${p.pnl >= 0 ? 'u' : 'd'}\"></i>`).join('')}</span>`, 'OPEN', HXC[4], 'strip')
+      + tile('05', `<b>${o.positions.length}</b><span class=\"st-lamps\" id=\"opLamps\">${o.positions.map((p) => `<i class=\"${p.pnl >= 0 ? 'u' : 'd'}\"></i>`).join('')}</span>`, 'OPEN', HXC[4], 'strip' + (o.positions.length ? ' blink' : ''))
       + `</div><p class=\"ob-hint\">TAP TO VIEW</p><div class=\"ob-row\">`
-      + key('positions', o.positions.length, 'POSITIONS', HXC[6], o.positions.length > 0)
+      + key('positions', o.positions.length, 'POSITIONS', HXC[6])
       + key('orders', o.orders.length, 'ORDERS', HXC[8])
       + key('history', '7D', 'HISTORY', HXC[2])
       + `</div>${live ? `<p class=\"st-warn\">${st && st.mode === 'live' ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>` : ''}`;
