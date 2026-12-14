@@ -156,9 +156,13 @@ const CopyTab = (() => {
     const act = m.you ? '' : m.following ? `<button class="cs-btn ghost" data-go="hub" data-p="${P({ m: m.id })}">Rules ${ico('chev')}</button>`
       : m.requested ? '<button class="cs-btn ghost" disabled>Requested</button>' : !m.open ? '<button class="cs-btn" disabled>Closed to new followers</button>' : m.full ? '<button class="cs-btn" disabled>Follower limit reached</button>'
       : `<button class="cs-btn" data-fm="${m.id}">${ico('plus')}${m.approval ? 'Ask to follow' : 'Follow'}</button>`;
-    return `<div class="cs-mc" data-go="profile" data-p="${P({ id: m.id })}"><div class="cs-hd">${avatar()}<span class="cs-tx"><b>${esc(m.name)}${m.you ? ' <small>(you)</small>' : ''}${st.verified ? '<i class="cs-vf">&#10003;</i>' : ''}</b><span>${esc(m.headline || (m.style ? STYLES[m.style] : ''))}</span></span></div>
-      ${st.trades ? `<div class="cs-big ${pos ? 'up' : 'down'}">${money(st.profit)}<small>USD &middot; ${F.days} days</small></div>` : `<div class="cs-big mut">No trades<small>in ${F.days} days</small></div>`}
-      <div class="cs-rk"><span>RISK</span>${st.riskScore ? `${meter(st.riskScore)}<b>${st.riskScore}/10</b>` : '<em>not enough trades yet</em>'}</div>${act}</div>`;
+    const rib = m.you ? ['YOU', 'ro'] : m.following ? ['FOLLOWING', 'ro'] : [m.style ? STYLES[m.style] : 'MASTER', 'tr'];       // the ribbon: same strip as TRADING / DEMO on the Combat Station tags
+    const meterBox = st.riskScore ? `${meter(st.riskScore)}<b>${st.riskScore}/10</b>` : '<em>not enough trades yet</em>';
+    return `<div class="cs-dt" data-go="profile" data-p="${P({ id: m.id })}"><i class="cs-dt-hole"></i><div class="cs-dt-in">
+      <span class="cs-dt-rb ${rib[1]}">${esc(String(rib[0]).toUpperCase())}</span>
+      <div class="cs-dt-nm"><b>${esc(m.name)}${m.you ? ' <small>(you)</small>' : ''}${st.verified ? '<i class="cs-vf">&#10003;</i>' : ''}</b><span>${esc(m.headline || (m.style ? STYLES[m.style] : ''))}</span></div>
+      <div class="cs-dt-grid"><div><small class="cs-dt-l">PROFIT &middot; ${F.days} DAYS</small>${st.trades ? `<div class="cs-big ${pos ? 'up' : 'down'}">${money(st.profit)}<small>USD</small></div>` : '<div class="cs-big mut">No trades</div>'}</div>
+        <div><small class="cs-dt-l">RISK</small><div class="cs-rk">${meterBox}</div></div></div>${act}</div></div>`;
   }
   S.discover = {
     load: () => api('/api/copy/masters?' + new URLSearchParams({ q: F.q, sort: F.sort, days: F.days, risk: F.risk, style: F.style, fav: F.fav ? '1' : '0', verified: F.verified ? '1' : '0' })),
@@ -170,7 +174,7 @@ const CopyTab = (() => {
         wire(root) {
           const inp = root.querySelector('#cq'); inp.onkeydown = (e) => { if (e.key === 'Enter') { F.q = inp.value; render(); } }; inp.onsearch = () => { F.q = inp.value; render(); };
           root.querySelectorAll('[data-fm]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); go('fkit', { m: Number(b.dataset.fm) }); });
-          root.querySelectorAll('.cs-mc button[data-go]').forEach((b) => b.addEventListener('click', (e) => e.stopPropagation()));
+          root.querySelectorAll('.cs-mc button[data-go], .cs-dt button[data-go]').forEach((b) => b.addEventListener('click', (e) => e.stopPropagation()));
         } };
     } };
   S.filter = { draw() {
