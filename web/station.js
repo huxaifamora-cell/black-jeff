@@ -39,6 +39,16 @@ const Station = (() => {
   const sq = (t) => String(t).replace(/[\s()]/g, '').toLowerCase();
   const token = () => 't' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
   const stopTimer = () => { clearInterval(timer); timer = null; };
+  // The Ops sub-menu (Positions / Orders / History) lives in a slim bar fixed just above the bottom navigation. It exists only while the Ops list is on screen.
+  const subBarPlace = () => { const bar = document.getElementById('stSubBar'), nav = document.getElementById('tabs'); if (!bar) return; bar.style.bottom = (nav ? nav.offsetHeight : 0) + 'px'; document.body.style.setProperty('--subh', bar.offsetHeight + 'px'); };
+  const hideSubBar = () => { const bar = document.getElementById('stSubBar'); if (bar) bar.remove(); document.body.style.removeProperty('--subh'); window.removeEventListener('resize', subBarPlace); };
+  const showSubBar = (o) => {
+    let bar = document.getElementById('stSubBar');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'stSubBar'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Positions, orders and history'); document.body.appendChild(bar); window.addEventListener('resize', subBarPlace); }
+    const key = (k, name, val, col) => `<button data-os=\"${k}\" class=\"${opsTab === k ? 'on' : ''}\" style=\"--c:${col}\" aria-pressed=\"${opsTab === k}\"><span>${name}</span><b>${val}</b></button>`;
+    bar.innerHTML = key('positions', 'POSITIONS', o.positions.length, HXC[6]) + key('orders', 'ORDERS', o.orders.length, HXC[8]) + key('history', 'HISTORY', '7D', HXC[2]);
+    subBarPlace();
+  };
   const every = (fn, ms) => { stopTimer(); timer = setInterval(() => { if (!alive()) return stopTimer(); fn(); }, ms); };
   const saveFavs = () => ls.set('bj_stn_fav', JSON.stringify(favs));
   const ask = (text, yes) => (tg && tg.showConfirm ? tg.showConfirm(text, (ok) => ok && yes()) : (confirm(text) && yes()));
@@ -78,7 +88,7 @@ const Station = (() => {
 
   async function go(k) {
     if (!alive()) return;
-    stopTimer(); tabk = k; const my = ++seq;
+    stopTimer(); hideSubBar(); tabk = k; const my = ++seq;
     PageNav.active(k);
     drawAcct(); tell(flashMsg && !scr ? flashMsg : ''); flashMsg = '';                 // a result message shows once
     if (!st) { await loadState(); if (my !== seq || !alive()) return; drawAcct(); }
@@ -233,6 +243,7 @@ const Station = (() => {
   }
   const ckPaint = () => { const cv = ckCv(); if (cv && cv._ctx) chart(cv, cv._ctx.s, cv._ctx.tf, cv._ctx.name); };
   function openTicket(s, pre) {
+    hideSubBar();
     ins = s; intel = null; scr = null; picking = false; bindBack(); stopTimer();
     const lots = num(ls.get('bj_stn_lots')); tk = { side: pre.side || '', type: 'market', price: pre.price ?? null, sl: pre.sl ?? null, tp: pre.tp ?? null, tsl: null, tslAt: null, ttp: null, ttpAt: null, lots, token: token(), d: null, busy: false };
     go('intel');
@@ -486,11 +497,10 @@ const Station = (() => {
     ${ed && ed.kind === 'ord' && String(ed.id) === String(o.id) ? ordEd(o) : `<div class="row"><button class="btn sm" data-act="omod" data-id="${o.id}">EDIT</button><button class="btn sm danger" data-act="ocancel" data-id="${o.id}">CANCEL ORDER</button></div>`}</div>`;
   const gGrid = (list_, kind, det, mx) => { let out = '<div class="st-gg">'; list_.forEach((o, i) => { out += gCard(o, kind, mx); if (kind !== 'his' && (i % 2 === 1 || i === list_.length - 1) && list_.slice(i - (i % 2), i + 1).some((x) => isSel(x.id))) out += det(list_.find((x) => isSel(x.id))); }); return out + '</div>'; };
   // opsTable: the Ops header as a periodic table. Every stat is an element tile (number, symbol, value, name) painted like the Arsenal hexes: its own colour from the HXC palette at a 22% fill with a solid outline. Positions, Orders and History are tiles too.
-  // opsTable: the Ops header in two groups. READOUTS (tiles with an element number: balance, account, P/L, margin, open) are only to look at. BUTTONS (raised keys with an arrow: Positions, Orders, History) are the only things to tap.
+  // opsTable: the Ops header: READOUTS only (balance, account, P/L, margin, open), tiles to look at. The Positions / Orders / History buttons are the sub-menu bar at the bottom (showSubBar).
   const opsTable = (o) => {
     const a = acctRow(), live = env === 'live', many = ((st && st.accounts) || []).filter((x) => x.live === live);
     const tile = (n, val, name, col, extra, more) => `<div class=\"ot${extra ? ' ' + extra : ''}\" style=\"--c:${col}\"><i>${n}</i><small>${name}</small>${val}${more || ''}</div>`;
-    const key = (k, val, name, col, blink) => `<button class=\"ob${opsTab === k ? ' on' : ''}${blink ? ' blink' : ''}\" style=\"--c:${col}\" data-os=\"${k}\" aria-pressed=\"${opsTab === k}\"><span>${name}</span><b>${val}</b><u aria-hidden=\"true\">&rsaquo;</u></button>`;
     const sel = many.length > 1 ? `<select id=\"stAcctSel\" aria-label=\"Account\">${many.map((x) => `<option value=\"${x.id}\"${String(x.id) === String(acct || (a && a.id)) ? ' selected' : ''}>${esc(x.login)}</option>`).join('')}</select>` : '';
     const eye = `<button class=\"ot-eye\" id=\"opEye\" aria-pressed=\"${hideBal}\" aria-label=\"${hideBal ? 'Show balance' : 'Hide balance'}\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>${hideBal ? '<path d=\"M3 3l18 18\"/>' : ''}</svg></button>`;
     return `<div class=\"ot-grid\">`
@@ -499,10 +509,6 @@ const Station = (() => {
       + tile('03', `<b class=\"${cls(o.pnl)}\" id=\"opPl\">${money(o.pnl)}</b>`, 'P/L', HXC[3])
       + tile('04', `<b>${plain(o.margin)}</b>`, 'MARGIN USED', HXC[5])
       + tile('05', `<b>${o.positions.length}</b><span class=\"st-lamps\" id=\"opLamps\">${o.positions.map((p) => `<i class=\"${p.pnl >= 0 ? 'u' : 'd'}\"></i>`).join('')}</span>`, 'OPEN', HXC[4], 'strip' + (o.positions.length ? ' blink' : ''))
-      + `</div><p class=\"ob-hint\">TAP TO VIEW</p><div class=\"ob-row\">`
-      + key('positions', o.positions.length, 'POSITIONS', HXC[6])
-      + key('orders', o.orders.length, 'ORDERS', HXC[8])
-      + key('history', '7D', 'HISTORY', HXC[2])
       + `</div>${live ? `<p class=\"st-warn\">${st && st.mode === 'live' ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>` : ''}`;
   };
   async function drawOps(my) {
@@ -524,7 +530,7 @@ const Station = (() => {
       else inner = hist ? histHtml() : '<p class="mut">Loading...</p>';
       body().innerHTML = `${opsTable(o)}${inner}`;
       sigOf = ops.positions.map((p) => p.id + '|' + p.sl + '|' + p.tp + '|' + p.lots).join(',') + '#' + ops.orders.map((x) => x.id + '|' + x.price + '|' + x.sl + '|' + x.tp).join(',');
-      wireOps(paint); wireAcctSel(document.getElementById('stAcctSel')); swing();
+      showSubBar(o); wireOps(paint); wireAcctSel(document.getElementById('stAcctSel')); swing();
     };
     // History has one tab for copied trades and one for personal trades: each shows only its own trades, count and result.
     const histHtml = () => {
@@ -537,7 +543,7 @@ const Station = (() => {
     };
     let sigOf = '';
     const wireOps = (repaint) => {
-      body().querySelectorAll('[data-os]').forEach((b) => b.onclick = async () => { opsTab = b.dataset.os; ed = null; opSel = null; opAll = false; repaint(); if (opsTab === 'history' && !hist) { try { hist = await get('history'); } catch (e) { hist = { trades: [], total: 0 }; tell(e.message); } repaint(); } });
+      document.querySelectorAll('[data-os]').forEach((b) => b.onclick = async () => { opsTab = b.dataset.os; ed = null; opSel = null; opAll = false; repaint(); if (opsTab === 'history' && !hist) { try { hist = await get('history'); } catch (e) { hist = { trades: [], total: 0 }; tell(e.message); } repaint(); } });
       const eye = document.getElementById('opEye'); if (eye) eye.onclick = () => { setHide(!hideBal); repaint(); };
       body().querySelectorAll('[data-pt]').forEach((b) => b.onclick = () => { posTab = b.dataset.pt; ed = null; opSel = null; opAll = false; repaint(); });
       body().querySelectorAll('[data-ht]').forEach((b) => b.onclick = () => { histTab = b.dataset.ht; repaint(); });
@@ -647,7 +653,7 @@ const Station = (() => {
       }
       go(scr ? 'arsenal' : tabk);
     },
-    unmount() { stopTimer(); unbindBack(); PageNav.clear(); host = null; },
+    unmount() { stopTimer(); hideSubBar(); unbindBack(); PageNav.clear(); host = null; },
     // Called from the SORK symbol page: open the cockpit (Intel) for that symbol (by its Deriv / cTrader name)
     queue(name) { queue = { name }; scr = null; picking = false; },
   };
