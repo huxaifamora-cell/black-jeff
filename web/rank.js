@@ -701,25 +701,25 @@ async function renderRank() {
   const hk = 'army';   // every rank gets the fired-bullet bar (fire behind it)
   const pct = nx && !held ? Math.min(100, Math.round((s.xp - cur) / (nx[1] - cur) * 100)) : 100;
   const name = rkName();
-  const m = (t, d, p, btn, id, ic, frac) => `<div class="card"><h4>${ic ? ico(ic) : ''}${t} <span class="px">${p}</span></h4>${frac == null ? '' : pbar(frac, `${p} \u00b7 ${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`, frac >= 1 ? 'ok' : '')}<p class="small">${d}</p>${btn ? `<button class="btn" id="${id}">${btn}</button>` : ''}</div>`;
-  const lrow = (r, k, svc, on, rq) => `<div class="rl ${on ? 'on' : 'st'}">${insignia(k, 26, svc)}<b>${r[0]}</b>${usdTag(r[1]) ? `<span class="usd" title="Live balance (Deriv or cTrader) that promotes you to this rank">${usdTag(r[1])}</span>` : ''}<span class="px">${r[1]} XP</span>${rq ? `<span class="rq">${rq}</span>` : ''}</div>`;
+  const m = (t, d, p, btn, id, ic, frac) => `<div class="cs-dt pa-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb ${frac >= 1 ? 'tr' : 'ro'}">${ic ? ico(ic) : ''}${t} &middot; ${p}</span>${frac == null ? '' : pbar(frac, `${p} \u00b7 ${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`, frac >= 1 ? 'ok' : '')}<p class="small">${d}</p>${btn ? `<button class="btn" id="${id}">${btn}</button>` : ''}</div></div>`;   // a mission is a dog tag: ribbon with the name and progress
+  const lrow = (r, k, svc, on, rq) => `<div class="arow rl rlt ${on ? 'on' : 'st'}">${insignia(k, 26, svc)}<b>${r[0]}</b>${usdTag(r[1]) ? `<span class="usd" title="Live balance (Deriv or cTrader) that promotes you to this rank">${usdTag(r[1])}</span>` : ''}<span class="px">${r[1]} XP</span>${rq ? `<span class="rq">${rq}</span>` : ''}</div>`;
   const examsPassed = CHAPTERS.filter((_, k) => (s.qz[k] || 0) >= EXAM_PASS).length;
   const ld = ldSub || s.branch || 'base';
-  const missionCard = () => `<div class="card"><h4>Mission summary</h4>
+  const missionCard = () => `<div class="cs-dt pa-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb ro">Mission summary</span>
         <p class="small"><b>Roll Call:</b> ${ROLL_XP} XP a day. Streaks of 7, 30 and 90 days add 50, 150 and 300 XP and a medal.</p>
         <p class="small"><b>Field guide:</b> 15 XP per chapter. Required to leave Recruit: finish all ${CHAPTERS.length} chapters, then choose your service.</p>
         <p class="small"><b>Chart reading drill:</b> 10 XP per pass (the first ${DAILY_CAP.drill} a day pay XP, every pass counts). Required for rank 3: ${DRILLS_REQ} passes. At rank 2 you may miss at most ${DRILL_MISS_MAX}; the next miss restarts the drills from 0.</p>
         <p class="small"><b>Proficiency Exam:</b> 20 XP the first time a chapter is passed. Required for rank 4: pass all ${CHAPTERS.length} chapters with every answer right. More than 30% wrong restarts the exam from chapter 1.</p>
         <p class="small"><b>Intercept Analysis:</b> ${ALERT_XP} XP each time you open a new alert that is still active on the radar, from its Open chart button in the Telegram channel. Required for rank 5: ${ANALYSES_REQ} analyses.</p>
-        <p class="small"><b>Choose a service:</b> after the Field guide. It unlocks ${SERVICE_PERKS.join(' and ').toLowerCase()}. From 550 XP on, only your verified live balance promotes you, to the top rank at 10,000 XP.</p></div>`;
+        <p class="small"><b>Choose a service:</b> after the Field guide. It unlocks ${SERVICE_PERKS.join(' and ').toLowerCase()}. From 550 XP on, only your verified live balance promotes you, to the top rank at 10,000 XP.</p></div></div>`;
   const ldPage = () => {
-    if (ld === 'base') return `<h4 class="svch">Recruit &middot; every service starts here</h4>${BASE_RANKS.map((r, k) => lrow(r, k, null, k <= i, '')).join('')}
+    if (ld === 'base') return `<h4 class="svch">Recruit &middot; every service starts here</h4><div class="alist dtl">${BASE_RANKS.map((r, k) => lrow(r, k, null, k <= i, '')).join('')}</div>
       <p class="small">Recruit is the only shared rank. Finish the Field guide, then choose the Army, the Navy or the Air Force and climb that service's own 19 ranks. All three end at ${RANK_XP[RANK_XP.length - 1].toLocaleString('en-US')} XP. Open a service above to see its ladder.</p>
       <p class="small">XP can be earned any way, but each of the first four promotions also needs a mission. Until it is done you keep your rank and your XP stops counting at the promotion line; finishing the mission promotes you at once. Progress is saved in your Telegram account on this app. It is for practice and fun: there is no leaderboard and it does not rate your trading.</p>${missionCard()}`;
     const sv = BRANCHES[ld], last = sv.ranks[sv.ranks.length - 1];
     return `<h4 class="svch">${ico(sv.ico)}${sv.name}${s.branch === ld ? '<span class="you">YOUR SERVICE</span>' : ''}</h4>
       <p class="small">${sv.blurb}. ${sv.ranks.length} ranks after Recruit, from ${sv.ranks[0][0]} at ${sv.ranks[0][1]} XP to ${last[0]} at ${last[1].toLocaleString('en-US')} XP. Ranks 2 to 5 each need a mission; after that XP alone promotes you. A <b>$</b> amount beside a rank is the live Deriv balance that promotes you straight to it.</p>
-      ${sv.ranks.map((r, n) => lrow(r, n + 1, ld, s.branch === ld && n + 1 <= i, n < GATES.length ? GATES[n].short : '')).join('')}
+      <div class="alist dtl">${sv.ranks.map((r, n) => lrow(r, n + 1, ld, s.branch === ld && n + 1 <= i, n < GATES.length ? GATES[n].short : '')).join('')}</div>
       ${s.branch ? '' : `<p class="small">Finish the Field guide to choose your service.</p>`}`;
   };
   // The CONQUEST map: one territory per live balance target, taken strictly in order (see BAL_STEPS). Conquered = target reached; contested = the next one to take;
@@ -767,11 +767,11 @@ async function renderRank() {
       ${m('Chart reading drills', `SMC chart reading with the marks hidden: tap the BOS, IDM, DISR, KLV, the QML and the candle that completes a reclamation; read the trend, the BOS direction, the reclamation step and the QML; name the KLV entry candle (engulfing, harami or star). Required for rank 3: pass ${DRILLS_REQ} drills (daily XP limit ${DAILY_CAP.drill}, but every pass counts). At rank 2 you may miss at most ${DRILL_MISS_MAX}: missing more than 30% fails you and restarts the drills from 0.`, `${Math.min(s.drillOk || 0, DRILLS_REQ)}/${DRILLS_REQ}`, 'Start a drill', 'g3', 'drill', (s.drillOk || 0) / DRILLS_REQ)}
       ${m('Proficiency Exam', 'Three questions per chapter. Pass with all 3 right for XP. Required for rank 4: pass every chapter. Failing more than 30% of any chapter exam fails you and restarts the exam from chapter 1.', `${examsPassed}/${CHAPTERS.length}`, 'Sit the exam', 'g2', 'exam', examsPassed / CHAPTERS.length)}
       ${m('Intercept Analysis', `Open a new alert that is still active on the radar from its Open chart button in the Telegram channel: +${ALERT_XP} XP each. Required for rank 5: ${ANALYSES_REQ}.`, `${Math.min(s.anTotal || 0, ANALYSES_REQ)}/${ANALYSES_REQ}`, 'How it works', 'g5', 'intercept', (s.anTotal || 0) / ANALYSES_REQ)}
-      <div class="card"><h4>${ico('balance')}CONQUEST <span class="px">from $50</span></h4>
+      <div class="cs-dt pa-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb tr">${ico('balance')}CONQUEST &middot; from $50</span>
         ${(() => { const n = balNext(s), c = n < 0 ? BAL_STEPS.length : n; return pbar(c / BAL_STEPS.length, `${c}/${BAL_STEPS.length} bases liberated`, c >= BAL_STEPS.length ? 'ok' : ''); })()}
         <p class="small">Free an occupied land and win its independence back. Every base is held by a foreign power and has a balance target. Link your live Deriv or cTrader account (either one is enough, both are added together) and the app reads your balance: when it reaches a base's target, that base is liberated, its grateful people promote you to its rank straight away and the missions below it are waived.</p>
         <p class="small">Nothing is ever taken away. If you already have more XP, you keep it, and a rank you reached stays yours even if your balance drops later. Only live USD accounts count on Deriv and on cTrader (demo accounts and other currencies do not), and your balance is checked each time you open the app.</p>
-        <div id="mdacct"></div><h4 style="margin-top:14px">cTrader</h4><div id="mctacct"></div></div>
+        <div id="mdacct"></div><h4 style="margin-top:14px">cTrader</h4><div id="mctacct"></div></div></div>
       <button class="btn wide" id="gbal">View CONQUEST missions</button>`,
     medals: `<h3 class="ctr" style="margin-top:0">Medals</h3><div class="medals">${Object.entries(MEDALS).map(([k, [t, d]]) => `<div class="medal ${s.medals.includes(k) ? 'on' : ''}">${ico(k)}<b>${t}</b><span>${d}</span></div>`).join('')}</div>`,
     ladder: `<h3 class="ctr" style="margin-top:0">Rank ladder</h3>` + ldPage(),

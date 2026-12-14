@@ -990,3 +990,12 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .dtl .wlt .at b .tag{margin-left:4px;vertical-align:middle}
 .wlp{flex:none;text-align:right}.wlp .px{display:block;font-size:13px}
 #alList:has(.dtl),#wlList:has(.dtl){background:none;border:0;padding:0}   /* the tags hang straight on the camo, no plate behind the chain */
+
+/* Rank > Missions and Rank ladder as dog tags: every mission is a tag with a ribbon, every rank is a tag on the chain */
+.pa-dt .cs-dt-rb .ico{width:16px;height:16px;vertical-align:-3px;margin-right:6px}
+.pa-dt .cs-dt-in>.small{margin:6px 0}
+.pa-dt .cs-dt-in .mbar{margin:4px 0 8px}
+.pa-dt .cs-dt-in .btn{margin-top:6px}
+.dtl div.arow.rl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:9px 16px 9px 40px;min-height:56px}
+.dtl div.arow.rl.on{border-color:var(--gold)}
+.dtl .rl .rq{padding-left:36px}
