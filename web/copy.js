@@ -40,6 +40,9 @@ const CopyTab = (() => {
   const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
   const stopPoll = () => { clearInterval(pollT); pollT = null; };
   const flash = (m) => { msg = m || ''; const el = document.getElementById('cmsg'); if (el) { el.textContent = msg; el.style.display = msg ? '' : 'none'; if (msg && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } };
+  const askRisk = (text, yes) => (ls.get('cpyNoConfirm') === '1' ? yes() : ask(text, yes));       // the Settings switch "Confirm before auto-copy and live" can turn these safety prompts off
+  const defKit = () => (KITS[ls.get('cpyDefKit')] ? ls.get('cpyDefKit') : 'balanced'), defMode = () => (ls.get('cpyDefMode') === 'manual' ? 'manual' : 'auto');       // defaults for a new follow (Settings > Trading preferences)
+  const balHidden = () => ls.get('bj_stn_hidebal') === '1';       // the same switch as the Combat Station balance eye
   const ask = (text, yes) => tg && tg.showConfirm ? tg.showConfirm(text, (ok) => ok && yes()) : (confirm(text) && yes());
   const call = async (path, body) => { try { const r = await api(path, { method: 'POST', body: JSON.stringify(body || {}) }); flash(''); return r; } catch (e) { flash(e.message); return null; } };
   const loadMe = async () => { me = await api('/api/copy/me'); };
@@ -148,7 +151,8 @@ const CopyTab = (() => {
     const off = me.engine === 'live' ? '' : note(me.engine === 'demo' ? 'Copying is in demo-only mode: copies are placed on demo accounts only.' : 'Trade copying is not switched on yet. You can follow masters and choose your rules now, and nothing is traded for you.');
     return { title: 'Copy Trading', sub: 'Follow a trader. Keep your own rules.',
       body: tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following')
-        + tile('portfolio', {}, 'pulse', 'Portfolio', 'Open copies, masters I copy, history, accounts', me.pendingOffers ? String(me.pendingOffers) : '') + tile('me', {}, 'id', 'Profile', 'Roles, master and follower profile, symbols, alerts') + off };
+        + tile('portfolio', {}, 'pulse', 'Portfolio', 'Open copies, masters I copy, history, accounts', me.pendingOffers ? String(me.pendingOffers) : '') + tile('me', {}, 'id', 'Profile', 'Master profile and follower profile')
+        + tile('settings', {}, 'bolt', 'Settings', 'Account, trading, notifications, help') + (me.admin ? tile('admin', {}, 'shield', 'Admin', 'How the copy engine is doing') : '') + off };
   } };
 
   function mcard(m) {
@@ -281,7 +285,7 @@ const CopyTab = (() => {
 
   // ---------------------------------------------------------------- following a master in three steps
   S.fkit = { load: loadProfM, draw(p) {
-    const kit = p.kit || 'balanced';
+    const kit = p.kit || defKit();
     return { sect: 'FOLLOW', title: 'Pick a risk preset', sub: 'You can change every rule later.', step: '1/3',
       body: Object.entries(KITS).map(([k, K]) => opt('kit', k, K.name + (k === 'balanced' ? '<i class="cs-rec">Recommended</i>' : ''), K.desc, k === kit)).join(''),
       foot: btn(`Next ${ico('chev')}`, { id: 'fnext' }), wire(root) { root.querySelector('#fnext').onclick = () => go('facct', { m: p.m, kit: collect(root).kit || 'balanced' }); } };
@@ -298,15 +302,15 @@ const CopyTab = (() => {
   S.fconfirm = { load: loadProfM, draw(p, d) {
     if (!d) return gone; const K = KITS[p.kit] || KITS.balanced;
     return { sect: 'FOLLOW', title: 'Confirm follow', sub: 'Check and go.', step: '3/3',
-      body: `<div class="cs-sumr"><span>Master</span><b>${esc(d.name)}</b></div><div class="cs-sumr"><span>Risk preset</span><b>${K.name}</b></div><div class="cs-sumr"><span>Account</span><b>${p.account === 'live' ? 'Live' : 'Demo'}</b></div><div class="cs-sumr"><span>Mode</span><b>${canAuto() ? 'Auto-copy' : 'Manual copy'}</b></div>`
-        + (canAuto() ? '' : '<p class="cs-hint">Link cTrader with the trading permission (Profile, Linked accounts) to use auto-copy. Until then each trade is offered to you to copy by hand.</p>')
+      body: `<div class="cs-sumr"><span>Master</span><b>${esc(d.name)}</b></div><div class="cs-sumr"><span>Risk preset</span><b>${K.name}</b></div><div class="cs-sumr"><span>Account</span><b>${p.account === 'live' ? 'Live' : 'Demo'}</b></div><div class="cs-sumr"><span>Mode</span><b>${canAuto() && defMode() === 'auto' ? 'Auto-copy' : 'Manual copy'}</b></div>`
+        + (canAuto() ? '' : '<p class="cs-hint">Link cTrader with the trading permission (Settings, Linked accounts) to use auto-copy. Until then each trade is offered to you to copy by hand.</p>')
         + (d.approval ? '<p class="cs-hint">This master approves each follower. You will get a message when they answer.</p>' : ''),
       foot: btn(`${ico('check')}${d.approval ? 'Ask to follow' : 'Start following'}`, { id: 'fgo' }) + lnk('Change something', 'fchange'),
       wire(root) { root.querySelector('#fchange').onclick = back; root.querySelector('#fgo').onclick = (e) => { e.target.disabled = true; startFollow(p.m, p.kit, p.account); }; } };
   } };
   const canAuto = () => !!(me && me.ctLinked && me.ctScope === 'trading');
   async function applyKit(m, kit, account) {
-    const K = KITS[kit] || KITS.balanced, patch = { account: account === 'live' ? 'live' : 'demo', mode: canAuto() ? 'auto' : 'manual' };      // automatic by default, manual until cTrader is linked with the trading permission
+    const K = KITS[kit] || KITS.balanced, patch = { account: account === 'live' ? 'live' : 'demo', mode: canAuto() && defMode() === 'auto' ? 'auto' : 'manual' };      // automatic by default (your Settings default), manual until cTrader is linked with the trading permission
     if (K.risk) patch.risk = K.risk;
     await call('/api/copy/settings', { master: m, ...patch });
     const g = G(), gp = {}; for (const [k, v] of Object.entries(K.guard || {})) if (!g[k]) gp[k] = v;     // only fill protection that is still off
@@ -343,13 +347,13 @@ const CopyTab = (() => {
         root.querySelectorAll('[data-md]').forEach((b) => b.addEventListener('click', () => {
           const m = Number(b.dataset.m), mode = b.dataset.md, cur = f.find((x) => x.master === m);
           if (!cur || cur.mode === mode) return;
-          if (mode === 'auto') return ask(`Auto-copy places ${cur.name}'s trades on your account without asking. Continue?`, () => setMode([m], 'auto'));
+          if (mode === 'auto') return askRisk(`Auto-copy places ${cur.name}'s trades on your account without asking. Continue?`, () => setMode([m], 'auto'));
           setMode([m], 'manual');
         }));
         root.querySelectorAll('[data-mall]').forEach((b) => b.addEventListener('click', () => {
           const mode = b.dataset.mall, todo = f.filter((x) => (x.mode === 'auto') !== (mode === 'auto')).map((x) => x.master);
           if (!todo.length) return;
-          if (mode === 'auto') return ask('Auto-copy places every master\'s trades on your account without asking. Continue?', () => setMode(todo, 'auto'));
+          if (mode === 'auto') return askRisk('Auto-copy places every master\'s trades on your account without asking. Continue?', () => setMode(todo, 'auto'));
           setMode(todo, 'manual');
         }));
         const pa = root.querySelector('#fpall'); if (pa) pa.onclick = async () => { if (await call('/api/copy/pause', { paused: !f.every((x) => x.paused) })) refresh(); };
@@ -375,8 +379,8 @@ const CopyTab = (() => {
         + lab('Account') + seg('account', [['demo', 'Demo'], ['live', 'Live', !ok]], f.account) + `<p class="cs-hint">${locked ? `Live unlocks after ${dm.need} closed copies on demo (you have ${dm.done}).` : me.engine === 'live' ? `This master shares ${esc(f.feed || 'demo')} trades.` : 'Live copying is not switched on yet, so copies go to your demo account.'}</p>`,
       foot: btn('Save', { id: 'msave' }),
       wire(root) { root.querySelector('#msave').onclick = () => { const v = collect(root), go2 = async () => { if (await saveFollow(p.m, { mode: v.mode, account: v.account })) popTo('hub', { m: p.m }); };
-        if (v.mode === 'auto' && f.mode !== 'auto') return ask('Auto-copy places this master\'s trades on your account without asking. Continue?', () => v.account === 'live' && f.account !== 'live' ? ask('Live uses real money. Switch this follow to your live account?', go2) : go2());
-        if (v.account === 'live' && f.account !== 'live') return ask('Live uses real money. Switch this follow to your live account?', go2); go2(); }; } };
+        if (v.mode === 'auto' && f.mode !== 'auto') return askRisk('Auto-copy places this master\'s trades on your account without asking. Continue?', () => v.account === 'live' && f.account !== 'live' ? askRisk('Live uses real money. Switch this follow to your live account?', go2) : go2());
+        if (v.account === 'live' && f.account !== 'live') return askRisk('Live uses real money. Switch this follow to your live account?', go2); go2(); }; } };
   } };
   S['e-list'] = { draw(p) {
     const f = folOf(p.m); if (!f) return gone;
@@ -710,6 +714,74 @@ const CopyTab = (() => {
         + (rec.length ? '' : '<p class="cs-empty">No results yet.</p>') };
   } };
 
+  // ---------------------------------------------------------------- Settings: account, trading preferences, notifications, privacy and safety, help
+  S.settings = { draw() {
+    const g = G(), f = fl(), allPaused = f.length > 0 && f.every((x) => x.paused);
+    return { sect: 'COPY TRADING · SETTINGS', title: 'Settings', sub: 'How copy trading works for you.',
+      body: tile('set-acct', {}, 'id', 'Account settings', me.ctLinked ? (me.ctScope === 'trading' ? 'cTrader linked, can trade' : 'cTrader linked, read-only') : 'Link cTrader, roles, balance')
+        + tile('set-trade', {}, 'scope', 'Trading preferences', g.symbolsOnly ? `Symbol filter on, ${(g.symbols || []).length} switched on` : 'Symbols, protection, defaults')
+        + tile('alerts', {}, 'bell', 'Notifications', 'Telegram messages')
+        + tile('set-safe', {}, 'shield', 'Privacy and safety', allPaused ? 'All copying is paused' : 'Pause all, confirmations')
+        + tile('set-help', {}, 'flag', 'Help and support', 'Guide, glossary, report a problem') };
+  } };
+  S['set-acct'] = { draw() {
+    const mm = me.master;
+    return { sect: 'SETTINGS', title: 'Account settings', sub: 'Your accounts and roles.',
+      body: row('Linked accounts', me.ctLinked ? (me.ctScope === 'trading' ? 'cTrader linked, can trade' : 'cTrader linked, read-only') : 'Link cTrader to copy trades', '', { go: 'accounts', chev: true })
+        + row('Roles', `Follower ${me.follower ? 'on' : 'off'}, master ${mm ? 'on' : 'off'}`, '', { go: 'roles', chev: true })
+        + row('Hide balance', 'Shows dots instead of the figure, here and in the Combat Station', sw('hb', balHidden())),
+      wire(root) { root.querySelector('[data-f="hb"]').addEventListener('click', (e) => { ls.set('bj_stn_hidebal', e.currentTarget.classList.contains('on') ? '0' : '1'); render(); }); } };
+  } };
+  S['set-trade'] = { draw() {
+    const g = G();
+    return { sect: 'SETTINGS', title: 'Trading preferences', sub: 'What gets copied, and how it starts.',
+      body: row('Symbol filter', g.symbolsOnly ? `${(g.symbols || []).length} switched on` : 'All symbols are copied', '', { go: 'symbols', chev: true })
+        + row('Account protection', guardSum(g), '', { go: 'p-list', p: {}, chev: true })
+        + row('Defaults for new follows', `${KITS[defKit()].name}, ${defMode() === 'auto' ? 'auto-copy' : 'manual copy'}`, '', { go: 'set-defaults', chev: true }) };
+  } };
+  S['set-defaults'] = { draw() {
+    return { sect: 'SETTINGS', title: 'Defaults for new follows', sub: 'Used when you follow someone new. You can still change each one.',
+      body: lab('Risk preset') + seg('kit', Object.entries(KITS).map(([k, K]) => [k, K.name]), defKit(), { wrap: true }) + `<p class="cs-hint">${esc(KITS[defKit()].desc)}</p>`
+        + lab('Copy mode') + seg('mode', [['auto', 'Auto-copy'], ['manual', 'Manual copy']], defMode()) + '<p class="cs-hint">Auto-copy only applies once cTrader is linked with the trading permission. Until then every new follow starts on manual copy.</p>',
+      foot: btn('Save', { id: 'dsave' }),
+      wire(root) { root.querySelector('#dsave').onclick = () => { const v = collect(root); ls.set('cpyDefKit', KITS[v.kit] ? v.kit : 'balanced'); ls.set('cpyDefMode', v.mode === 'manual' ? 'manual' : 'auto'); flash('Saved.'); back(); }; } };
+  } };
+  S['set-safe'] = { draw() {
+    const f = fl(), allPaused = f.length > 0 && f.every((x) => x.paused);
+    return { sect: 'SETTINGS', title: 'Privacy and safety', sub: 'Quick stops and safety prompts.',
+      body: row('Pause all copying', f.length ? 'Stops new copies from every master you follow. Open copies stay open.' : 'You are not following anyone yet.', sw('pa', allPaused))
+        + row('Confirm before auto-copy and live', 'Ask first when you switch to auto-copy or to a live account', sw('cf', ls.get('cpyNoConfirm') !== '1'))
+        + '<p class="cs-hint">To close every open copy at once, use Close all copies under Portfolio, Open copies.</p>',
+      wire(root) {
+        root.querySelector('[data-f="pa"]').addEventListener('click', async (e) => { if (!f.length) return render(); const on = e.currentTarget.classList.contains('on'); if (await call('/api/copy/pause', { paused: !on })) { await loadMe(); } render(); });
+        root.querySelector('[data-f="cf"]').addEventListener('click', (e) => { const on = e.currentTarget.classList.contains('on');
+          if (on) return ask('Turning this off means auto-copy and live accounts switch on without a warning. Turn it off?', () => { ls.set('cpyNoConfirm', '1'); render(); });
+          ls.del('cpyNoConfirm'); render(); });
+      } };
+  } };
+  S['set-help'] = { draw() {
+    const on = (me.engine === 'live' ? 'Live copying is on' : me.engine === 'demo' ? 'Demo copies only' : 'Copying is not switched on yet');
+    return { sect: 'SETTINGS', title: 'Help and support', sub: 'Learn the basics or get a problem looked at.',
+      body: row('How copy trading works', 'Follow, copy, protect, in four steps', '', { go: 'help-how', chev: true })
+        + row('Glossary', 'Master, follower, manual, auto-copy and more', '', { go: 'help-gloss', chev: true })
+        + row('Report a problem', 'Copies a short note with no personal details', '<button type="button" class="cs-chip" id="hrep">Copy</button>')
+        + lab('About') + row('Copy engine', on, '') + row('Your setup', `${me.follower ? 'Follower' : ''}${me.follower && me.master ? ' and ' : ''}${me.master ? 'master' : ''}${me.follower || me.master ? '' : 'No role on yet'}, cTrader ${me.ctLinked ? (me.ctScope === 'trading' ? 'trading' : 'read-only') : 'not linked'}`, ''),
+      wire(root) { root.querySelector('#hrep').onclick = () => {
+        const txt = `Copy trading problem. Engine: ${me.engine}. Follower: ${me.follower ? 'on' : 'off'}. Master: ${me.master ? 'on' : 'off'}. cTrader: ${me.ctLinked ? me.ctScope : 'not linked'}. Following: ${fl().length}. What happened: `;
+        if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => flash('Copied. Paste it into a message to the app owner and add what happened.'), () => flash(txt)); else flash(txt); }; } };
+  } };
+  S['help-how'] = { draw() {
+    const need = (me.demoFirst && me.demoFirst.need) || 0;
+    return { sect: 'HELP', title: 'How copy trading works', sub: 'Four steps.',
+      body: row('1. Discover', 'Open Discover masters. Search, filter by risk and style, and read a master\'s page: results, terms, promised vs delivered and reviews.')
+        + row('2. Follow', 'Pick a risk preset, choose demo or live, and confirm. ' + (need ? `Live unlocks after ${need} closed copies on demo.` : 'Start on demo to practise for free.'))
+        + row('3. Copy', 'Manual copy offers you each trade to accept or skip. Auto-copy places it for you. Both need your own rules to pass first.')
+        + row('4. Protect and review', 'Account protection and each master\'s rules cap your risk. Portfolio shows your open copies, profit and history, and you can pause or close everything.') };
+  } };
+  const GLOSS = [['Master', 'A trader whose trades others can copy.'], ['Follower', 'Someone who copies a master\'s trades.'], ['Manual copy', 'Each trade is offered to you. Nothing is placed until you accept.'], ['Auto-copy', 'Trades are placed on your account by themselves. Needs cTrader linked with the trading permission.'],
+    ['Reverse copy', 'Takes the opposite side of every trade. If the master wins, you lose.'], ['Risk preset', 'A starting set of rules: Conservative, Balanced or Custom.'], ['Account protection', 'Limits for your whole account, such as an equity stop, trade filters and trading hours.'], ['Equity stop', 'Pauses copying when your account falls by a set percentage.'], ['Demo and live', 'Demo uses virtual money. Live uses real money.'], ['Paused', 'A paused follow copies nothing new. Open copies stay open.']];
+  S['help-gloss'] = { draw() { return { sect: 'HELP', title: 'Glossary', sub: 'Plain words for the terms in the app.', body: GLOSS.map(([t, d]) => row(t, d)).join('') }; } };
+
   // ---------------------------------------------------------------- Me
   // ---------------------------------------------------------------- Portfolio: money and positions. Dog tag pair on top, then the tabs that moved here from Home and Profile.
   S.portfolio = { draw() {
@@ -718,24 +790,18 @@ const CopyTab = (() => {
     const rib1 = !linked ? ['NOT LINKED', 'ro'] : trade ? ['TRADING', 'tr'] : ['READ-ONLY', 'ro'];
     const eng = me.engine === 'live' ? 'Live copying on' : me.engine === 'demo' ? 'Demo copies only' : 'Copying not on yet';
     const tags = `<div class="cs-pt"><div class="cs-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb ${rib1[1]}">${rib1[0]}</span>
-        <small class="cs-dt-l">BALANCE</small><div class="cs-big ${bal === null || bal === undefined ? 'mut' : ''}">${bal === null || bal === undefined ? '-' : Number(bal).toFixed(2)}</div><small class="cs-dt-s">${eng}</small></div></div>
+        <small class="cs-dt-l">BALANCE</small><div class="cs-big ${bal === null || bal === undefined ? 'mut' : ''}">${bal === null || bal === undefined ? '-' : balHidden() ? '\u2022\u2022\u2022\u2022\u2022\u2022' : Number(bal).toFixed(2)}</div><small class="cs-dt-s">${eng}</small></div></div>
       <div class="cs-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb ${nf ? 'tr' : 'ro'}">${nf ? `FOLLOWING ${nf}` : 'NO FOLLOWS'}</span>
         <small class="cs-dt-l">COPIED PROFIT</small><div class="cs-big ${copied ? (net >= 0 ? 'up' : 'down') : 'mut'}">${copied ? money(net) : '-'}<small>USD</small></div><small class="cs-dt-s">${copied} closed ${copied === 1 ? 'copy' : 'copies'}</small></div></div></div>`;
     return { sect: 'COPY TRADING · PORTFOLIO', title: 'Portfolio', sub: 'Your money and your copies.',
       body: tags + tile('ops', {}, 'pulse', 'Open copies', 'Copy offers and trades open now', me.pendingOffers ? String(me.pendingOffers) : '')
         + tile('follows', {}, 'users', 'Masters I copy', nf ? `${nf} following, ${nOn} on auto-copy` : 'Nobody yet')
-        + tile('ops-recent', {}, 'check', 'Copy history', 'What was copied, skipped or failed')
-        + tile('accounts', {}, 'link', 'Linked accounts', linked ? (trade ? 'cTrader linked, can trade' : 'cTrader linked, read-only') : 'Link cTrader') };
+        + tile('ops-recent', {}, 'check', 'Copy history', 'What was copied, skipped or failed') };
   } };
   S.me = { draw() {
     const mm = me.master, req = mm ? mm.requests.length : 0, nf = fl().length;
     return { sect: 'COPY TRADING · PROFILE', title: 'Profile', sub: 'Your setup.',
-      body: tile('roles', {}, 'users', 'Roles', `Follower ${me.follower ? 'on' : 'off'}, master ${mm ? 'on' : 'off'}`)
-        + tile('m-hub', {}, 'flag', 'Master profile', mm ? `${mm.followers} follower${mm.followers === 1 ? '' : 's'}` : 'Let others copy you', req ? String(req) : '')
-        + tile('f-hub', {}, 'id', 'Follower profile', me.follower ? (nf ? `Following ${nf}` : 'Not following anyone yet') : 'Copy other masters')
-        + tile('symbols', {}, 'scope', 'Symbol filter', G().symbolsOnly ? `${(G().symbols || []).length} switched on` : 'All symbols are copied')
-        + tile('alerts', {}, 'bell', 'Notifications', 'Telegram messages')
-        + (me.admin ? tile('admin', {}, 'shield', 'Admin', 'How the copy engine is doing') : '') };
+      body: tile('m-hub', {}, 'flag', 'Master profile', mm ? `${mm.followers} follower${mm.followers === 1 ? '' : 's'}` : 'Let others copy you', req ? String(req) : '')        + tile('f-hub', {}, 'id', 'Follower profile', me.follower ? (nf ? `Following ${nf}` : 'Not following anyone yet') : 'Copy other masters') };
   } };
   // Follower profile: the follower's own corner of the Profile. Masters I copy now lives in Portfolio.
   S['f-hub'] = { draw() {
@@ -743,8 +809,7 @@ const CopyTab = (() => {
     if (!me.follower) return { sect: 'COPY TRADING · FOLLOWER PROFILE', title: 'Follower profile', sub: 'Copy the trades of masters you pick.', body: note('Switch the follower role on first. Then you can follow masters and set your own rules for each.'), foot: btn('Switch on the follower role', { id: 'fon' }),
       wire(root) { root.querySelector('#fon').onclick = async () => { if (await setRole('follower', true)) render(); }; } };
     return { sect: 'COPY TRADING · FOLLOWER PROFILE', title: 'Follower profile', sub: nf ? `Following ${nf} master${nf === 1 ? '' : 's'}` : 'Nobody yet.',
-      body: tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following')
-        + tile('symbols', {}, 'scope', 'Symbol filter', G().symbolsOnly ? `${(G().symbols || []).length} switched on` : 'All symbols are copied') };
+      body: tile('discover', {}, 'scope', 'Discover masters', 'See who is worth following') };
   } };
   // Symbols settings: every symbol cTrader offers, grouped by index (asset class) and sub-index (category), with how many are on in each. With "Copy only these symbols" on,
   // a master's trade on any other symbol is skipped (for every master you follow).
@@ -811,7 +876,7 @@ const CopyTab = (() => {
   };
   S.symbols = { load: () => api('/api/copy/symbols'), draw(p, d) {
     const g = G(), on = !!g.symbolsOnly;
-    return { sect: 'COPY TRADING · PROFILE', title: 'Symbol filter', sub: 'Which symbols your account copies.',
+    return { sect: 'COPY TRADING · SETTINGS', title: 'Symbol filter', sub: 'Which symbols your account copies.',
       body: row('Copy only these symbols', 'Off: every symbol a master trades is copied', sw('only', on))
         + symPickerHtml(d),
       foot: btn('Save', { id: 'symsave' }),
@@ -828,13 +893,13 @@ const CopyTab = (() => {
       } };
   } };
   S.accounts = { draw() {
-    return { sect: 'COPY TRADING · PORTFOLIO', title: 'Linked accounts', sub: 'Where trades are placed.', body: '<div id="ctacct"></div><div id="dacct"></div>',
+    return { sect: 'COPY TRADING · SETTINGS', title: 'Linked accounts', sub: 'Where trades are placed.', body: '<div id="ctacct"></div><div id="dacct"></div>',
       wire(root) { CTraderAcct.mount(root.querySelector('#ctacct')); DerivAcct.mount(root.querySelector('#dacct'));
         setTimeout(() => { const a = root.querySelector('#ctacct'), d = root.querySelector('#dacct'); if (a && d && !a.children.length && !d.children.length) a.innerHTML = note('Linking accounts is not switched on for this app yet. The owner sets it up in the server settings.'); }, 2500); } };
   } };
   S.roles = { draw() {
     const mm = me.master;
-    return { sect: 'COPY TRADING · PROFILE', title: 'Roles', sub: 'What do you want to do?',
+    return { sect: 'COPY TRADING · SETTINGS', title: 'Roles', sub: 'What do you want to do?',
       body: row('Follower', 'Copy masters', sw('fol', me.follower)) + row('Master', 'Let others copy you', sw('mas', !!mm)) + note('Trades the app copies for you stay with you, unless you switch on Re-share copied trades under Master profile.', 'ok'),
       wire(root) {
         root.querySelector('[data-f="fol"]').addEventListener('click', (e) => { const on = e.currentTarget.classList.contains('on');
@@ -849,7 +914,7 @@ const CopyTab = (() => {
   const destOf = (chat) => (me.dests || []).find((d) => d.chat === chat);
   S.alerts = { draw() {
     const ds = me.dests || [];
-    return { sect: 'COPY TRADING · PROFILE', title: 'Notifications', sub: 'Telegram messages. Choose what is sent, and where.',
+    return { sect: 'COPY TRADING · SETTINGS', title: 'Notifications', sub: 'Telegram messages. Choose what is sent, and where.',
       body: lab('My Telegram chat') + NOTES.map(([k, n]) => row(n, '', sw('n:' + k, me.notify[k]))).join('')
         + lab('Groups and channels')
         + (ds.length ? ds.map((d) => row(esc(d.title), `${d.type === 'channel' ? 'Channel' : 'Group'}, ${onCount(d.notify)} of ${NOTES.length} on${d.error ? ' &middot; <span class="down">cannot send</span>' : ''}`, '', { go: 'alert-dest', p: { chat: d.chat }, chev: true })).join('') : '<p class="cs-hint">None yet. Add a Telegram group or channel to get the same messages there too.</p>')
