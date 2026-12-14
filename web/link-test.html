@@ -72,6 +72,15 @@
       if (!m.list.length) out.append(card('Asked through ' + m.account + ': answered, but there are no MT5 accounts.'));
       for (const a of m.list) out.append(card([a.login, a.account_type || a.sub_account_type, a.market_type, a.balance != null ? a.balance + ' ' + (a.currency || '') : 'no balance', 'fields: ' + a.fields.join(', ')].filter(Boolean).join('  |  '), a.balance != null ? 'ok' : ''));
     }
+    out.append(head('IB / affiliate lookup'));
+    const af = rep.affiliate || { found: [], fields: {}, errors: [] };
+    if (rep.affiliate === undefined) out.append(card('Not available: the server is running the older link files, deploy the new ones.', 'bad'));
+    else {
+      out.append(card(af.found.length ? 'Deriv returned ' + af.found.length + ' affiliate-looking field(s).' : 'Deriv returned no affiliate, referral or IB field in the account list, wallets, settings or account status.', af.found.length ? 'ok' : 'bad'));
+      for (const f of af.found) out.append(card(f.path + ' = ' + (typeof f.value === 'object' ? JSON.stringify(f.value) : String(f.value))));
+      for (const e of af.errors) out.append(card(e, 'bad'));
+      for (const [k, names] of Object.entries(af.fields)) out.append(card(k + ' fields: ' + names.join(', ')));
+    }
     out.append(head('Accounts listed by Deriv'));
     out.append(raw(rep.accounts));
     if (rep.wallets) { out.append(head('Wallets (payment scope)')); out.append(raw(rep.wallets)); }
