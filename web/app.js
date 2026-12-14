@@ -45,7 +45,7 @@ const subNav = (items, active, pick) => PageNav.set(items, active, pick, { label
 function setTab(t) {
   PageNav.clear(); tab = t; current = null; liveCtx = null; clearInterval(timer); symReturn = null; Station.unmount();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (t === 'guide' ? 'barracks' : t)));
-  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(symBack); tg.BackButton.offClick(alBackH); tg.BackButton.hide(); }   // symBack must come off too, or it stays on the Back button after a symbol page and fires on every later Back
+  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(symBack); tg.BackButton.offClick(alBackH); tg.BackButton.offClick(rkBackH); tg.BackButton.hide(); }   // symBack must come off too, or it stays on the Back button after a symbol page and fires on every later Back
   Radar.unmount();
   ({ symbols: renderSymbols, alerts: renderAlerts, guide: renderGuide, copy: renderCopyOps, barracks: renderBarracks, rank: renderRank })[t]();
 }

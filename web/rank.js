@@ -679,14 +679,22 @@ const LADTABS = [
   ['army', 'Army rank', ICON.army], ['navy', 'Navy rank', ICON.navy], ['air', 'Air Force rank', ICON.air],
 ];
 // Rank opens on four dog tags (Service record, Missions, Medals, Rank ladder). Each opens its page with a Back to the tags; the bottom bar keeps the main menu.
+// Telegram's own Back button on the Rank pages: it presses the Back button of whatever screen is open (a Rank page, a mission, an exam, a drill, CONQUEST).
+function rkBackH() {
+  if (tab !== 'rank') return;
+  const b = view.querySelector('.back');
+  if (b) b.click(); else if (rkSub) { rkSub = null; balPage = false; renderRank(); }
+}
 function rkHome() {
   PageNav.clear();
+  if (tg) { tg.BackButton.offClick(rkBackH); tg.BackButton.hide(); }   // on the four tags there is nothing to go back to
   const T = [['rank', 'Service record', 'Rank, XP and callsign', '#8FD14F'], ['missions', 'Missions', 'Drills, exams and CONQUEST', '#E3C16A'], ['medals', 'Medals', 'What you have earned', '#6FA8DC'], ['ladder', 'Rank ladder', 'Every rank of every service', '#B28DDB']];
   view.innerHTML = `<h3 class="ctr" style="margin-top:0">Rank</h3><p class="small">Pick a page.</p><div class="cs-tgs pa-tgs">${T.map(([k, name, sub, col]) => `<button type="button" class="cs-tg" style="--c:${col}" data-rk="${k}"><i class="cs-tg-hole"></i><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${SUBTABS.find(x => x[0] === k)[2]}</svg></span><b>${name}</b><small>${sub}</small></span></button>`).join('')}</div>`;
   view.querySelectorAll('[data-rk]').forEach(b => b.onclick = () => { rkSub = b.dataset.rk; balPage = false; renderRank(); });
 }
 async function renderRank() {
   if (!rkSub) { if (tab === 'rank') rkHome(); return; }
+  if (tg && tab === 'rank') { tg.BackButton.offClick(rkBackH); tg.BackButton.onClick(rkBackH); tg.BackButton.show(); }   // stays on through the mission screens, which all have their own Back button
   const s = await rk(), i = rankOf(s), L = ladder(s), nx = L[i + 1], cur = L[i][1], br = BRANCHES[s.branch];
   const nxName = nx ? (i === 0 && !s.branch ? 'your service rank' : rankName(i + 1, s)) : '';
   const held = i < rankIdx(s.xp, s), gate = GATES[i] && !GATES[i].ok(s) ? GATES[i] : null;      // held: enough XP, but the requirement is still open
