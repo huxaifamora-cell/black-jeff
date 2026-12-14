@@ -736,9 +736,9 @@ function renderCopyOps() {
   // The Terminal page comes first: two doors, Cockpit and Copy trading. Nothing opens until the person picks one (termSub is null here).
   if (!termSub) {
     CopyTab.unmount(); Station.unmount(); PageNav.clear();
-    const door = ([k, name, ic], desc) => `<button class="cs-tile" data-k="${k}"><span class="cs-ib"><span><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span></span><span class="cs-tx"><b>${name}</b><span>${desc}</span></span><svg class="cs-i cs-ch" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`;
-    view.innerHTML = `<div class="cs-wrap"><div class="cs"><h2 class="cs-t1">Terminal</h2><p class="cs-t2">Pick your post.</p>${door(TERM_SUBS[0], 'Your own trades from the bot')}${door(TERM_SUBS[1], 'Masters and followers')}</div></div>`;
-    view.querySelectorAll('.cs-tile').forEach(b => b.onclick = () => { termSub = b.dataset.k; renderCopyOps(); });
+    const door = ([k, name, ic], desc, col) => `<button type="button" class="cs-tg" style="--c:${col}" data-k="${k}"><i class="cs-tg-hole"></i><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span><b>${name}</b><small>${desc}</small></span></button>`;      // one dog tag per menu, the same metal as the Copy Trading tags
+    view.innerHTML = `<div class="cs-wrap"><div class="cs"><h2 class="cs-t1">Terminal</h2><p class="cs-t2">Pick your post.</p><div class="cs-tgs">${door(TERM_SUBS[0], 'Your own trades from the bot', '#8FD14F')}${door(TERM_SUBS[1], 'Masters and followers', '#E3C16A')}</div></div></div>`;
+    view.querySelectorAll('.cs-tg').forEach(b => b.onclick = () => { termSub = b.dataset.k; renderCopyOps(); });
     return;
   }
   // Copy trading / Cockpit sit on the bottom bar. Inside the station, its own four tabs take over (its first button comes back to the Terminal page).
