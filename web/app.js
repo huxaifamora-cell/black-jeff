@@ -777,19 +777,10 @@ function renderCopyOps() {
   if (termSub === 'station') Station.mount(host);
   else CopyTab.mount(host, { onExit: () => { termSub = null; renderCopyOps(); } });   // going back from the Copy home returns to the Terminal page
 }
-// Barracks: its three doors on the bottom bar (the two Telegram links open Telegram; Field Guide is a page here)
-function barNav(active) {
-  if (tab !== 'barracks' && tab !== 'guide') return;
-  const L = bLinks || {}, items = [];
-  if (L.channel) items.push(['channel', 'Command Post', BARRACKS_ICON.channel]);
-  if (L.group) items.push(['group', 'Mess Hall', BARRACKS_ICON.group]);
-  items.push(['guide', 'Field Guide', BAR_GUIDE_ICON]);
-  subNav(items, active, k => { if (k === 'guide') { if (tab !== 'guide') setTab('guide'); return; } const u = L[k]; tg && tg.openTelegramLink ? tg.openTelegramLink(u) : window.open(u, '_blank'); });
-}
+// Barracks opens on three dog tags (Command Post and Mess Hall open Telegram, Field Guide is a page here). The Field Guide has an on-screen Back to the tags; the bottom bar keeps the main menu.
 async function renderBarracks() {
   view.innerHTML = '<p class="mut">Loading...</p>';
   if (!bLinks) { try { bLinks = (await api('/api/me')).links || {}; } catch { bLinks = {}; } }
-  barNav('');
   const links = bLinks, ico = (d) => `<svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const tile = (k, icon, name, desc, col, badge = '') => `<button type="button" class="cs-tg" style="--c:${col}" data-k="${k}"><i class="cs-tg-hole"></i>${badge ? `<em class="cs-tg-bdg" data-bdg="${k}">${badge}</em>` : ''}<span class="cs-tg-in"><span class="cs-tg-ic">${ico(icon)}</span><b>${name}</b><small>${desc}</small></span></button>`;      // one dog tag per door, the same metal as the Terminal and Copy Trading tags
   view.innerHTML = `<div class="cs-wrap"><div class="cs"><h2 class="cs-t1">Barracks</h2><p class="cs-t2">Where to, soldier?</p>
@@ -802,8 +793,8 @@ async function renderBarracks() {
 }
 // ------------------------------------------------------------ study guide
 function renderGuide() {
-  barNav('guide');
-  view.innerHTML = `<div class="row"><button class="btn" id="pdf">Download the PDF</button><button class="btn" id="qz">Proficiency Exam</button></div><div id="gprog" class="gprog"></div><iframe src="/static/guide.html" title="SORK study guide"></iframe>`;
+  view.innerHTML = `<div class="row"><button class="back" id="barBack">&#8249; Barracks</button></div><div class="row"><button class="btn" id="pdf">Download the PDF</button><button class="btn" id="qz">Proficiency Exam</button></div><div id="gprog" class="gprog"></div><iframe src="/static/guide.html" title="SORK study guide" style="height:calc(100vh - 300px)"></iframe>`;
+  document.getElementById('barBack').onclick = () => setTab('barracks');
   document.getElementById('pdf').onclick = () => {
     const u = location.origin + '/static/SORK_Trading_Concept_Study_Guide.pdf';
     tg ? tg.openLink(u) : window.open(u, '_blank');
