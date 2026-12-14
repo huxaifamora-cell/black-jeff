@@ -799,9 +799,9 @@ const CopyTab = (() => {
       <div class="cs-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb ${nf ? 'tr' : 'ro'}">${nf ? `FOLLOWING ${nf}` : 'NO FOLLOWS'}</span>
         <small class="cs-dt-l">COPIED PROFIT</small><div class="cs-big ${copied ? (net >= 0 ? 'up' : 'down') : 'mut'}">${copied ? money(net) : '-'}<small>USD</small></div><small class="cs-dt-s">${copied} closed ${copied === 1 ? 'copy' : 'copies'}</small></div></div></div>`;
     return { sect: 'COPY TRADING · PORTFOLIO', title: 'Portfolio', sub: 'Your money and your copies.',
-      body: tags + tile('ops', {}, 'pulse', 'Open copies', 'Copy offers and trades open now', me.pendingOffers ? String(me.pendingOffers) : '')
-        + tile('follows', {}, 'users', 'Masters I copy', nf ? `${nf} following, ${nOn} on auto-copy` : 'Nobody yet')
-        + tile('ops-recent', {}, 'check', 'Copy history', 'What was copied, skipped or failed') };
+      body: tags + tagsOf((tg) => tg('ops', {}, 'pulse', 'Open copies', 'Copy offers and trades open now', me.pendingOffers ? String(me.pendingOffers) : '')      // the three doors are dog tags on chains, like Profile and Settings
+        + tg('follows', {}, 'users', 'Masters I copy', nf ? `${nf} following, ${nOn} on auto-copy` : 'Nobody yet')
+        + tg('ops-recent', {}, 'check', 'Copy history', 'What was copied, skipped or failed')) };
   } };
   S.me = { draw() {
     const mm = me.master, req = mm ? mm.requests.length : 0, nf = fl().length;
