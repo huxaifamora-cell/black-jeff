@@ -867,3 +867,11 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 button.ot{cursor:pointer;-webkit-tap-highlight-color:transparent}
 button.ot:active{background:color-mix(in srgb,var(--c) 50%,var(--inner))}
 button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:inset 0 -3px 0 var(--gold)}
+
+/* Ops tiles carry the plain name (no element symbol): the name is the coloured title, the value sits under it */
+.ot small{order:0;font:700 12px var(--head);letter-spacing:1.5px;color:var(--c)}
+.ot.big small{font-size:15px;letter-spacing:2px}
+.ot b{margin-top:2px}
+@keyframes otb{0%,49%{background:color-mix(in srgb,var(--c) 60%,var(--inner));box-shadow:0 0 14px var(--c)}50%,100%{background:color-mix(in srgb,var(--c) 8%,var(--inner));box-shadow:none}}
+@media (prefers-reduced-motion:no-preference){.ot.blink{animation:otb 1.2s steps(1,end) infinite}}
+@media (prefers-reduced-motion:reduce){.ot.blink{box-shadow:0 0 10px var(--c)}}

@@ -17,7 +17,7 @@ const Station = (() => {
 
   // ---- state (kept while the person moves between tabs and to the SORK page and back)
   let host = null, st = null, tabk = 'arsenal', scr = null, env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo', acct = '';
-  let list = null, listKey = '', ins = null, tk = null, ops = null, opsTab = 'positions', histTab = 'copied', hist = null, ed = null, prof = null, intel = null, itf = ls.get('bj_stn_tf') || 'h1';
+  let list = null, listKey = '', ins = null, tk = null, ops = null, opsTab = 'positions', histTab = 'copied', posTab = 'mine', hist = null, ed = null, prof = null, intel = null, itf = ls.get('bj_stn_tf') || 'h1';
   let q = '', grp = 'all', sub = 'all', allSel = false, opSel = null, opAll = false, quotes = {}, timer = null, seq = 0, queue = null, flashMsg = '', picking = false;
   let favs = []; try { favs = JSON.parse(ls.get('bj_stn_fav') || '[]').filter(Number.isInteger); } catch { favs = []; }
 
@@ -485,18 +485,18 @@ const Station = (() => {
   // opsTable: the Ops header as a periodic table. Every stat is an element tile (number, symbol, value, name) painted like the Arsenal hexes: its own colour from the HXC palette at a 22% fill with a solid outline. Positions, Orders and History are tiles too.
   const opsTable = (o) => {
     const a = acctRow(), live = env === 'live', many = ((st && st.accounts) || []).filter((x) => x.live === live);
-    const tile = (n, sym, val, name, col, extra, tag, attrs) => `<${tag || 'div'} class=\"ot${extra ? ' ' + extra : ''}\" style=\"--c:${col}\" ${attrs || ''}><i>${n}</i><em>${sym}</em>${val}<small>${name}</small></${tag || 'div'}>`;
-    const tab = (n, k, sym, val, name, col) => tile(n, sym, `<b>${val}</b>`, name, col, opsTab === k ? 'on' : '', 'button', `data-os=\"${k}\" aria-pressed=\"${opsTab === k}\"`);
+    const tile = (n, val, name, col, extra, tag, attrs) => `<${tag || 'div'} class=\"ot${extra ? ' ' + extra : ''}\" style=\"--c:${col}\" ${attrs || ''}><i>${n}</i><small>${name}</small>${val}</${tag || 'div'}>`;
+    const tab = (n, k, val, name, col, blink) => tile(n, `<b>${val}</b>`, name, col, (opsTab === k ? 'on' : '') + (blink ? ' blink' : ''), 'button', `data-os=\"${k}\" aria-pressed=\"${opsTab === k}\"`);
     const sel = many.length > 1 ? `<select id=\"stAcctSel\" aria-label=\"Account\">${many.map((x) => `<option value=\"${x.id}\"${String(x.id) === String(acct || (a && a.id)) ? ' selected' : ''}>${esc(x.login)}</option>`).join('')}</select>` : '';
     return `<div class=\"ot-grid\">`
-      + tile('01', 'Bl', `<b>${a && a.balance !== undefined ? plain(a.balance) : '-'}</b>`, 'BALANCE' + (a && a.currency ? ' &middot; ' + esc(a.currency) : ''), HXC[0], 'big')
-      + tile('02', live ? 'Li' : 'De', `<b>${a ? esc(a.login) : '-'}</b>${sel}`, (live ? 'LIVE' : 'DEMO') + ' &middot; ' + esc((a && a.broker) || 'cTrader'), live ? HXC[2] : HXC[1], 'wide')
-      + tile('03', 'Pl', `<b class=\"${cls(o.pnl)}\" id=\"opPl\">${money(o.pnl)}</b>`, 'FLOATING P/L', HXC[3])
-      + tile('04', 'Mg', `<b>${plain(o.margin)}</b>`, 'MARGIN USED', HXC[5])
-      + tile('05', 'Op', `<b>${o.positions.length}</b><span class=\"st-lamps\" id=\"opLamps\">${o.positions.map((p) => `<i class=\"${p.pnl >= 0 ? 'u' : 'd'}\"></i>`).join('')}</span>`, 'OPEN', HXC[4])
-      + tab('06', 'positions', 'Ps', o.positions.length, 'POSITIONS', HXC[6])
-      + tab('07', 'orders', 'Or', o.orders.length, 'ORDERS', HXC[8])
-      + tab('08', 'history', 'Hi', '7D', 'HISTORY', HXC[2])
+      + tile('01', `<b>${a && a.balance !== undefined ? plain(a.balance) : '-'}</b>`, 'BALANCE' + (a && a.currency ? ' &middot; ' + esc(a.currency) : ''), HXC[0], 'big')
+      + tile('02', `<b>${a ? esc(a.login) : '-'}</b>${sel}`, (live ? 'LIVE' : 'DEMO') + ' &middot; ' + esc((a && a.broker) || 'cTrader'), live ? HXC[2] : HXC[1], 'wide')
+      + tile('03', `<b class=\"${cls(o.pnl)}\" id=\"opPl\">${money(o.pnl)}</b>`, 'FLOATING P/L', HXC[3])
+      + tile('04', `<b>${plain(o.margin)}</b>`, 'MARGIN USED', HXC[5])
+      + tile('05', `<b>${o.positions.length}</b><span class=\"st-lamps\" id=\"opLamps\">${o.positions.map((p) => `<i class=\"${p.pnl >= 0 ? 'u' : 'd'}\"></i>`).join('')}</span>`, 'OPEN', HXC[4])
+      + tab('06', 'positions', o.positions.length, 'POSITIONS', HXC[6], o.positions.length > 0)
+      + tab('07', 'orders', o.orders.length, 'ORDERS', HXC[8])
+      + tab('08', 'history', '7D', 'HISTORY', HXC[2])
       + `</div>${live ? `<p class=\"st-warn\">${st && st.mode === 'live' ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>` : ''}`;
   };
   async function drawOps(my) {
@@ -506,12 +506,17 @@ const Station = (() => {
       if (!alive() || tabk !== 'operations') return;
       const o = ops;
       let inner = '';
-      if (opsTab === 'positions') inner = o.positions.length ? (() => { const cp = o.positions.filter((p) => p.copied), me = o.positions.filter((p) => !p.copied);
-        return secHtml('COPIED TRADES', gGrid(cp, 'pos', detPos), cp.some((p) => p.pnl !== null) ? sumPl(cp) : null, 'No copied trades open.', cp.length) + secHtml('MY TRADES', gGrid(me, 'pos', detPos), me.some((p) => p.pnl !== null) ? sumPl(me) : null, 'No personal trades open.', me.length); })()
-        + (o.positions.length > 1 ? (opAll ? `<div class="row st-allrow"><button class="btn sm danger" id="opAll">CONFIRM: CLOSE ALL ${o.positions.length}</button><button class="btn sm ghost" id="opCover">COVER</button></div>` : '<div class="row st-allrow"><button class="btn sm st-guard" id="opLift">CLOSE ALL POSITIONS: LIFT GUARD</button></div>') : '') : '<p class="mut">No open positions.</p>';
+      if (opsTab === 'positions') inner = (() => {
+        const cp = o.positions.filter((p) => p.copied), me = o.positions.filter((p) => !p.copied), copied = posTab === 'copied', xs = copied ? cp : me;
+        const ptab = (k, t, n) => `<button data-pt=\"${k}\" class=\"${posTab === k ? 'on' : ''}\" aria-pressed=\"${posTab === k}\">${t} <span>${n}</span></button>`;
+        return `<div class=\"pills st-subs\">${ptab('mine', 'MY TRADES', me.length)}${ptab('copied', 'COPIED TRADES', cp.length)}</div>`
+          + (xs.length ? '<p class=\"small st-key\">needle = live price &middot; left end = stop loss &middot; right end = take profit &middot; white tick = entry &middot; tap a gauge</p>' : '')
+          + secHtml(copied ? 'COPIED TRADES' : 'MY TRADES', gGrid(xs, 'pos', detPos), xs.some((p) => p.pnl !== null) ? sumPl(xs) : null, copied ? 'No copied trades open.' : 'No personal trades open.', xs.length)
+          + (o.positions.length > 1 ? (opAll ? `<div class=\"row st-allrow\"><button class=\"btn sm danger\" id=\"opAll\">CONFIRM: CLOSE ALL ${o.positions.length}</button><button class=\"btn sm ghost\" id=\"opCover\">COVER</button></div>` : '<div class=\"row st-allrow\"><button class=\"btn sm st-guard\" id=\"opLift\">CLOSE ALL POSITIONS: LIFT GUARD</button></div>') : '');
+      })();
       else if (opsTab === 'orders') inner = o.orders.length ? gGrid(o.orders, 'ord', detOrd) : '<p class="mut">No pending orders.</p>';
       else inner = hist ? histHtml() : '<p class="mut">Loading...</p>';
-      body().innerHTML = `${opsTable(o)}${opsTab === 'positions' && o.positions.length ? '<p class="small st-key">needle = live price &middot; left end = stop loss &middot; right end = take profit &middot; white tick = entry &middot; tap a gauge</p>' : ''}${inner}`;
+      body().innerHTML = `${opsTable(o)}${inner}`;
       sigOf = ops.positions.map((p) => p.id + '|' + p.sl + '|' + p.tp + '|' + p.lots).join(',') + '#' + ops.orders.map((x) => x.id + '|' + x.price + '|' + x.sl + '|' + x.tp).join(',');
       wireOps(paint); wireAcctSel(document.getElementById('stAcctSel')); swing();
     };
@@ -527,6 +532,7 @@ const Station = (() => {
     let sigOf = '';
     const wireOps = (repaint) => {
       body().querySelectorAll('[data-os]').forEach((b) => b.onclick = async () => { opsTab = b.dataset.os; ed = null; opSel = null; opAll = false; repaint(); if (opsTab === 'history' && !hist) { try { hist = await get('history'); } catch (e) { hist = { trades: [], total: 0 }; tell(e.message); } repaint(); } });
+      body().querySelectorAll('[data-pt]').forEach((b) => b.onclick = () => { posTab = b.dataset.pt; ed = null; opSel = null; opAll = false; repaint(); });
       body().querySelectorAll('[data-ht]').forEach((b) => b.onclick = () => { histTab = b.dataset.ht; repaint(); });
       body().querySelectorAll('.st-gc[data-gid]:not([data-gid=""])').forEach((c) => { const t = () => { opSel = isSel(c.dataset.gid) ? null : c.dataset.gid; ed = null; repaint(); }; c.onclick = t; c.onkeydown = (e) => { if (e.key === 'Enter') t(); }; });
       body().querySelectorAll('[data-act]').forEach((b) => b.onclick = () => {
