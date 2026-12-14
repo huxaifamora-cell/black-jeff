@@ -173,7 +173,10 @@ const SNAV = [
 const KSUB = [['K', 'Key level'], ['QML', 'QML'], ['ADV', 'ADV']];             // QML and ADV live under the Key level menu
 const inMenu = (a, c) => c === 'K' ? KSUB.some(x => x[0] === a.concept) : a.concept === c;
 const inView = (a, c) => c === 'K' ? a.concept === kSub : a.concept === c;
-const snavHtml = (list, cur) => `<div class="snav">${SNAV.map(([c, name, ic]) => `<button data-sc="${c}" class="${c === cur ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic}"/></svg><span>${name}</span><em>${list.filter(a => inMenu(a, c)).length}</em></button>`).join('')}</div>`
+// Alerts page: a menu button made as a dog tag (hole, chain, stamp line), the same metal as the Combat Station tags. Badge = number of alerts (or of switches on).
+const TAG_COL = ['#8FD14F', '#E3C16A', '#8DC3FF', '#E08A6A', '#B9A3E3'];
+const alTag = (attr, val, on, ic, name, n, sub, i) => `<button type="button" class="cs-tg${on ? ' on' : ''}${n ? ' has' : ''}" style="--c:${TAG_COL[i % TAG_COL.length]}" ${attr}="${esc(val)}"><i class="cs-tg-hole"></i><em class="cs-tg-bdg">${n}</em><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ic}"/></svg></span><b>${name}</b><small>${sub}</small></span></button>`;
+const snavHtml = (list, cur, tags) => (tags ? `<div class="cs-tgs pa-tgs">${SNAV.map(([c, name, ic], i) => { const n = list.filter(a => inMenu(a, c)).length; return alTag('data-sc', c, c === cur, ic, name, n, `${n} alert${n === 1 ? '' : 's'}`, i); }).join('')}</div>` : `<div class="snav">${SNAV.map(([c, name, ic]) => `<button data-sc="${c}" class="${c === cur ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic}"/></svg><span>${name}</span><em>${list.filter(a => inMenu(a, c)).length}</em></button>`).join('')}</div>`)
   + (cur === 'K' ? `<div class="pills ksub">${KSUB.map(([c, name]) => `<button data-ks="${c}" class="${c === kSub ? 'on' : ''}">${name} <span>${list.filter(a => a.concept === c).length}</span></button>`).join('')}</div>` : '');
 function symAlerts(alerts) {
   const cur = symConcept || (SNAV.find(x => alerts.some(a => inMenu(a, x[0])))?.[0]) || 'S';
@@ -644,20 +647,20 @@ async function renderPrivateAlerts(me, types) {
   const inG = g => types.filter(t => t.group === g), nOn = g => inG(g).filter(t => on.has(t.id)).length;
   const count = () => {
     const n = document.getElementById('paN'); if (n) n.textContent = on.size ? ` \u00B7 ${on.size} on` : ' \u00B7 all off';
-    view.querySelectorAll('#paNav button').forEach(b => { const c = nOn(b.dataset.pg); b.querySelector('em').textContent = c; b.classList.toggle('has', c > 0); });
+    view.querySelectorAll('#paNav button').forEach(b => { const g = b.dataset.pg, c = nOn(g); b.querySelector('em').textContent = c; b.querySelector('small').textContent = `${c} of ${inG(g).length} on`; b.classList.toggle('has', c > 0); });
   };
   const symCount = () => { const n = document.getElementById('psN'); if (n) n.textContent = `${pick.filter(s => !off.has(s.id)).length} of ${pick.length} on`; };
   const symRows = q => pick.filter(s => symHit(q, s.id, s.short, s.name))
     .map(s => `<label class="prow"><input type="checkbox" class="ps" value="${esc(s.id)}" ${off.has(s.id) ? '' : 'checked'}><span>${esc(s.short)}</span></label>`).join('') || '<p class="mut small">No symbol found.</p>';
-  const body = () => `<div class="card"><h4>${esc(PA_NAME[paGroup] || paGroup)}</h4><div class="row"><button class="chip" data-g="${esc(paGroup)}" data-v="1">All on</button><button class="chip" data-g="${esc(paGroup)}" data-v="0">All off</button></div>` +
-    `<div class="lockgrid">${inG(paGroup).map(t => `<label class="tbox"><span class="lbl">${esc(t.label)}</span><input type="checkbox" class="pa" value="${esc(t.id)}" ${on.has(t.id) ? 'checked' : ''}><span class="lsw" aria-hidden="true"><i></i></span></label>`).join('')}</div></div>`;   // same switch boxes as ALERTS > General, but these can be turned on and off
+  const body = () => `<div class="cs-dt pa-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb tr">${esc(PA_NAME[paGroup] || paGroup)}</span><div class="row"><button class="chip" data-g="${esc(paGroup)}" data-v="1">All on</button><button class="chip" data-g="${esc(paGroup)}" data-v="0">All off</button></div>` +
+    `<div class="lockgrid">${inG(paGroup).map(t => `<label class="tbox"><span class="lbl">${esc(t.label)}</span><input type="checkbox" class="pa" value="${esc(t.id)}" ${on.has(t.id) ? 'checked' : ''}><span class="lsw" aria-hidden="true"><i></i></span></label>`).join('')}</div></div></div>`;   // same switch boxes as ALERTS > General, but these can be turned on and off
   view.innerHTML = alTabs() + `<h3 style="margin-top:0">Private alerts<span id="paN"></span></h3>` +
     `<p class="small">Switch on the alerts you want as private messages from the bot. They are all off until you turn them on. General alerts (channel and group) are not affected.</p>` +
     `<div class="row"><button class="btn" id="paOff">Turn all off</button></div>` +
-    `<div class="snav" id="paNav">${PA_SNAV.filter(x => groups.includes(x[0])).map(([c, name, ic]) => `<button data-pg="${c}" class="${c === paGroup ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic}"/></svg><span>${name}</span><em></em></button>`).join('')}</div>` +
+    `<div class="cs-tgs pa-tgs" id="paNav">${PA_SNAV.filter(x => groups.includes(x[0])).map(([c, name, ic], i) => alTag('data-pg', c, c === paGroup, ic, name, nOn(c), `${nOn(c)} of ${inG(c).length} on`, i)).join('')}</div>` +
     `<div id="paBody">${body()}</div>` +
-    (pick.length ? `<div class="card"><h4>Symbols &middot; <span id="psN"></span></h4><p class="small">All symbols are on by default. Switch off the symbols you do not want private alerts for. Your switched-on alerts above apply to the symbols that stay on.</p>` +
-      `<div class="row"><button class="chip" id="psOn">All on</button><button class="chip" id="psOff">All off</button></div>${searchBox('psSearch', '', 'Search symbols (e.g. V75, 100 1s)')}<div class="plist" id="psList">${symRows('')}</div></div>` : '') +
+    (pick.length ? `<div class="cs-dt pa-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb ro">Symbols &middot; <span id="psN"></span></span><p class="small">All symbols are on by default. Switch off the symbols you do not want private alerts for. Your switched-on alerts above apply to the symbols that stay on.</p>` +
+      `<div class="row"><button class="chip" id="psOn">All on</button><button class="chip" id="psOff">All off</button></div>${searchBox('psSearch', '', 'Search symbols (e.g. V75, 100 1s)')}<div class="plist" id="psList">${symRows('')}</div></div></div>` : '') +
     (me.muted.length ? `<p class="small">Muted symbols: ${me.muted.map(esc).join(', ')} <button class="chip" id="unmute">Unmute all</button></p>` : '');
   const bindBody = () => {
     view.querySelectorAll('.pa').forEach(cb => cb.onchange = async () => { cb.checked ? on.add(cb.value) : on.delete(cb.value); count(); await save(); });
@@ -680,7 +683,7 @@ async function renderPrivateAlerts(me, types) {
   const um = document.getElementById('unmute'); if (um) um.onclick = async () => { await api('/api/me/settings', { method: 'POST', body: JSON.stringify({ muted: [] }) }); renderAlerts(); };
 }
 // General alerts: the fixed list as switches that are always ON and cannot be changed (nothing to tap), at the bottom of the page.
-const generalTypesHtml = types => types.length ? `<div class="card"><h4>Sent to channel and group</h4><p class="small">These always go out and cannot be switched off.</p><div class="lockgrid">${types.map(t => `<div class="lockbox" role="switch" aria-checked="true" aria-disabled="true" title="Always on"><span class="lbl">${esc(t.label)}</span><span class="lsw" aria-hidden="true"><i></i></span></div>`).join('')}</div></div>` : '';
+const generalTypesHtml = types => types.length ? `<div class="cs-dt pa-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb tr">Sent to channel and group</span><p class="small">These always go out and cannot be switched off.</p><div class="lockgrid">${types.map(t => `<div class="lockbox" role="switch" aria-checked="true" aria-disabled="true" title="Always on"><span class="lbl">${esc(t.label)}</span><span class="lsw" aria-hidden="true"><i></i></span></div>`).join('')}</div></div></div>` : '';
 async function renderAlerts() {
   const SHOWN = 40;
   view.innerHTML = '<p class="mut">Loading...</p>';
@@ -693,13 +696,13 @@ async function renderAlerts() {
       const xp = await alertBadges(a2);   // opened / XP earned / XP to claim, shown on each alert row
       let html = '', day = '';
       a2.forEach(a => { const d = dayLabel(a.ts); if (d !== day) { day = d; html += `<div class="grp">${d}</div>`; } html += alertHtml(a, true, xp); });
-      return { n: a2.length, html: a2.length ? `<div class="alist">${html}</div>` : `<p class="mut">${alQuery.trim() ? `No alerts for "${esc(alQuery.trim())}"${concept ? ' in this menu' : ''}.` : 'No alerts yet. They appear when a SORK concept becomes valid.'}</p>` };
+      return { n: a2.length, html: a2.length ? `<div class="alist dtl">${html}</div>` : `<p class="mut">${alQuery.trim() ? `No alerts for "${esc(alQuery.trim())}"${concept ? ' in this menu' : ''}.` : 'No alerts yet. They appear when a SORK concept becomes valid.'}</p>` };
     };
     const first = await build();
     const last = alerts[0], lastHtml = last ? `<div class="latest"><span>LATEST</span><span style="flex:1">${esc(last.title)}</span><span class="mut">${T(last.ts)}</span></div>` : '';
-    view.innerHTML = `${alTabs()}<h3 style="margin-top:0">General alerts<span id="alN">${first.n ? ` &middot; ${first.n}` : ''}</span></h3><p class="small">These are the public alerts the bot posts to the Telegram channel and group, the same for everyone there. For alerts sent only to you, use the Private tab.</p>${lastHtml}${searchBox('alSearch', alQuery, 'Search alerts by symbol (e.g. V75, 100 1s)')}${snavHtml(alerts, concept)}` +
+    view.innerHTML = `${alTabs()}<h3 style="margin-top:0">General alerts<span id="alN">${first.n ? ` &middot; ${first.n}` : ''}</span></h3><p class="small">These are the public alerts the bot posts to the Telegram channel and group, the same for everyone there. For alerts sent only to you, use the Private tab.</p>${lastHtml}${searchBox('alSearch', alQuery, 'Search alerts by symbol (e.g. V75, 100 1s)')}${snavHtml(alerts, concept, true)}` +
       `<div id="alList">${first.html}</div>` + generalTypesHtml(general_types || []);   // the fixed General list sits at the bottom of the page
-    view.querySelectorAll('.snav button').forEach(b => b.onclick = () => { concept = concept === b.dataset.sc ? '' : b.dataset.sc; renderAlerts(); });
+    view.querySelectorAll('.snav button, .pa-tgs button[data-sc]').forEach(b => b.onclick = () => { concept = concept === b.dataset.sc ? '' : b.dataset.sc; renderAlerts(); });
     view.querySelectorAll('.ksub button').forEach(b => b.onclick = () => { kSub = b.dataset.ks; renderAlerts(); });   // tap the active menu again to see every alert
     view.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openSymbol(b.dataset.open));
     let alT; document.getElementById('alSearch').oninput = e => {   // only the alert list is redrawn, so the keyboard stays open

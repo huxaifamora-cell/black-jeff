@@ -187,7 +187,7 @@ main{max-width:760px;margin:0 auto}
 :root{--plate:rgba(12,17,9,.84);--card:rgba(20,28,15,.88)}
 html{background:var(--camo) 0 0/200px 160px repeat,var(--bg)}
 body{background:none}
-main > :where(:not(canvas,iframe,.scope,.chartbox,.card,.rrow,.alert,.sym,.alist,.latest,.xpbar)){background:var(--plate);border:1px solid var(--edge);padding:8px 12px}
+main > :where(:not(canvas,iframe,.scope,.chartbox,.card,.rrow,.alert,.sym,.alist,.latest,.xpbar,.cs-tgs,.cs-dt)){background:var(--plate);border:1px solid var(--edge);padding:8px 12px}
 main > :where(h3,p,.small){width:fit-content;max-width:100%}
 main > div:empty{display:none}
 main > details.more>summary{margin:0}
@@ -941,3 +941,36 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .cs-dt .cs-chip{padding:9px 12px;font-size:13px}
 .cs-dt .cs-pw{justify-self:end}
 .cs-dt .cs-btn.ghost{margin-top:10px}
+
+/* Alerts page (General and Private): the dog tag concept. Every alert is a tag strung on one chain, the menus are tags, the switch cards are tags. Same metal as the Combat Station and Copy Trading tags. */
+.alist.dtl{position:relative;background:none;border:0;padding:6px 0 0}
+.alist.dtl:before{content:"";position:absolute;left:28px;top:0;bottom:6px;width:3px;margin-left:-1.5px;background:repeating-linear-gradient(180deg,var(--hint) 0 2px,transparent 2px 5.5px);border-radius:2px}
+.dtl .grp{position:relative;display:inline-block;margin:10px 0 12px 46px;padding:3px 10px;background:var(--plate);border:1px solid var(--edge);font-size:12px}
+.dtl .arow{position:relative;margin:0 0 12px 8px;background:var(--edge);border:2px solid var(--hint);border-radius:22px;box-shadow:inset 0 1px 0 #ffffff1f,inset 0 -3px 8px #0006,0 4px 10px #0006;transform:rotate(-.5deg);transform-origin:20px 28px;-webkit-tap-highlight-color:transparent}
+.dtl .arow:nth-of-type(even){transform:rotate(.5deg)}
+.dtl .arow:last-child{border-bottom:2px solid var(--hint)}
+.dtl .arow:before{content:"";position:absolute;left:14px;top:22px;width:12px;height:12px;border-radius:50%;background:var(--inner);border:1.5px solid var(--hint);box-shadow:inset 0 1px 2px #000a}
+.dtl .arow:after{content:"";position:absolute;inset:5px;border:1.5px solid #58683f;border-radius:16px;pointer-events:none}
+.dtl .arow[open]{background:var(--edge);border-color:var(--gold)}
+.dtl .arow summary{min-height:56px;padding:9px 16px 9px 40px}
+.dtl .arow:active{filter:brightness(.94)}
+.dtl .bdg{min-width:30px;height:28px;border-radius:6px;background:var(--gold);border-color:var(--gold);color:#1a1405}
+.dtl .at b{font:700 14px var(--head);letter-spacing:.8px;text-transform:uppercase}
+.dtl .at .m{color:var(--hint)}
+.dtl .ab{padding:2px 18px 16px 40px}
+
+/* tag menus on the alerts pages: smaller than the Copy Trading tags, the open one has a gold rim */
+.pa-tgs{gap:26px 16px;margin:28px 6px 12px}
+.pa-tgs .cs-tg{min-height:92px}
+.pa-tgs .cs-tg-in{min-height:80px;padding-top:16px}
+.pa-tgs .cs-tg-ic .cs-i{width:24px;height:24px}
+.pa-tgs .cs-tg.on{border-color:var(--gold)}
+.pa-tgs .cs-tg.on .cs-tg-in{border-color:var(--gold)}
+.pa-tgs .cs-tg:not(.has) .cs-tg-bdg{background:var(--inner);color:var(--hint);border:1px solid var(--hint)}
+.pa-tgs .cs-tg-bdg{z-index:1}
+
+/* switch cards as dog tags: gold ribbon on top, hole and chain */
+.pa-dt{margin-top:34px}
+.pa-dt .cs-dt-rb{text-transform:uppercase}
+.pa-dt .cs-dt-in .row{margin-top:0}
+.pa-dt .cs-dt-in>.small{margin:2px 0 8px}
