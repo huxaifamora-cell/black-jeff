@@ -223,10 +223,10 @@ function symAlerts(alerts) {
 }
 function drawSymbol(v, alerts) {
   const s = v.state, d = s ? s.digits : 3;
-  let h = `<div class="row"><button class="back" id="back">&#8249; ${esc(v.short)}</button><span class="px" id="lvPx">${s && s.price != null ? N(s.price, d) : ''}</span>${arrow(s && s.s ? s.s.trend : null)}<button class="btn sttrade" id="stTrade" title="Open the order ticket in the Cockpit">TRADE</button></div>`;
+  let h = '';
   if (!v.available) h += '<p class="down">This symbol was not found on Deriv, so it is not monitored.</p>';
   const goBack = symBack;
-  if (!s) { view.innerHTML = h + '<p class="mut">Waiting for the first data...</p>'; document.getElementById('back').onclick = goBack; document.getElementById('stTrade').onclick = () => symTrade(v); return; }
+  if (!s) { view.innerHTML = h + '<p class="mut">Waiting for the first data...</p>'; return; }
   const NAME = { S: 'STRUCTURE', O: 'ORDER FLOW', R: 'RECLAMATION', K: 'KEY LEVEL' }, COL = { done: '#5AFF64', now: '#E3C16A', todo: '#3A4A2A' };
   const done = v.steps.filter(x => x.state === 'done').length, nextWp = v.steps.find(x => x.state !== 'done');
   const stp = v.steps.map(x => `<div class="rt ${x.state}"><i>${x.state === 'done' ? '&#10003;' : x.state === 'now' ? '&#9679;' : '&#9675;'}</i><b>${x.k}</b> ${esc(x.text)}</div>`).join('');
@@ -238,15 +238,11 @@ function drawSymbol(v, alerts) {
   const menu = `<div class="tmenu" role="group" aria-label="Symbol tools">${MENU.map(([k, name, d, on]) => `<button data-m="${k}" class="${on ? 'on' : ''}" aria-expanded="${on}">${ic(d)}<span>${name}</span></button>`).join('')}</div>`;
   const cp = { name: () => v.short, tf: () => tf, tfs: ['m5', 'h1', 'h4'], pickTf: (t) => { tf = t; drawSymbol(v, alerts); }, symbols: liveSymRows, pickSym: livePickSym, more: { label: 'All symbols', go: goBack } };
   liveSetTf = cp.pickTf;
-  h += `<div class="ctl">
-      <div class="ctl-g zg"><small class="ctl-t">Chart zoom</small><div class="pills zbtns" role="group" aria-label="Chart zoom"><button data-z="out" aria-label="Zoom out">&minus;</button><button data-z="in" aria-label="Zoom in">+</button><button data-z="reset" aria-label="Reset zoom">&#8634;</button></div></div></div>
-    ${SMC.barHtml()}<canvas id="chart"></canvas><div class="small"><span class="livedot"></span>LIVE &middot; updated <span id="lvUp">${T(s.updated)}</span> &middot; hold the chart: price alert, position box or draw</div>${Trade.barHtml()}` + menu +
+  h += `${SMC.barHtml()}<canvas id="chart"></canvas><div class="small"><span class="livedot"></span>LIVE &middot; updated <span id="lvUp">${T(s.updated)}</span> &middot; hold the chart: price alert, position box or draw</div>${Trade.barHtml()}` + menu +
     (showDetails ? `<div class="dtl"><div class="small">${done} of 4 steps cleared. ${nextWp ? `Next: <span class="px">${nextWp.k}</span> &middot; ${esc(nextWp.text)}` : 'All steps cleared.'}</div><div class="rts">${stp}</div>` + cards(s, d) + `</div>` : '') +
     (showAlerts ? `<h3>Alerts for this symbol</h3>` + symAlerts(alerts) + `<div class="row"><button class="btn" id="mute">Mute alerts for this symbol</button></div>` : '');
   view.innerHTML = h; liveDock = null; document.getElementById('chart')._cp = cp; document.getElementById('chart')._fsui = (box) => liveDockBuild(box, v); Pos.bind(); Trade.bind({ name: v.name, openStation: () => symTrade(v) }); PA.bind(); Snipe.bind(); SMC.bind();
-  document.getElementById('back').onclick = goBack; document.getElementById('stTrade').onclick = () => symTrade(v);
   const redraw = () => chart(document.getElementById('chart'), s, tf, v.short);
-  view.querySelectorAll('.pills button[data-z]').forEach(b => b.onclick = () => { const cv = document.getElementById('chart'); if (b.dataset.z === 'reset') zoomReset(cv); else zoomBy(cv, b.dataset.z === 'in' ? 1 / 1.3 : 1.3); });
   view.querySelectorAll('.snav button').forEach(b => b.onclick = () => { symConcept = b.dataset.sc; drawSymbol(v, alerts); });
   view.querySelectorAll('.ksub button').forEach(b => b.onclick = () => { kSub = b.dataset.ks; drawSymbol(v, alerts); });
   view.querySelectorAll('.tmenu button[data-m]').forEach(b => b.onclick = () => { if (b.dataset.m === 'alerts') { showAlerts = !showAlerts; showDetails = false; } else { showDetails = !showDetails; showAlerts = false; } drawSymbol(v, alerts); });   // one section open at a time
@@ -536,7 +532,7 @@ function chart(cv, s, tf, name) {
   const trTxt = `${cpEl ? 'H1' : 'H1 TREND'} ${tr === 1 ? '\u25B2 BULL' : tr === -1 ? '\u25BC BEAR' : '\u25CF FLAT'}${sm.state === 'live' ? '' : ' \u2026'}`, trCol = tr === 1 ? TV.upTxt : tr === -1 ? TV.dnTxt : TV.dim;
   g.font = `700 ${FS + 1}px ${MONO}`; const titleW = cpEl ? 0 : Math.ceil(g.measureText(titleTxt).width) + 14, trW = !showTr ? 0 : Math.ceil(g.measureText(trTxt).width) + 14, trRowW = 0;
   // the trend badge shares the pills' row, to their right: leave it room (the symbol pill shortens if it must), then measure where the pills end
-  if (cpEl) { cpEl.parentElement.style.right = (showTr ? trW + 14 : 56) + 'px'; const a = cpEl.getBoundingClientRect(), z = cpEl.lastElementChild.getBoundingClientRect(), b = cv.getBoundingClientRect(); hdr = { top: a.top - b.top, bot: a.bottom - b.top, right: z.right - b.left }; }
+  if (cpEl) { cpEl.parentElement.style.right = (showTr ? trW + 14 : 56) + 'px'; const a = cpEl.getBoundingClientRect(), z = cpEl.lastElementChild.getBoundingClientRect(), b = cv.getBoundingClientRect(); hdr = { top: a.top - b.top - cv.clientTop, bot: a.bottom - b.top - cv.clientTop, right: z.right - b.left - cv.clientLeft }; /* canvas coordinates start inside its border */ }
   g.font = `${FS}px ${MONO}`;
   const bandW = Math.max(40, W - 14 - titleW - trRowW), need = boxes.reduce((n, o) => n + tw(o.label) + 3, 0);
   const rows = Math.min(3, Math.max(1, Math.ceil(need / bandW)));
