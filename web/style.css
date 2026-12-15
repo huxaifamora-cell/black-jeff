@@ -733,8 +733,11 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .ck-hud{display:flex;align-items:center;gap:8px;margin:0 0 6px;padding:0 14px}
 .ck-hud .st-ttl b{font-size:22px}
 .ck-tfs{margin:0 0 8px}
-.ck-favs{padding:0 14px;align-items:center}
-.ck-favs .ck-favlab{flex:0 0 auto;color:var(--gold);font-size:18px}
+/* The starred row on Intel: a gold-framed strip so it stands out from the timeframe buttons below it */
+.ck-favs{align-items:center;gap:8px;margin:6px 0 10px;padding:8px 12px;background:linear-gradient(180deg,#26301B,#1A2214);border-top:2px solid var(--gold);border-bottom:2px solid var(--gold);box-shadow:0 0 14px rgba(227,193,106,.18);scroll-padding:0 12px}
+.ck-favs .ck-favlab{flex:0 0 auto;position:sticky;left:0;z-index:1;display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--gold);color:#10150C;font-size:17px;box-shadow:6px 0 8px -2px #1A2214}
+.ck-favs button{min-height:40px;padding:6px 16px;border:1px solid var(--tan);background:var(--inner);color:var(--gold);font:700 14px var(--mono);letter-spacing:.5px}
+.ck-favs button.on{background:var(--gold);border-color:var(--gold);color:#10150C;box-shadow:0 0 12px rgba(227,193,106,.65);box-shadow:0 0 12px rgba(227,193,106,.65),inset 0 -3px 0 #A5832F}
 .ck-fvl{display:flex;flex-direction:column;gap:4px;margin:0 14px 8px;max-height:176px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .ck-fvh{font:700 12px var(--head);letter-spacing:2px;color:var(--gold);padding:2px 2px 0}
 .ck-fvl button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid var(--edge);background:var(--inner);color:var(--fg);padding:8px 12px;min-height:44px}
