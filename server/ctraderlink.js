@@ -139,19 +139,28 @@ export class CTraderLink {
   canTrade(tgId) { return this.status(tgId).scope === 'trading'; }
   unlink(tgId) { this.cache.delete(tgId); this.acache && this.acache.delete(tgId); const had = this.links.delete(tgId); if (had) this.#changed(); return had; }
 
-  // The access token, renewed with the refresh token when it is about to end. Null when the person has to link again.
+  // The access token (it lasts about 30 days, cTrader's own figure), renewed with the refresh token when it is about to end. The refresh token itself never expires,
+  // so a link lasts until the person unlinks it. Nothing here ever deletes a link: a failed renewal only returns null (and is not retried for 10 minutes if cTrader refused it).
+  // A refresh token works once, so callers at the same moment share one renewal.
   async accessToken(tgId) {
     const l = this.links.get(tgId); if (!l) return null;
     let tok;
-    try { tok = JSON.parse(decryptToken(l.enc, this.key)); } catch { this.unlink(tgId); return null; }
+    try { tok = JSON.parse(decryptToken(l.enc, this.key)); } catch { return null; }
     if (l.expiresAt - this.now() > 60_000) return tok.a;
-    if (!tok.r) { this.unlink(tgId); return null; }
-    try {
-      const t = await this.#tokenCall({ grant_type: 'refresh_token', refresh_token: tok.r });
-      if (!t.ok) { this.unlink(tgId); return null; }
-      this.#store(tgId, { ...t.data, refreshToken: t.data.refreshToken || tok.r }, l.scope);
-      return t.data.accessToken;
-    } catch { return null; }                                   // a network problem: keep the link, try again later
+    if (!tok.r) return null;
+    if (l.refreshFailedAt && this.now() - l.refreshFailedAt < 10 * 60_000) return null;
+    this.refreshing = this.refreshing || new Map();
+    if (this.refreshing.has(tgId)) return this.refreshing.get(tgId);
+    const run = (async () => {
+      try {
+        const t = await this.#tokenCall({ grant_type: 'refresh_token', refresh_token: tok.r });
+        if (!t.ok) { const cur = this.links.get(tgId); if (cur) cur.refreshFailedAt = this.now(); return null; }
+        this.#store(tgId, { ...t.data, refreshToken: t.data.refreshToken || tok.r }, l.scope);
+        return t.data.accessToken;
+      } catch { return null; }                                 // a network problem: keep the link, try again on the next call
+    })().finally(() => this.refreshing.delete(tgId));
+    this.refreshing.set(tgId, run);
+    return run;
   }
 
   exportLinks() { return Object.fromEntries([...this.links].map(([id, v]) => [String(id), { enc: v.enc, expiresAt: v.expiresAt, linkedAt: v.linkedAt, scope: v.scope || 'accounts' }])); }
@@ -272,7 +281,7 @@ export class CTraderLink {
     const hit = this.acache && this.acache.get(tgId);
     if (hit && this.now() - hit.at < 10000) return hit.out;
     const token = await this.accessToken(tgId);
-    if (!token) return { linked: false, expired: this.links.has(tgId) ? false : undefined };
+    if (!token) { const l = this.links.get(tgId); return { linked: false, expired: l ? false : undefined, ...(l && l.refreshFailedAt ? { needsRelink: true } : {}) }; }   // needsRelink: cTrader refused to renew (for example the app was removed in the cTrader ID settings)
     const st = this.status(tgId), out = { linked: true, scope: st.scope, expiresAt: st.expiresAt, accounts: [] };
     let list = null;
     for (const env of ['live', 'demo']) {
