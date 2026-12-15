@@ -188,7 +188,7 @@ const Trade = (() => {
     else if (ro) h += '<p class="small tr-line">Read-only link: you can see prices and trades, but not trade. Allow trading in the Cockpit (Service profile).</p>';
     const lotsBox = `<span class="sct-step"><button type="button" data-l="-1" aria-label="Fewer lots">&minus;</button><input id="trLots" type="number" inputmode="decimal" step="${d.stepLots}" value="${lots}" placeholder="..." aria-label="Lots"><button type="button" data-l="1" aria-label="More lots">+</button></span>`;
     // the same buzzer section as the Cockpit chart (single click trading switch, lots, the red SELL and green BUY buzzers)
-    h += `<div class="tr-sct"><span class="sct-lab">SINGLE CLICK TRADING</span><span class="sct-sw" role="group" aria-label="Single click trading"><button type="button" class="${sctOn ? 'on' : ''}" data-t="sct" data-v="1" aria-pressed="${sctOn}">ON</button><button type="button" class="${sctOn ? '' : 'on off'}" data-t="sct" data-v="0" aria-pressed="${!sctOn}">OFF</button></span>${sctOn ? `${lotsBox}<small>${liveEnv ? 'LIVE: ' : ''}a tap on SELL or BUY sends a market order at once.</small>` : ''}<small class="sct-note">${esc(sctNote)}</small></div>
+    h += `<div class="tr-sct"><span class="sct-lab">SINGLE CLICK TRADING</span><button type="button" class="sct-tg${sctOn ? ' on' : ''}" role="switch" aria-checked="${sctOn}" aria-label="Single click trading" data-t="sct"><span class="sct-knob"></span><i class="sct-on-t">ON</i><i class="sct-off-t">OFF</i></button>${sctOn ? `${lotsBox}<small>${liveEnv ? 'LIVE: ' : ''}a tap on SELL or BUY sends a market order at once.</small>` : ''}<small class="sct-note">${esc(sctNote)}</small></div>
       <div class="ck-fly"><button class="bz sell" data-t="SELL" aria-label="Sell"${ro ? ' disabled' : ''}><span class="bz-dome"></span><span class="bz-t"><small>SELL</small><b id="trBid">${quote ? fmt(quote.bid) : '-'}</b></span></button><button class="bz buy" data-t="BUY" aria-label="Buy"${ro ? ' disabled' : ''}><span class="bz-t"><small>BUY</small><b id="trAsk">${quote ? fmt(quote.ask) : '-'}</b></span><span class="bz-dome"></span></button></div>`;
     if (draft) {
       h += `<div class="tr-draft"><div class="tr-sct"><small style="flex:none">LOTS</small>${lotsBox}<button type="button" class="tr-x" data-t="cancel" aria-label="Close without trading" title="Close without trading">&times;</button></div><div class="tr-tog"><button data-t="usl" class="${draft.useSl ? 'on' : ''}">STOP LOSS ${draft.useSl ? dsd('sl') : 'OFF'}</button><button data-t="utp" class="${draft.useTp ? 'on' : ''}">TAKE PROFIT ${draft.useTp ? dsd('tp') : 'OFF'}</button><button data-t="utsl" class="${draft.tsl ? 'on' : ''}">TRAILING SL ${draft.tsl ? draft.tsl.toFixed(2) + '%' : 'OFF'}</button><button data-t="uttp" class="${draft.ttp ? 'on' : ''}">TRAILING TP ${draft.ttp ? draft.ttp.toFixed(2) + '%' : 'OFF'}</button></div>
@@ -246,7 +246,7 @@ const Trade = (() => {
       const dir = x.side === 'BUY' ? 1 : -1; return addStop({ stop: ds.s, target: { kind, id: x.id, dir, base: kind === 'pos' ? x.entry : x.price } });
     }
     if (a === 'station') return onStation && onStation();
-    if (a === 'sct') return sctToggle(ds && ds.v !== undefined ? ds.v === '1' : undefined);
+    if (a === 'sct') return sctToggle(undefined);
     if (a === 'BUY' || a === 'SELL') return sctOn ? quick(a) : arm(a);
     if (a === 'cancel') { draft = null; dropDraftEditing(); note = ''; render(); return redraw(); }
     if (a === 'utsl' || a === 'uttp') {

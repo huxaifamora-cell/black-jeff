@@ -1045,14 +1045,15 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 /* the X that closes the buy / sell panel under the chart without trading (web/trade.js) */
 .tr-sct>.tr-x{margin-left:auto;width:38px;height:38px;padding:0;border:1px solid var(--edge);background:var(--inner);color:var(--hint);font:400 24px/1 var(--mono)}
 
-/* single click trading: a two-button ON | OFF switch (the lit side is the current state) */
+/* single click trading: a real toggle switch; tap it or drag the knob */
 .sct-lab{font:500 12px var(--mono);letter-spacing:.5px;color:var(--fg)}
-.tr-sct>.sct-sw{display:inline-flex;flex:none}
-.sct-sw button{border:1px solid var(--edge);background:var(--inner);color:var(--hint);padding:6px 14px;font:600 12px var(--mono);letter-spacing:.5px}
-.sct-sw button+button{border-left:0}
-.sct-sw button.on{background:#26A69A;border-color:#26A69A;color:#fff}
-.sct-sw button.on.off{background:#EF5350;border-color:#EF5350;color:#fff}
-.fssw{gap:6px;padding:4px 4px 4px 12px}
-.fssw button{border:1px solid #2a2e39;border-radius:14px;background:transparent;color:#8a8f9c;padding:4px 10px;font:600 12px var(--mono)}
-.fssw button.on{background:#26A69A;border-color:#26A69A;color:#fff}
-.fssw button.on.off{background:#EF5350;border-color:#EF5350;color:#fff}
+.sct-tg{position:relative;flex:none;width:62px;height:28px;padding:0;border:1px solid var(--edge);border-radius:14px;background:#EF5350;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;transition:background .15s}
+.sct-tg.on{background:#26A69A}
+.sct-tg i{position:absolute;top:0;line-height:26px;font:700 10px/26px var(--mono);font-style:normal;color:#fff;letter-spacing:.5px;pointer-events:none}
+.sct-tg .sct-on-t{left:9px;opacity:0}.sct-tg .sct-off-t{right:8px}
+.sct-tg.on .sct-on-t{opacity:1}.sct-tg.on .sct-off-t{opacity:0}
+.sct-knob{position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.45);transition:transform .15s;pointer-events:none}
+.sct-tg.on .sct-knob{transform:translateX(34px)}
+.sct-tg.drag,.sct-tg.drag .sct-knob{transition:none}
+.sct-tg.drag.on .sct-knob{transform:none}
+.fssw{gap:8px;padding:4px 6px 4px 12px}
