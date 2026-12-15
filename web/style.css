@@ -1034,7 +1034,7 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .cpill span{overflow:hidden;text-overflow:ellipsis}
 .cpill:active{border-color:var(--gold)}
 .cpov{position:absolute;top:8px;left:8px;right:56px;z-index:3}
-.chartbox.on .cpov{display:none}
+.chartbox.on .cpov{top:calc(env(safe-area-inset-top,0px) + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px) + 8px)}
 .cpov .cpill{padding:7px 13px;font-size:12px;background:rgba(0,0,0,.72);backdrop-filter:blur(2px)}
 .csheet{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;background:rgba(0,0,0,.5)}
 .csheet .fslist{max-height:70%}

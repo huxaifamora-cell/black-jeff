@@ -365,17 +365,10 @@ function bindFull(cv) {
 let fsBuzz = (() => { try { return localStorage.getItem('bj_stn_fsbz') !== '0'; } catch { return true; } })();
 function fsDockBuild(box, o) {
   const dock = document.createElement('div'); dock.className = 'fsdock'; box.appendChild(dock);
-  function sheet(rows, pick) {
-    const old = box.querySelector('.fssheet'); if (old) old.remove();
-    const el = document.createElement('div'); el.className = 'fssheet';
-    el.innerHTML = `<div class="fslist" role="listbox">${rows.map(([k, n, on]) => `<button type="button" role="option" aria-selected="${on}" data-k="${k}"><i>${on ? '&#10003;' : ''}</i>${esc(n)}</button>`).join('') || '<p>No favourites to show here. Star a symbol in the Cockpit to add it.</p>'}</div>`;
-    el.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b && e.target !== el) return; el.remove(); if (b) pick(b.dataset.k); };   // tap outside the list to close
-    box.appendChild(el);
-  }
   function draw() {
     const ae = document.activeElement; if (ae && ae.classList && ae.classList.contains('fsl') && dock.contains(ae)) return;   // the lots are being typed: do not rebuild the dock under the keyboard
     const h = dock.offsetHeight, q = o.quote(), sc = o.sct ? o.sct() : null;
-    dock.innerHTML = `<div class="fspills"><button type="button" class="fspill" data-fs="sym"><span>${esc(o.name())}</span> &rsaquo;</button><button type="button" class="fspill" data-fs="tf">${o.tf()}</button><button type="button" class="fspill" data-fs="bz" aria-pressed="${fsBuzz}">${fsBuzz ? 'Hide' : 'Show'} buy / sell</button>`
+    dock.innerHTML = `<div class="fspills"><button type="button" class="fspill" data-fs="bz" aria-pressed="${fsBuzz}">${fsBuzz ? 'Hide' : 'Show'} buy / sell</button>`
       + (sc ? `<button type="button" class="fspill${sc.on ? ' sct-on' : ''}" data-fs="sct" aria-pressed="${!!sc.on}">1-click ${sc.on ? 'ON' : 'OFF'}</button>` : '')
       + (sc && sc.on && sc.lots ? `<span class="fspill fsstep"><button type="button" data-fsl="-1" aria-label="Fewer lots">&minus;</button><input class="fsl" type="number" inputmode="decimal" step="any" min="0" value="${esc(sc.lots)}" aria-label="Lots"><button type="button" data-fsl="1" aria-label="More lots">+</button></span>` : '') + '</div>'
       + (sc && sc.note ? `<p class="small st-ro">${esc(sc.note)}</p>` : '')
@@ -386,8 +379,6 @@ function fsDockBuild(box, o) {
     const fl = dock.querySelector('input.fsl');   // typed lots: saved as you type, tidied (kept within the symbol's limits) when you leave the field; the dock is not rebuilt, so a tap on BUY / SELL right after typing still lands
     if (fl) { fl.oninput = () => { const v = parseFloat(fl.value); if (v > 0) sc.set(v); }; fl.onchange = () => { fl.value = sc.set(parseFloat(fl.value)); }; }
     dock.querySelectorAll('[data-fsl]').forEach((b) => b.onclick = () => { sc.step(Number(b.dataset.fsl)); draw(); });
-    dock.querySelector('[data-fs="tf"]').onclick = () => sheet(o.tfs.map((t) => [t, t.toUpperCase(), t === o.tf()]), o.pickTf);
-    dock.querySelector('[data-fs="sym"]').onclick = async () => { try { sheet(await o.symbols(), o.pickSym); } catch (e) { sheet([], () => {}); box.querySelector('.fslist').innerHTML = `<p>${esc(e.message)}</p>`; } };
     // a buzzer leaves full screen for the order controls under the chart. Nothing is sent without the send button and the confirmation.
     dock.querySelectorAll('[data-fsq]').forEach((b) => b.onclick = () => { try { window.Telegram.WebApp.HapticFeedback.impactOccurred('heavy'); } catch { /* not in Telegram */ } const one = o.sct && o.sct(); if (!(one && one.on)) fsExit(); o.trade(b.dataset.fsq); });   // single click trading: the order goes at once and the chart stays full screen
     if (dock.offsetHeight !== h) fsRedraw();                        // the dock grew or shrank: the chart takes the rest
@@ -537,14 +528,17 @@ function chart(cv, s, tf, name) {
   g.font = `${FS}px ${MONO}`;
   const gutter = Math.min(Math.ceil(W * .4), Math.max(listW + 24, ...lines.map(o => tw(o.label) + listW), ...boxes.map(o => tw(o.label) + 6 + listW)));
   const titleTxt = (name ? name + '  ' : '') + tf.toUpperCase();
+  // the symbol / timeframe pills sit on the chart (top left, see ctlOverlay): measure them so the title tag is dropped, the trend badge goes under them and no candle starts beneath them
+  const cpEl = cv._cp && box && box.querySelector ? box.querySelector('.cpills') : null;
+  let hdr = null; if (cpEl) { const a = cpEl.getBoundingClientRect(), b = cv.getBoundingClientRect(); hdr = { top: a.top - b.top, bot: a.bottom - b.top, right: a.right - b.left }; }
   // every timeframe shows the H1 trend (internal order flow); H4 is never shown as a bias
   const sm = SMC.trend(tf), tr = sm.tr, showTr = main && sm.state !== 'off';              // the SMC trend (H1), in the spot of the old Black Jeff trend badge
   const trTxt = `H1 TREND ${tr === 1 ? '\u25B2 BULL' : tr === -1 ? '\u25BC BEAR' : '\u25CF FLAT'}${sm.state === 'live' ? '' : ' \u2026'}`, trCol = tr === 1 ? TV.upTxt : tr === -1 ? TV.dnTxt : TV.dim;
-  g.font = `700 ${FS + 1}px ${MONO}`; const titleW = Math.ceil(g.measureText(titleTxt).width) + 14, trW = !showTr ? 0 : Math.ceil(g.measureText(trTxt).width) + 14;
+  g.font = `700 ${FS + 1}px ${MONO}`; const titleW = hdr ? 0 : Math.ceil(g.measureText(titleTxt).width) + 14, trW = !showTr ? 0 : Math.ceil(g.measureText(trTxt).width) + 14, trRowW = hdr ? 0 : trW;
   g.font = `${FS}px ${MONO}`;
-  const bandW = Math.max(40, W - 14 - titleW - trW), need = boxes.reduce((n, o) => n + tw(o.label) + 3, 0);
+  const bandW = Math.max(40, W - 14 - titleW - trRowW), need = boxes.reduce((n, o) => n + tw(o.label) + 3, 0);
   const rows = Math.min(3, Math.max(1, Math.ceil(need / bandW)));
-  const TOP = 8 + TH + (rows > 1 ? (rows - 1) * (LH + GAP) : 0) + 6;            // empty headroom above the highest candle
+  const TOP = Math.max(8 + TH + (rows > 1 ? (rows - 1) * (LH + GAP) : 0) + 6, hdr ? hdr.bot + (showTr ? 4 + TH : 0) + 8 : 0);            // empty headroom above the highest candle (below the pills and the trend badge when they are on the chart)
   const Y = v => Hh - 14 - (v - lo) / (hi - lo) * (Hh - 14 - TOP), plotW = W - gutter, step = (plotW - 6) / cs.length;
   const X = t => { const i = cs.findIndex(c => c[0] >= t); return i < 0 ? plotW : i === 0 ? 0 : i * step; };
   // A box starts at the LEFT EDGE of the first candle that formed it (the candle body is drawn 60% of a slot wide, centred).
@@ -605,11 +599,13 @@ function chart(cv, s, tf, name) {
   const hit = (a, r) => a.x < r.x + r.w && a.x + a.w > r.x && a.y < r.y + r.h && a.y + a.h > r.y;
   const taken = [];
   // title tag: symbol name and timeframe, top left
-  { const r = { x: 4, y: 4, w: titleW, h: TH }; taken.push(r);
-    g.fillStyle = 'rgba(0,0,0,.92)'; g.strokeStyle = TV.grid; g.beginPath(); g.roundRect ? g.roundRect(r.x, r.y, r.w, r.h, 3) : g.rect(r.x, r.y, r.w, r.h); g.fill(); g.stroke();
-    g.fillStyle = '#D1D4DC'; g.font = `700 ${FS + 1}px ${MONO}`; g.textBaseline = 'middle'; g.fillText(titleTxt, r.x + 7, r.y + r.h / 2 + .5);
+  if (hdr) taken.push({ x: 0, y: 0, w: hdr.right + 8, h: hdr.bot + 2 });
+  { const r = { x: 4, y: 4, w: titleW, h: TH }; if (!hdr) taken.push(r);
+    if (!hdr) { g.fillStyle = 'rgba(0,0,0,.92)'; g.strokeStyle = TV.grid; g.beginPath(); g.roundRect ? g.roundRect(r.x, r.y, r.w, r.h, 3) : g.rect(r.x, r.y, r.w, r.h); g.fill(); g.stroke();
+    g.fillStyle = '#D1D4DC'; g.font = `700 ${FS + 1}px ${MONO}`; g.textBaseline = 'middle'; g.fillText(titleTxt, r.x + 7, r.y + r.h / 2 + .5); }
+    g.font = `700 ${FS + 1}px ${MONO}`; g.textBaseline = 'middle';
     // H1 trend badge (SMC), right after the title tag: green = uptrend, red = downtrend, grey = no valid trend yet
-    if (showTr) { const t = { x: r.x + r.w + 6, y: 4, w: trW, h: TH }; taken.push(t);
+    if (showTr) { const t = hdr ? { x: 4, y: hdr.bot + 4, w: trW, h: TH } : { x: r.x + r.w + 6, y: 4, w: trW, h: TH }; taken.push(t);
     g.fillStyle = 'rgba(0,0,0,.92)'; g.strokeStyle = trCol; g.lineWidth = 1.5; g.beginPath(); g.roundRect ? g.roundRect(t.x, t.y, t.w, t.h, 3) : g.rect(t.x, t.y, t.w, t.h); g.fill(); g.stroke(); g.lineWidth = 1;
     g.fillStyle = trCol; g.fillText(trTxt, t.x + 7, t.y + t.h / 2 + .5); }
     g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`; }
