@@ -305,18 +305,26 @@ const Station = (() => {
     if (sctOn) sctLoad().then(() => { if (fsDraw) fsDraw(); });
   }
 
+  // The starred symbols (the same stars as the Arsenal list) as a row of buttons on Intel: tap one to open its chart.
+  const favStrip = () => { const rows = list && list.symbols ? favs.map((id) => list.symbols.find((x) => x.id === id)).filter(Boolean) : [];
+    return rows.length ? `<div class="pills st-chips ck-tfs ck-favs" role="group" aria-label="Starred symbols"><span class="ck-favlab">&#9733;</span>${rows.map((x) => `<button data-fv="${x.id}" class="${ins && x.id === ins.id ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>` : ''; };
+  const wireFavs = (root) => root.querySelectorAll('[data-fv]').forEach((b) => b.onclick = () => { const id = Number(b.dataset.fv); if (ins && ins.id === id) return; pick(id); });
   async function drawIntel(my) {
+    if (!list) { try { await ensureList(); } catch { /* the strip just stays empty */ } if (my !== seq || !alive()) return; }
     if (!ins) {
-      body().innerHTML = `<div class="card st-empty"><h4>No target selected</h4><p class="small">Pick an instrument to see its chart and trade it.</p><div class="row"><button class="btn" id="stPick">PICK AN INSTRUMENT</button></div></div>`;
+      body().innerHTML = `<div class="card st-empty"><h4>No target selected</h4><p class="small">${favStrip() ? 'Pick one of your starred symbols, or any other instrument.' : 'Pick an instrument to see its chart and trade it.'}</p>${favStrip()}<div class="row"><button class="btn" id="stPick">PICK AN INSTRUMENT</button></div></div>`;
+      wireFavs(body());
       document.getElementById('stPick').onclick = () => { picking = true; bindBack(); go('arsenal'); }; return;
     }
     const fav = favs.includes(ins.id);
     body().innerHTML = `<div class="ck" id="ck"><i class="ck-rv a"></i><i class="ck-rv b"></i>
       <div class="ck-hud"><span class="st-ttl"><b>${esc(ins.name)}</b><small>${esc(ins.description || '')}</small></span><button class="st-star${fav ? ' on' : ''}" id="ckFav" aria-label="Favourite">${fav ? '&#9733;' : '&#9734;'}</button><button class="pills-btn" id="inChange">CHANGE</button></div>
+      ${favStrip()}
       <div class="pills st-tfs ck-tfs" role="group" aria-label="Timeframe">${TFS.map((t) => `<button data-tf="${t}" class="${t === itf ? 'on' : ''}">${t.toUpperCase()}</button>`).join('')}</div>
       <div class="ck-win"><canvas id="stChart"></canvas></div>
       <div class="small ck-cap"><span class="livedot"></span>cTrader prices &middot; <span id="inUp"></span> &middot; drag to pan, pinch to zoom &middot; hold the chart: price alert, position box or draw</div>
       <div class="ck-dash" id="ckDash"></div></div>`;
+    wireFavs(body());
     document.getElementById('inChange').onclick = () => { tk = null; picking = true; bindBack(); go('arsenal'); };
     document.getElementById('ckFav').onclick = () => { favs = favs.includes(ins.id) ? favs.filter((x) => x !== ins.id) : [...favs, ins.id]; saveFavs(); drawIntel(++seq); };
     body().querySelectorAll('[data-tf]').forEach((b) => b.onclick = () => { itf = b.dataset.tf; ls.set('bj_stn_tf', itf); intel = null; drawIntel(++seq); });
