@@ -1032,6 +1032,7 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .cpills{display:flex;gap:8px;align-items:center;min-width:0}
 .cpill{display:flex;gap:4px;align-items:center;min-width:0;max-width:100%;white-space:nowrap;padding:9px 16px;border:1px solid #2a2e39;border-radius:22px;background:rgba(0,0,0,.85);color:#d1d4dc;font:500 13px var(--mono)}
 .cpill span{overflow:hidden;text-overflow:ellipsis}
+.cpills .cpill[data-cp=tf]{flex:none}
 .cpill:active{border-color:var(--gold)}
 .cpov{position:absolute;top:8px;left:8px;right:56px;z-index:3}
 .chartbox.on .cpov{top:calc(env(safe-area-inset-top,0px) + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px) + 8px)}

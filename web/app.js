@@ -530,15 +530,17 @@ function chart(cv, s, tf, name) {
   const titleTxt = (name ? name + '  ' : '') + tf.toUpperCase();
   // the symbol / timeframe pills sit on the chart (top left, see ctlOverlay): measure them so the title tag is dropped, the trend badge goes under them and no candle starts beneath them
   const cpEl = cv._cp && box && box.querySelector ? box.querySelector('.cpills') : null;
-  let hdr = null; if (cpEl) { const a = cpEl.getBoundingClientRect(), b = cv.getBoundingClientRect(); hdr = { top: a.top - b.top, bot: a.bottom - b.top, right: a.right - b.left }; }
+  let hdr = null;
   // every timeframe shows the H1 trend (internal order flow); H4 is never shown as a bias
   const sm = SMC.trend(tf), tr = sm.tr, showTr = main && sm.state !== 'off';              // the SMC trend (H1), in the spot of the old Black Jeff trend badge
-  const trTxt = `H1 TREND ${tr === 1 ? '\u25B2 BULL' : tr === -1 ? '\u25BC BEAR' : '\u25CF FLAT'}${sm.state === 'live' ? '' : ' \u2026'}`, trCol = tr === 1 ? TV.upTxt : tr === -1 ? TV.dnTxt : TV.dim;
-  g.font = `700 ${FS + 1}px ${MONO}`; const titleW = hdr ? 0 : Math.ceil(g.measureText(titleTxt).width) + 14, trW = !showTr ? 0 : Math.ceil(g.measureText(trTxt).width) + 14, trRowW = hdr ? 0 : trW;
+  const trTxt = `${cpEl ? 'H1' : 'H1 TREND'} ${tr === 1 ? '\u25B2 BULL' : tr === -1 ? '\u25BC BEAR' : '\u25CF FLAT'}${sm.state === 'live' ? '' : ' \u2026'}`, trCol = tr === 1 ? TV.upTxt : tr === -1 ? TV.dnTxt : TV.dim;
+  g.font = `700 ${FS + 1}px ${MONO}`; const titleW = cpEl ? 0 : Math.ceil(g.measureText(titleTxt).width) + 14, trW = !showTr ? 0 : Math.ceil(g.measureText(trTxt).width) + 14, trRowW = 0;
+  // the trend badge shares the pills' row, to their right: leave it room (the symbol pill shortens if it must), then measure where the pills end
+  if (cpEl) { cpEl.parentElement.style.right = (showTr ? trW + 14 : 56) + 'px'; const a = cpEl.getBoundingClientRect(), z = cpEl.lastElementChild.getBoundingClientRect(), b = cv.getBoundingClientRect(); hdr = { top: a.top - b.top, bot: a.bottom - b.top, right: z.right - b.left }; }
   g.font = `${FS}px ${MONO}`;
   const bandW = Math.max(40, W - 14 - titleW - trRowW), need = boxes.reduce((n, o) => n + tw(o.label) + 3, 0);
   const rows = Math.min(3, Math.max(1, Math.ceil(need / bandW)));
-  const TOP = Math.max(8 + TH + (rows > 1 ? (rows - 1) * (LH + GAP) : 0) + 6, hdr ? hdr.bot + (showTr ? 4 + TH : 0) + 8 : 0);            // empty headroom above the highest candle (below the pills and the trend badge when they are on the chart)
+  const TOP = Math.max(8 + TH + (rows > 1 ? (rows - 1) * (LH + GAP) : 0) + 6, hdr ? hdr.bot + 8 : 0);            // empty headroom above the highest candle (below the pills and the trend badge when they are on the chart)
   const Y = v => Hh - 14 - (v - lo) / (hi - lo) * (Hh - 14 - TOP), plotW = W - gutter, step = (plotW - 6) / cs.length;
   const X = t => { const i = cs.findIndex(c => c[0] >= t); return i < 0 ? plotW : i === 0 ? 0 : i * step; };
   // A box starts at the LEFT EDGE of the first candle that formed it (the candle body is drawn 60% of a slot wide, centred).
@@ -599,13 +601,13 @@ function chart(cv, s, tf, name) {
   const hit = (a, r) => a.x < r.x + r.w && a.x + a.w > r.x && a.y < r.y + r.h && a.y + a.h > r.y;
   const taken = [];
   // title tag: symbol name and timeframe, top left
-  if (hdr) taken.push({ x: 0, y: 0, w: hdr.right + 8, h: hdr.bot + 2 });
+  if (hdr) taken.push({ x: 0, y: 0, w: hdr.right + 8 + (showTr ? trW + 6 : 0), h: hdr.bot + 2 });
   { const r = { x: 4, y: 4, w: titleW, h: TH }; if (!hdr) taken.push(r);
     if (!hdr) { g.fillStyle = 'rgba(0,0,0,.92)'; g.strokeStyle = TV.grid; g.beginPath(); g.roundRect ? g.roundRect(r.x, r.y, r.w, r.h, 3) : g.rect(r.x, r.y, r.w, r.h); g.fill(); g.stroke();
     g.fillStyle = '#D1D4DC'; g.font = `700 ${FS + 1}px ${MONO}`; g.textBaseline = 'middle'; g.fillText(titleTxt, r.x + 7, r.y + r.h / 2 + .5); }
     g.font = `700 ${FS + 1}px ${MONO}`; g.textBaseline = 'middle';
     // H1 trend badge (SMC), right after the title tag: green = uptrend, red = downtrend, grey = no valid trend yet
-    if (showTr) { const t = hdr ? { x: 4, y: hdr.bot + 4, w: trW, h: TH } : { x: r.x + r.w + 6, y: 4, w: trW, h: TH }; taken.push(t);
+    if (showTr) { const t = hdr ? { x: hdr.right + 6, y: hdr.top + (hdr.bot - hdr.top - TH) / 2, w: trW, h: TH } : { x: r.x + r.w + 6, y: 4, w: trW, h: TH }; taken.push(t);
     g.fillStyle = 'rgba(0,0,0,.92)'; g.strokeStyle = trCol; g.lineWidth = 1.5; g.beginPath(); g.roundRect ? g.roundRect(t.x, t.y, t.w, t.h, 3) : g.rect(t.x, t.y, t.w, t.h); g.fill(); g.stroke(); g.lineWidth = 1;
     g.fillStyle = trCol; g.fillText(trTxt, t.x + 7, t.y + t.h / 2 + .5); }
     g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`; }
