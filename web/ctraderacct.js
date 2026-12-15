@@ -9,15 +9,16 @@ const CTraderAcct = (() => {
   function draw(rep) {
     if (!el) return;
     if (!rep || rep.enabled === false) { el.innerHTML = ''; return; }
+    const lost = rep.needsRelink ? '<p class="down">cTrader stopped this login (the app may have been removed in your cTrader ID settings). Link again.</p>' : '';
     if (!rep.linked && compact) {
-      el.innerHTML = `<p class="small">Your cTrader account is not linked yet. Link it instead of Deriv, or as well. You sign in on cTrader's own page and give the trading permission.</p>
+      el.innerHTML = `${lost}<p class="small">Your cTrader account is not linked yet. Link it instead of Deriv, or as well. You sign in on cTrader's own page and give the trading permission.</p>
         <div class="row"><button class="btn" id="ctlink">Link cTrader</button></div>
         ${pending ? '<p class="small">Log in on the cTrader page, then come back here. Your balance loads by itself.</p>' : ''}`;
       el.querySelector('#ctlink').onclick = start;
       return;
     }
     if (!rep.linked) {
-      el.innerHTML = `<div class="card"><h4>cTrader account</h4>
+      el.innerHTML = `<div class="card"><h4>cTrader account</h4>${lost}
         <p class="small">Link your cTrader account (Deriv cTrader or another cTrader broker). You sign in on cTrader's own page, so this app never sees your password.</p>
         <p class="small">Everyone links with the trading permission, whether you are copied (master) or copy others (follower). It covers both roles.</p>
         <div class="row"><button class="btn" id="ctlink">Link cTrader</button></div>
