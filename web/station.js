@@ -83,7 +83,7 @@ const Station = (() => {
     if (tabk === 'operations') { el.className = 'st-acct st-hide'; el.innerHTML = ''; return; }   // Ops shows the account as periodic-table tiles instead
     el.className = 'st-acct' + (live ? ' live' : '');
     el.innerHTML = `<span class="st-env${live ? ' live' : ''}">${ENV_ICON[live ? 'live' : 'demo']}${live ? 'Live Account' : 'Demo Account'}</span>
-      <div class="st-who">${st && st.linked ? (a ? `<b>${esc(a.broker || 'cTrader')} &middot; ${esc(a.login)}</b><span class="px">${a.balance === undefined ? '' : balTxt(a.balance) + (a.currency ? ' ' + esc(a.currency) : '')}</span>` : `<span class="mut">no ${env} account on this login</span>`) : '<span class="mut">not linked</span>'}</div>
+      <div class="st-who">${st && st.linked ? (a ? `<b>${esc(a.broker || 'cTrader')} &middot; ${esc(a.login)}</b>${a.balance === undefined || tabk === 'intel' ? '' : `<span class="px">${balTxt(a.balance) + (a.currency ? ' ' + esc(a.currency) : '')}</span>`}` : `<span class="mut">no ${env} account on this login</span>`) : '<span class="mut">not linked</span>'}</div>
       ${many.length > 1 ? `<select id="stAcctSel" aria-label="Account">${many.map((x) => `<option value="${x.id}"${String(x.id) === String(acct || (a && a.id)) ? ' selected' : ''}>${esc(x.login)}</option>`).join('')}</select>` : ''}
       ${live ? `<p class="st-warn">${st && st.mode === 'live' ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>` : ''}`;
     wireAcctSel(el.querySelector('#stAcctSel'));
@@ -379,7 +379,6 @@ const Station = (() => {
     };
     body().innerHTML = `<div class="ck" id="ck"><i class="ck-rv a"></i><i class="ck-rv b"></i>
       <div class="ck-win"><canvas id="stChart"></canvas></div>
-      <div class="small ck-cap"><span class="livedot"></span>cTrader prices &middot; <span id="inUp"></span> &middot; drag to pan, pinch to zoom &middot; hold the chart: price alert, position box or draw</div>
       <div class="ck-dash" id="ckDash"></div></div>`;
     const cv = ckCv(); cv._after = ckFlags; cv._extent = ckExtent; ckBind(cv); ovOpen();
     cv._cp = cp; cv._fsui = fsDock; if (typeof bindZoom === 'function') bindZoom(cv);              // after ckBind: its flag dragging must hear the finger first

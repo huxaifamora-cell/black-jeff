@@ -180,7 +180,7 @@ const Trade = (() => {
     if (status === 'missing') return `<p class="small tr-line">${esc(name)} is not offered on your ${env} cTrader account, so it cannot be traded from here.</p>`;
     if (status === 'error') return `<p class="small down tr-line">${esc(note || 'Trading is not available right now.')}</p>`;
     const a = acctRow(), ro = readOnly(), d = ins, side = draft && draft.side, liveEnv = env === 'live';
-    let h = `<div class="tr-head"><span class="st-env${liveEnv ? ' live' : ''}">${liveEnv ? 'LIVE' : 'DEMO'}</span><span class="small">${a ? esc(a.broker || 'cTrader') + ' &middot; ' + esc(a.login) + (a.balance !== undefined ? ' &middot; ' + Number(a.balance).toFixed(2) + (a.currency ? ' ' + esc(a.currency) : '') : '') : 'no ' + env + ' account'}</span></div>`;
+    let h = `<div class="tr-head"><span class="st-env${liveEnv ? ' live' : ''}">${liveEnv ? 'LIVE' : 'DEMO'}</span><span class="small">${a ? esc(a.broker || 'cTrader') + ' &middot; ' + esc(a.login) : 'no ' + env + ' account'}</span></div>`;
     if (liveEnv) h += `<p class="st-warn tr-line">${live() ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>`;
     else if (ro) h += '<p class="small tr-line">Read-only link: you can see prices and trades, but not trade. Allow trading in the Cockpit (Service profile).</p>';
     h += `<div class="tr-sct"><button type="button" class="${sctOn ? 'on' : ''}" data-t="sct" aria-pressed="${sctOn}">SINGLE CLICK TRADING: ${sctOn ? 'ON' : 'OFF'}</button>${sctOn ? `<small>${liveEnv ? 'LIVE: ' : ''}a tap on BUY or SELL sends a ${lots} lot market order at once.</small>` : ''}</div>`;
