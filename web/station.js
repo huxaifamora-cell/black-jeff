@@ -252,9 +252,35 @@ const Station = (() => {
     const lots = num(ls.get('bj_stn_lots')); tk = { side: pre.side || '', type: 'market', price: pre.price ?? null, sl: pre.sl ?? null, tp: pre.tp ?? null, tsl: null, tslAt: null, ttp: null, ttpAt: null, lots, token: token(), d: null, busy: false };
     go('intel');
   }
+  // OPEN TRADES ON THE COCKPIT CHART: for every trade running on this instrument, a blue entry line, a triangle on the candle where it was opened and a tag there with its live profit / loss.
+  let ckPos = [];
+  const ckMoney = (n) => (n >= 0 ? '+' : '') + Number(n).toFixed(2);
+  async function ckLoadPos() {
+    const id = ins && ins.id; if (!id) return;
+    try { const r = await get('operations'); if (!alive() || !ins || ins.id !== id) return; ckPos = (r.positions || []).filter((p) => p.symbolId === id); if (!ckDrag) ckPaint(); } catch { /* the next tick tries again */ }
+  }
+  function ckTrades(g, m) {
+    if (!ckPos.length) return;
+    const Y = (p) => Math.max(m.top, Math.min(m.bot, m.bot - (p - m.lo) / (m.hi - m.lo) * (m.bot - m.top))), X = (t) => (t - m.cs0) / m.ivl * m.step + m.step / 2, FS = m.W >= 600 ? 13 : 11, MONO = 'ui-monospace, Menlo, monospace';
+    ckPos.forEach((p) => {
+      if (!Number.isFinite(p.entry)) return;
+      const dir = p.side === 'BUY' ? 1 : -1, y = Y(p.entry), pl = Number.isFinite(p.pnl) ? p.pnl : null, xo = p.opened ? X(Math.floor(p.opened / 1000)) : null, shown = xo !== null && xo >= 0 && xo <= m.plotW;
+      g.save(); g.strokeStyle = '#4A7CFF'; g.lineWidth = 1.5; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(0, y); g.lineTo(m.plotW, y); g.stroke(); g.setLineDash([]);
+      if (shown) {                                                                   // where it was opened: a triangle on that candle, pointing the way of the trade
+        g.fillStyle = dir > 0 ? '#089981' : '#F23645'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.beginPath();
+        if (dir > 0) { g.moveTo(xo, y - 3); g.lineTo(xo - 7, y + 10); g.lineTo(xo + 7, y + 10); } else { g.moveTo(xo, y + 3); g.lineTo(xo - 7, y - 10); g.lineTo(xo + 7, y - 10); }
+        g.closePath(); g.fill(); g.stroke();
+      }
+      const txt = `${p.side} ${p.lots}${pl === null ? '' : '  ' + ckMoney(pl)}`, h = FS + 8; g.font = `700 ${FS}px ${MONO}`; const w = g.measureText(txt).width + 12;
+      const x = Math.max(2, Math.min(m.plotW - w - 2, (shown ? xo + 10 : 2))), top = Math.max(m.top, Math.min(m.bot - h, y - h / 2));   // the tag sits on the entry line, next to the open candle (at the left edge when that candle is off screen)
+      g.fillStyle = pl === null ? '#4A7CFF' : pl >= 0 ? '#089981' : '#F23645'; g.fillRect(x, top, w, h);
+      g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(txt, x + 6, top + h / 2 + .5);
+      g.restore();
+    });
+  }
   // drawn on the chart canvas after every chart() call: dashed lines across the chart, flags on the left edge
   function ckFlags(g, m) {
-    ckHits = []; if (!tk) return;
+    ckHits = []; ckTrades(g, m); if (!tk) return;
     const Y = (p) => Math.max(m.top, Math.min(m.bot, m.bot - (p - m.lo) / (m.hi - m.lo) * (m.bot - m.top))), dg = intel ? intel.digits : 5, FS = m.W >= 600 ? 13 : 11, MONO = 'ui-monospace, Menlo, monospace';
     const items = [['sl', tk.sl], ['tp', tk.tp]]; if (tk.type !== 'market') items.unshift(['price', tk.price]);
     items.forEach(([k, p]) => {
@@ -267,7 +293,7 @@ const Station = (() => {
       g.restore(); ckHits.push({ key: k, x: 0, y: y - h / 2, w: w + 8, h });
     });
   }
-  const ckExtent = () => { if (!tk) return null; const v = [tk.sl, tk.tp, tk.type !== 'market' ? tk.price : null].filter((x) => Number.isFinite(x)); return v.length ? [Math.min(...v), Math.max(...v)] : null; };
+  const ckExtent = () => { const v = [...(tk ? [tk.sl, tk.tp, tk.type !== 'market' ? tk.price : null] : []), ...ckPos.map((p) => p.entry)].filter((x) => Number.isFinite(x)); return v.length ? [Math.min(...v), Math.max(...v)] : null; };
   function ckBind(cv) {                                                         // dragging a flag moves its line; anywhere else the chart keeps its own pan / zoom
     const at = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     cv.addEventListener('touchstart', (e) => {                                  // a finger on an order flag drags the flag, it must not scroll the page
@@ -341,6 +367,7 @@ const Station = (() => {
         const up = document.getElementById('inUp'); if (up) up.textContent = new Date().toLocaleTimeString();
       } catch (e) { if (first && alive()) { const d = document.getElementById('ckDash'); if (d && !tk) d.insertAdjacentHTML('afterbegin', `<p class="down">${esc(e.message)}</p>`); } }
     };
+    ckPos = []; ckLoadPos();                                                       // the trades running on this instrument
     await load(true); if (my !== seq || !alive()) return;
     let n = 0;
     every(async () => {                                                            // live price every 2 s, fresh candles every 8 s
@@ -348,6 +375,7 @@ const Station = (() => {
       try { const r = await get('quotes', { ids: String(ins.id) }), p = (r.quotes || {})[ins.id];
         if (p && alive() && tabk === 'intel' && !scr && !picking) { quotes[ins.id] = p; ckPx(p); if (intel) { intel.price = p.bid; if (!ckDrag) paintChart(); } if (ckRefresh) ckRefresh(); } } catch { /* next tick */ }
       if (n % 4 === 0) load(false);
+      if (ckPos.length || n % 2 === 0) ckLoadPos();                                // live profit / loss every 2 s while a trade runs here, otherwise every 4 s to catch a new one
     }, 2000);
   }
   // flight mode: the red and green buzzers

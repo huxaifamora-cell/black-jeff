@@ -653,7 +653,7 @@ function chart(cv, s, tf, name) {
       g.textBaseline = 'alphabetic';
     } }
   cv._geom = { plotW, step, cs }; cv._ppx = (hi - lo) / Math.max(1, Hh - 14 - TOP);   // price per pixel, for the vertical drag
-  cv._map = { lo, hi, top: TOP, bot: Hh - 14, W, Hh, plotW }; if (cv._after) cv._after(g, cv._map);   // Cockpit: price <-> pixel map, and a hook to draw its order lines on top
+  cv._map = { lo, hi, top: TOP, bot: Hh - 14, W, Hh, plotW, step, ivl, cs0: cs[0][0] }; if (cv._after) cv._after(g, cv._map);   // Cockpit: price <-> pixel map, and a hook to draw its order lines on top
   return { toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), xOf: X, step, lo, hi };
 }
 
