@@ -154,7 +154,7 @@ export function renderChart(snap, { width = 1280, height = 720 } = {}) {
   // POI box (from its own start to the right edge)
   if (box) {
     const bi = box.t0 ? Math.max(0, cs.findLastIndex((c) => c.t <= box.t0)) : 0, x0 = box.t0 && cs[0].t > box.t0 ? L : X(bi) - step / 2;
-    const bc = dir === 1 ? C.up : dir === -1 ? C.dn : C.gold;
+    const bc = dir === 1 ? C.up : dir === -1 ? C.dn : C.white;
     cv.rect(x0, Y(Math.min(box.hi, hi)), L + pw, Y(Math.max(box.lo, lo)), bc, 0.18);
     cv.hline(Y(Math.min(box.hi, hi)), x0, L + pw, bc, 0.9, 2); cv.hline(Y(Math.max(box.lo, lo)), x0, L + pw, bc, 0.9, 2);
   }

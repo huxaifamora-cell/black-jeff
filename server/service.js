@@ -99,7 +99,7 @@ export function chartSnap(a, ev, series, digits) {
   return {
     candles: series.slice(-300).map((c) => ({ t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, forming: !!c.forming })),
     tf: ev.tf, tfName: TF_NAME[ev.tf] || '', t: ev.t, dir: INVALID_KINDS.has(a.kind) ? 0 : a.dir, symbol: a.symbol_name.toUpperCase(), label: alertLabel(a), digits,
-    box: Number.isFinite(p.lo) && Number.isFinite(p.hi) ? { lo: p.lo, hi: p.hi, t0: p.t0, label: (TYPE_NAME[a.concept] || '').toUpperCase() } : null,
+    box: Number.isFinite(p.lo) && Number.isFinite(p.hi) ? { lo: p.lo, hi: p.hi, t0: p.bt0 ?? p.t0, label: (TYPE_NAME[a.concept] || '').toUpperCase() } : null,
     lines: plan,
   };
 }

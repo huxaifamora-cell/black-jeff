@@ -960,11 +960,14 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
       const q = qmlFor(act, inv, h1, m5, p, atr1, liquidityPoints(h1, of, p));
       if (q) {
         state.qml = q;
-        overlays.push({ type: 'box', lo: q.lo, hi: q.hi, t0: q.t, label: 'QML', tone: q.invalidated_t ? 'dead' : 'qml' });
+        // The QML POI box is drawn as wide as the key level POI box: it starts where the H1 key level POI starts (not at the invalidation), and runs to the right edge.
+        // q.t stays the QML's identity (payload t0, used to match its alerts); `bt0` only tells the box where to start.
+        q.box_t0 = Math.min(q.t, act.t0);
+        overlays.push({ type: 'box', lo: q.lo, hi: q.hi, t0: q.box_t0, label: 'QML', tone: q.invalidated_t ? 'dead' : 'qml' });
         // QML lifecycle for the private alerts: forming (reversal found, not at a point of liquidity yet), invalidated, mitigated (a wick came back
         // into the QML POI) and unmitigated (valid QML, POI not touched yet; sent once, see Service).
         {
-          const qLast = m5c.length ? m5c[m5c.length - 1].t + M5 : q.t, qd = q.dir, qx = { lo: q.lo, hi: q.hi, t0: q.t, sub: 'QML' };
+          const qLast = m5c.length ? m5c[m5c.length - 1].t + M5 : q.t, qd = q.dir, qx = { lo: q.lo, hi: q.hi, t0: q.t, bt0: q.box_t0, sub: 'QML' };
           if (!q.at_liquidity) {
             if (!q.invalidated_t) events.push(ev('QML', 'qml_forming', qd, q.t, M5, `QML: ${side(qd)} Quasimodo level forming`,
               `Reversal at ${f(q.extreme)}. QML POI ${f(q.lo)} to ${f(q.hi)}. It is only valid when the reversal is at or close to an H1 point of liquidity.`, `qml-${q.t}-forming`, qx));
@@ -983,11 +986,11 @@ export function evaluate(h4Live, h1Live, m5, p = defaultParams, digits = 3, opts
           const qp = tradePlan(q.lo, q.hi, q.dir, atr5, p);
           q.plan = qp;
           events.push(ev('QML', 'qml_valid', q.dir, q.t, M5, `QML: ${side(q.dir)} Quasimodo level formed ${q.plq.inside ? 'at' : 'close to'} a point of liquidity`,
-            `Reversal at ${f(q.extreme)}, ${q.plq.inside ? 'inside' : 'close to'} an H1 point of liquidity (POI ${f(q.plq.lo)} to ${f(q.plq.hi)}). QML POI ${f(q.lo)} to ${f(q.hi)}. ${cap(side(q.dir))} limit ${f(qp.entry)}, SL ${f(qp.sl)}, TP (1:${p.rr}) ${f(qp.tp)}.`, `qml-${q.t}`, { lo: q.lo, hi: q.hi, t0: q.t, ...qp, sub: 'QML' }));
+            `Reversal at ${f(q.extreme)}, ${q.plq.inside ? 'inside' : 'close to'} an H1 point of liquidity (POI ${f(q.plq.lo)} to ${f(q.plq.hi)}). QML POI ${f(q.lo)} to ${f(q.hi)}. ${cap(side(q.dir))} limit ${f(qp.entry)}, SL ${f(qp.sl)}, TP (1:${p.rr}) ${f(qp.tp)}.`, `qml-${q.t}`, { lo: q.lo, hi: q.hi, t0: q.t, bt0: q.box_t0, ...qp, sub: 'QML' }));
           q.signals = confirmations(m5c, q.lo, q.hi, q.dir, q.t).slice(-3);      // the chart writes the latest one
           for (const cf of q.signals) {
             events.push(ev('QML', 'qml_entry', q.dir, cf.t + M5, M5, `QML: ${side(q.dir)} confirmation (${nice(cf.type, q.dir)})`,
-              `${cap(nice(cf.type, q.dir))} inside the QML POI. ${cap(side(q.dir))} limit ${f(qp.entry)}, SL ${f(qp.sl)}, TP ${f(qp.tp)}.`, `qml-${q.t}-${cf.t}-${cf.type}`, { sub: 'QML', conf: nice(cf.type, q.dir), lo: q.lo, hi: q.hi, t0: q.t }));
+              `${cap(nice(cf.type, q.dir))} inside the QML POI. ${cap(side(q.dir))} limit ${f(qp.entry)}, SL ${f(qp.sl)}, TP ${f(qp.tp)}.`, `qml-${q.t}-${cf.t}-${cf.type}`, { sub: 'QML', conf: nice(cf.type, q.dir), lo: q.lo, hi: q.hi, t0: q.t, bt0: q.box_t0 }));
           }
         }
       }
