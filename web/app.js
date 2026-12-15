@@ -364,13 +364,13 @@ function fsDockBuild(box, o) {
     const ae = document.activeElement; if (ae && ae.classList && ae.classList.contains('fsl') && dock.contains(ae)) return;   // the lots are being typed: do not rebuild the dock under the keyboard
     const h = dock.offsetHeight, q = o.quote(), sc = o.sct ? o.sct() : null;
     dock.innerHTML = `<div class="fspills"><button type="button" class="fspill" data-fs="bz" aria-pressed="${fsBuzz}">${fsBuzz ? 'Hide' : 'Show'} buy / sell</button>`
-      + (sc ? `<button type="button" class="fspill${sc.on ? ' sct-on' : ''}" data-fs="sct" aria-pressed="${!!sc.on}">1-click ${sc.on ? 'ON' : 'OFF'}</button>` : '')
+      + (sc ? `<span class="fspill fssw" role="group" aria-label="1-click trading">1-click<button type="button" class="${sc.on ? 'on' : ''}" data-fs="sct" data-v="1" aria-pressed="${!!sc.on}">ON</button><button type="button" class="${sc.on ? '' : 'on off'}" data-fs="sct" data-v="0" aria-pressed="${!sc.on}">OFF</button></span>` : '')
       + (sc && sc.on && sc.lots ? `<span class="fspill fsstep"><button type="button" data-fsl="-1" aria-label="Fewer lots">&minus;</button><input class="fsl" type="number" inputmode="decimal" step="any" min="0" value="${esc(sc.lots)}" aria-label="Lots"><button type="button" data-fsl="1" aria-label="More lots">+</button></span>` : '') + '</div>'
       + (sc && sc.note ? `<p class="small st-ro">${esc(sc.note)}</p>` : '')
       + (!fsBuzz ? '' : q.msg ? `<p class="small st-ro">${esc(q.msg)}</p>`
         : `<div class="ck-fly"><button type="button" class="bz sell" data-fsq="SELL" aria-label="Sell"><span class="bz-dome"></span><span class="bz-t"><small>SELL</small><b id="fsBid">${q.bid}</b></span></button><button type="button" class="bz buy" data-fsq="BUY" aria-label="Buy"><span class="bz-t"><small>BUY</small><b id="fsAsk">${q.ask}</b></span><span class="bz-dome"></span></button></div>`);
     dock.querySelector('[data-fs="bz"]').onclick = () => { fsBuzz = !fsBuzz; try { localStorage.setItem('bj_stn_fsbz', fsBuzz ? '1' : '0'); } catch { /* blocked */ } draw(); };
-    const sb = dock.querySelector('[data-fs="sct"]'); if (sb) sb.onclick = () => { sc.toggle(); draw(); };
+    dock.querySelectorAll('[data-fs="sct"]').forEach((sb) => sb.onclick = () => { sc.toggle(sb.dataset.v === '1'); draw(); });
     const fl = dock.querySelector('input.fsl');   // typed lots: saved as you type, tidied (kept within the symbol's limits) when you leave the field; the dock is not rebuilt, so a tap on BUY / SELL right after typing still lands
     if (fl) { fl.oninput = () => { const v = parseFloat(fl.value); if (v > 0) sc.set(v); }; fl.onchange = () => { fl.value = sc.set(parseFloat(fl.value)); }; }
     dock.querySelectorAll('[data-fsl]').forEach((b) => b.onclick = () => { sc.step(Number(b.dataset.fsl)); draw(); });

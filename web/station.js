@@ -238,7 +238,7 @@ const Station = (() => {
   const sctFlash = (t) => { sctNote = t; clearTimeout(sctTimer); sctTimer = setTimeout(() => { sctNote = ''; if (fsDraw) fsDraw(); const e = document.getElementById('sctNote'); if (e) e.textContent = ''; }, 6000); if (fsDraw) fsDraw(); const e = document.getElementById('sctNote'); if (e) e.textContent = t; };
   async function sctLoad() { if (!ins || sctD[ins.id]) return; try { sctD[ins.id] = await get('instrument', { id: ins.id }); } catch (e) { sctFlash(e.message); } }
   const sctRefresh = () => { if (fsDraw) fsDraw(); if (!tk && document.getElementById('ckDash')) drawFly(); };
-  async function sctToggle() { sctOn = !sctOn; ls.set('bj_stn_sct', sctOn ? '1' : '0'); sctNote = ''; if (sctOn) await sctLoad(); sctRefresh(); }
+  async function sctToggle(want) { const nx = want === undefined ? !sctOn : !!want; if (nx === sctOn) return; sctOn = nx; ls.set('bj_stn_sct', sctOn ? '1' : '0'); sctNote = ''; if (sctOn) await sctLoad(); sctRefresh(); }
   function sctSet(v) { const d = ins && sctD[ins.id]; if (!d) return v; if (v > 0) { const m = sctStore(); m[ins.id] = v; ls.set('bj_stn_sctlots', JSON.stringify(m)); } return sctLot(); }   // typed lots: kept; returns what will really be used (within the symbol's limits)
   function sctStep(dir) { const d = ins && sctD[ins.id]; if (!d) return; const v = Number(Math.max(d.minLots, Math.min(d.maxLots, sctLot() + dir * d.stepLots)).toFixed(6)); const m = sctStore(); m[ins.id] = v; ls.set('bj_stn_sctlots', JSON.stringify(m)); sctRefresh(); }
   async function sctSend(side) {
@@ -411,11 +411,11 @@ const Station = (() => {
     const d = document.getElementById('ckDash'); if (!d) return; const q0 = quotes[ins.id], dg = intel ? intel.digits : undefined, f = (x) => (q0 ? fx(x, dg) : '-');
     const lotTxt = sctOn && sctD[ins.id] ? String(sctLot()) : '';
     d.innerHTML = `${!canTrade() ? '<p class="small st-ro">Read-only link: you can look at prices, but not trade. Allow trading in Service profile.</p>' : ''}
-      <div class="tr-sct"><button type="button" class="${sctOn ? 'on' : ''}" id="sctTog" aria-pressed="${sctOn}">SINGLE CLICK TRADING: ${sctOn ? 'ON' : 'OFF'}</button>
+      <div class="tr-sct"><span class="sct-lab">SINGLE CLICK TRADING</span><span class="sct-sw" role="group" aria-label="Single click trading"><button type="button" class="${sctOn ? 'on' : ''}" data-sct="1" aria-pressed="${sctOn}">ON</button><button type="button" class="${sctOn ? '' : 'on off'}" data-sct="0" aria-pressed="${!sctOn}">OFF</button></span>
         ${sctOn ? `<span class="sct-step"><button type="button" data-sl="-1" aria-label="Fewer lots">&minus;</button><input id="sctLots" type="number" inputmode="decimal" step="any" min="0" value="${lotTxt}" placeholder="..." aria-label="Lots"><button type="button" data-sl="1" aria-label="More lots">+</button></span><small>${env === 'live' ? 'LIVE: ' : ''}a tap on SELL or BUY sends a market order at once.</small>` : ''}
         <small id="sctNote" class="sct-note">${esc(sctNote)}</small></div>
       <div class="ck-fly"><button class="bz sell" data-q="SELL" aria-label="Sell"><span class="bz-dome"></span><span class="bz-t"><small>SELL</small><b id="ckBid">${q0 ? f(q0.bid) : '-'}</b></span></button><button class="bz buy" data-q="BUY" aria-label="Buy"><span class="bz-t"><small>BUY</small><b id="ckAsk">${q0 ? f(q0.ask) : '-'}</b></span><span class="bz-dome"></span></button></div>`;
-    d.querySelector('#sctTog').onclick = () => sctToggle();
+    d.querySelectorAll('[data-sct]').forEach((b) => b.onclick = () => sctToggle(b.dataset.sct === '1'));
     const sl = d.querySelector('#sctLots'); if (sl) { sl.oninput = () => { const v = parseFloat(sl.value); if (v > 0) sctSet(v); }; sl.onchange = () => { sl.value = sctSet(parseFloat(sl.value)) ?? ''; }; }   // saved as you type, kept within the symbol's limits when you leave the field
     d.querySelectorAll('[data-sl]').forEach((b) => b.onclick = () => sctStep(Number(b.dataset.sl)));
     if (sctOn && !sctD[ins.id]) sctLoad().then(() => { if (!tk && document.getElementById('ckDash') === d) drawFly(); });

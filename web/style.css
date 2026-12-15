@@ -1044,3 +1044,15 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 
 /* the X that closes the buy / sell panel under the chart without trading (web/trade.js) */
 .tr-sct>.tr-x{margin-left:auto;width:38px;height:38px;padding:0;border:1px solid var(--edge);background:var(--inner);color:var(--hint);font:400 24px/1 var(--mono)}
+
+/* single click trading: a two-button ON | OFF switch (the lit side is the current state) */
+.sct-lab{font:500 12px var(--mono);letter-spacing:.5px;color:var(--fg)}
+.tr-sct>.sct-sw{display:inline-flex;flex:none}
+.sct-sw button{border:1px solid var(--edge);background:var(--inner);color:var(--hint);padding:6px 14px;font:600 12px var(--mono);letter-spacing:.5px}
+.sct-sw button+button{border-left:0}
+.sct-sw button.on{background:#26A69A;border-color:#26A69A;color:#fff}
+.sct-sw button.on.off{background:#EF5350;border-color:#EF5350;color:#fff}
+.fssw{gap:6px;padding:4px 4px 4px 12px}
+.fssw button{border:1px solid #2a2e39;border-radius:14px;background:transparent;color:#8a8f9c;padding:4px 10px;font:600 12px var(--mono)}
+.fssw button.on{background:#26A69A;border-color:#26A69A;color:#fff}
+.fssw button.on.off{background:#EF5350;border-color:#EF5350;color:#fff}
