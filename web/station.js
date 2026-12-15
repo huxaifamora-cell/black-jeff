@@ -17,7 +17,7 @@ const Station = (() => {
 
   // ---- state (kept while the person moves between tabs and to the SORK page and back)
   let host = null, st = null, tabk = 'arsenal', scr = null, env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo', acct = '';
-  let list = null, listKey = '', ins = null, tk = null, ops = null, opsTab = 'positions', histTab = 'mine', posTab = 'mine', hist = null, ed = null, prof = null, intel = null, itf = ls.get('bj_stn_tf') || 'h1';
+  let list = null, listKey = '', ins = null, tk = null, ops = null, opsTab = 'positions', histTab = 'mine', posTab = 'mine', hist = null, ed = null, prof = null, prPage = null, intel = null, itf = ls.get('bj_stn_tf') || 'h1';
   let q = '', grp = 'all', sub = 'all', allSel = false, opSel = null, opAll = false, quotes = {}, timer = null, seq = 0, queue = null, flashMsg = '', picking = false;
   let favs = []; try { favs = JSON.parse(ls.get('bj_stn_fav') || '[]').filter(Number.isInteger); } catch { favs = []; }
 
@@ -59,16 +59,16 @@ const Station = (() => {
   const wireGo = (root) => root.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => go(b.dataset.go));
 
   // ---- Telegram's back button: only while the order ticket (or the instrument picker) is open
-  const backH = () => { if (alive() && (scr || picking || tk)) back(); };
+  const backH = () => { if (alive() && (scr || picking || tk || prPage)) back(); };
   const bindBack = () => { if (tg && tg.BackButton) { tg.BackButton.offClick(backH); tg.BackButton.onClick(backH); tg.BackButton.show(); } };
   const unbindBack = () => { if (tg && tg.BackButton) { tg.BackButton.offClick(backH); tg.BackButton.hide(); } };
-  function back() { if (tk && !scr && !picking) { tk = null; ckRefresh = null; unbindBack(); tell(''); return go('intel'); } scr = null; picking = false; unbindBack(); tell(''); go(tabk); }
+  function back() { if (tk && !scr && !picking) { tk = null; ckRefresh = null; unbindBack(); tell(''); return go('intel'); } if (prPage && !scr && !picking) { prPage = null; unbindBack(); return go('profile'); } scr = null; picking = false; unbindBack(); tell(''); go(tabk); }
 
   // ---------------------------------------------------------------- frame
   function frame() {
     host.innerHTML = `<div class="st"><div class="st-acct" id="stAcct"></div>
       <p class="st-msg" id="stMsg" style="display:none"></p><div id="stBody"><p class="mut">Loading...</p></div></div>`;
-    PageNav.set(TABS.map(([k, n]) => [k, n, IC[k]]), tabk, (k) => { scr = null; picking = false; tk = null; opSel = null; opAll = false; unbindBack(); go(k); }, { label: 'Terminal', go: () => { termSub = null; Station.unmount(); renderCopyOps(); } });   // the four tabs take the place of the main menu
+    PageNav.set(TABS.map(([k, n]) => [k, n, IC[k]]), tabk, (k) => { scr = null; picking = false; tk = null; prPage = null; opSel = null; opAll = false; unbindBack(); go(k); }, { label: 'Terminal', go: () => { termSub = null; Station.unmount(); renderCopyOps(); } });   // the four tabs take the place of the main menu
   }
   function drawAcct() {
     const el = document.getElementById('stAcct'); if (!el) return;
@@ -577,19 +577,35 @@ const Station = (() => {
     }
     return `<svg class="dt-svg" viewBox="0 0 380 176" role="img" aria-label="Account dog tags"><path class="dt-chain" d="M100 6 Q190 52 280 6"/>${tag(22, 34, -4, t1)}${tag(200, 38, 3, t2)}</svg>`;
   }
+  // Profile opens on three dog tags: Live account, Demo account, Settings. Each opens its page; Back returns to the tags.
+  const PR_IC = {
+    live: '<circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 000 12.8M18.4 5.6a9 9 0 010 12.8"/>',
+    demo: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3M8 15h8"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
+  };
+  function drawProfileHome() {
+    const who = (liveSide) => { if (!st.linked) return 'Not linked'; const a = ((st.accounts) || []).find((x) => x.live === liveSide); return a ? `${esc(a.broker || 'cTrader')} &middot; ${esc(a.login)}` : 'No account on this login'; };
+    const T = [['live', 'Live account', who(true), '#E08A6A'], ['demo', 'Demo account', who(false), '#8FD14F'], ['settings', 'Settings', 'Link, allow trading, unlink', '#E3C16A']];
+    body().innerHTML = `<p class="small st-lab" style="text-align:center">Pick an account, or open the settings.</p><div class="cs-tgs pa-tgs">${T.map(([k, name, subtxt, col]) => `<button type="button" class="cs-tg${k === 'live' && env === 'live' || k === 'demo' && env === 'demo' ? ' on' : ''}" style="--c:${col}" data-pr="${k}"><i class="cs-tg-hole"></i><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${PR_IC[k]}</svg></span><b>${name}</b><small>${subtxt}</small></span></button>`).join('')}</div>`;
+    body().querySelectorAll('[data-pr]').forEach((b) => b.onclick = () => {
+      const k = b.dataset.pr;
+      if (k === 'settings') return openSettings();
+      prPage = k; if (env === k) go('profile'); else setEnv(k);
+    });
+  }
   async function drawProfile(my) {
-    if (!st.linked) { body().innerHTML = `${tagsSvg(null, false)}<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to trade from the Cockpit.</p><div class="row"><button class="btn" id="prSet">LINK CTRADER</button></div></div>`; document.getElementById('prSet').onclick = openSettings; return; }
-    const a = acctRow(), live = env === 'live';
-    body().innerHTML = `<div id="prTags">${tagsSvg(a, true)}</div>${a ? '' : `<p class="small st-lab" style="text-align:center">No ${env} account on this login.</p>`}
-      <div class="st-sw" role="group" aria-label="Demo or live"><button data-e="demo" class="${live ? '' : 'on'}">DEMO</button><button data-e="live" class="${live ? 'on' : ''}">LIVE</button></div>
-      ${live ? `<p class="st-warn">${st.mode === 'live' ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>` : ''}
-      <div class="row"><button class="btn ghost" id="prHide" aria-pressed="${hideBal}">${hideBal ? 'SHOW BALANCE' : 'HIDE BALANCE'}</button><button class="btn ghost" id="prSet">SETTINGS</button></div>`;
-    odoRoll(body());
-    body().querySelectorAll('[data-e]').forEach((b) => b.onclick = () => setEnv(b.dataset.e));
-    document.getElementById('prSet').onclick = openSettings;
+    if (!prPage) return drawProfileHome();
+    bindBack();
+    const live = prPage === 'live', head = `<div class="st-bar"><button class="st-back" id="prBk" aria-label="Back">${svg('back')}</button><b>${live ? 'LIVE ACCOUNT' : 'DEMO ACCOUNT'}</b></div>`;
+    const bk = () => { const x = document.getElementById('prBk'); if (x) x.onclick = () => back(); };
+    if (!st.linked) { body().innerHTML = `${head}${tagsSvg(null, false)}<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to trade from the Cockpit.</p><div class="row"><button class="btn" id="prSet">LINK CTRADER</button></div></div>`; bk(); document.getElementById('prSet').onclick = openSettings; return; }
+    const a = acctRow();
+    body().innerHTML = `${head}<div id="prTags">${tagsSvg(a, true)}</div>${a ? '' : `<p class="small st-lab" style="text-align:center">No ${env} account on this login.</p>`}
+      <div class="row"><button class="btn ghost" id="prHide" aria-pressed="${hideBal}">${hideBal ? 'SHOW BALANCE' : 'HIDE BALANCE'}</button></div>`;
+    bk(); odoRoll(body());
     document.getElementById('prHide').onclick = () => { setHide(!hideBal); go(tabk); };
     every(async () => {                                                            // the balance refreshes every 10 seconds: the digits roll to the new figure
-      if (!alive() || tabk !== 'profile' || scr) return; await loadState(); const x = acctRow(); drawAcct();
+      if (!alive() || tabk !== 'profile' || scr || !prPage) return; await loadState(); const x = acctRow(); drawAcct();
       const holder = document.getElementById('prTags'); if (!holder || !x || x.balance === undefined) return;
       const cur_ = plain(x.balance).replace(/\D/g, ''), now_ = [...holder.querySelectorAll('.dt-dg')].map((g) => g.dataset.d).join('');
       if (cur_.length !== now_.length) { holder.innerHTML = tagsSvg(x, true); odoRoll(holder); return; }
