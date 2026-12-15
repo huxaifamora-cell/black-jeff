@@ -486,7 +486,7 @@ const Station = (() => {
       if (!alive() || tabk !== 'operations') return;
       const o = ops;
       if (!opsOpen) {                                                                       // Ops opens on three dog tags: Positions, Orders, History
-        unbindBack(); body().innerHTML = `${opsTable(o)}${opsHome(o)}`;
+        unbindBack(); body().innerHTML = opsHome(o);   // the tags only: the account tiles (periodic table) show on the three pages
         sigOf = ops.positions.map((p) => p.id + '|' + p.sl + '|' + p.tp + '|' + p.lots).join(',') + '#' + ops.orders.map((x) => x.id + '|' + x.price + '|' + x.sl + '|' + x.tp).join(',');
         wireOps(paint); wireAcctSel(document.getElementById('stAcctSel')); return;
       }
