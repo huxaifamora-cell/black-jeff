@@ -8,7 +8,7 @@
 // app.js calls: open(id) when a symbol opens, barHtml() + bind() when its page is drawn, and draw(g, cv, E) from chart() (the main chart only).
 const SMC = (() => {
   const KEY = 'bj_smc_v1';
-  const COL = { bos: '#6EA8FE', idm: '#B197FC', sweep: '#F06292', eq: '#CBD5E1', swing: '#8A94A6', kl: '#FFD166', qml: '#FF8A65', adv: '#FFF59D', dead: '#8A94A6', rec: '#69F0AE' };
+  const COL = { bos: '#6EA8FE', idm: '#B197FC', sweep: '#F06292', eq: '#CBD5E1', swing: '#8A94A6', kl: '#FFD166', qml: '#FF8A65', adv: '#FFF59D', dead: '#FFFFFF', rec: '#69F0AE' };
   // BOS lines + labels: H1 = the BOS that carry the IDM and the DISR and every BOS after them; H4 = every BOS in view; no BOS on any other timeframe (M5). Swing labels (HH / HL / LH / LL) are not drawn at all.
   const HIDE = { sweep: 1 };                                          // drawn nowhere: liquidity sweeps (the engine still tracks them)
   const ZN = { idm: 'IDM', disr: 'DISR', liq: 'LIQ' };                // zone roles set by the engine (latest BOS in the trend direction, the one before, the one before that)
@@ -210,7 +210,7 @@ const SMC = (() => {
         const col = dead ? COL.dead : o.grp === 'r5' || o.grp === 'r1' ? COL.rec : o.label === 'QML' ? COL.qml : o.label === '50% POI' ? COL.adv : o.label === 'bjeff zone' ? COL.rec : COL.kl;
         const x0 = Math.max(0, X(o.t0)), yt = Math.round(y(o.hi)), yb = Math.round(y(o.lo)), h = Math.max(2, yb - yt);
         if (yb < 0 || yt > E.Hh) continue;
-        const al = dead ? .45 : 1;
+        const al = 1;
         g.globalAlpha = al * .15; g.fillStyle = col; g.fillRect(x0, yt, Math.max(2, padR - x0), h);
         g.globalAlpha = al; g.strokeStyle = col; g.setLineDash(o.label === '50% POI' ? [4, 3] : dead ? [2, 3] : []); g.strokeRect(x0 + .5, yt + .5, Math.max(2, padR - x0), h); g.setLineDash([]); g.globalAlpha = 1;
         label(5, nm + (dead ? ' \u2717' : ''), padR - 3, Math.round((yt + yb) / 2) + fs / 2 - 1, col, 'right', true, al, true, padR);
