@@ -253,15 +253,34 @@ const Station = (() => {
     go('intel');
   }
   // OPEN TRADES ON THE COCKPIT CHART: for every trade running on this instrument, a blue entry line, a triangle on the candle where it was opened and a tag there with its live profit / loss.
-  let ckPos = [];
+  let ckPos = [], ckClosed = [];
   const ckMoney = (n) => (n >= 0 ? '+' : '') + Number(n).toFixed(2);
   async function ckLoadPos() {
     const id = ins && ins.id; if (!id) return;
-    try { const r = await get('operations'); if (!alive() || !ins || ins.id !== id) return; ckPos = (r.positions || []).filter((p) => p.symbolId === id); if (!ckDrag) ckPaint(); } catch { /* the next tick tries again */ }
+    try { const r = await get('operations'); if (!alive() || !ins || ins.id !== id) return; const before = ckPos.length; ckPos = (r.positions || []).filter((p) => p.symbolId === id); if (ckPos.length < before) ckLoadClosed(); if (!ckDrag) ckPaint(); } catch { /* the next tick tries again */ }
+  }
+  async function ckLoadClosed() {                                                   // closed trades of the last 7 days on this instrument
+    const id = ins && ins.id; if (!id) return;
+    try { const r = await get('history', { days: 7 }); if (!alive() || !ins || ins.id !== id) return; ckClosed = (r.trades || []).filter((t) => t.symbolId === id && Number.isFinite(t.entry) && Number.isFinite(t.exit) && t.time); if (!ckDrag) ckPaint(); } catch { /* the next time */ }
   }
   function ckTrades(g, m) {
-    if (!ckPos.length) return;
+    if (!ckPos.length && !ckClosed.length) return;
     const Y = (p) => Math.max(m.top, Math.min(m.bot, m.bot - (p - m.lo) / (m.hi - m.lo) * (m.bot - m.top))), X = (t) => (t - m.cs0) / m.ivl * m.step + m.step / 2, FS = m.W >= 600 ? 13 : 11, MONO = 'ui-monospace, Menlo, monospace';
+    ckClosed.forEach((t) => {                                                       // closed trades: a triangle where it opened, a dot where it closed, a thin line between and the result
+      const dir = t.side === 'BUY' ? 1 : -1, xe = X(Math.floor(t.time / 1000)), ye = Y(t.exit), yo = Y(t.entry), xo = t.opened ? X(Math.floor(t.opened / 1000)) : null, win = t.pnl >= 0, col = win ? '#089981' : '#F23645', tcol = win ? '#26A69A' : '#EF5350';
+      if ((xo === null ? xe : Math.max(xo, xe)) < 0 || (xo === null ? xe : Math.min(xo, xe)) > m.plotW) return;
+      g.save(); g.globalAlpha = .85; g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1;
+      if (xo !== null) {
+        g.setLineDash([3, 3]); g.beginPath(); g.moveTo(xo, yo); g.lineTo(xe, ye); g.stroke(); g.setLineDash([]);
+        if (xo >= 0 && xo <= m.plotW) { g.strokeStyle = '#fff'; g.beginPath(); if (dir > 0) { g.moveTo(xo, yo - 3); g.lineTo(xo - 6, yo + 8); g.lineTo(xo + 6, yo + 8); } else { g.moveTo(xo, yo + 3); g.lineTo(xo - 6, yo - 8); g.lineTo(xo + 6, yo - 8); } g.closePath(); g.fill(); g.stroke(); }
+      }
+      if (xe >= 0 && xe <= m.plotW) {
+        g.beginPath(); g.arc(xe, ye, 4, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#fff'; g.stroke();
+        const lab = Number.isFinite(t.pnl) ? ckMoney(t.pnl) : ''; g.font = `700 ${FS}px ${MONO}`; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; const lw = g.measureText(lab).width;
+        g.fillStyle = tcol; g.fillText(lab, Math.max(2, Math.min(m.plotW - lw, xe - lw / 2 + 5)), Math.max(m.top + 8, Math.min(m.bot - 4, ye + (dir > 0 ? -12 : 14))));
+      }
+      g.restore();
+    });
     ckPos.forEach((p) => {
       if (!Number.isFinite(p.entry)) return;
       const dir = p.side === 'BUY' ? 1 : -1, y = Y(p.entry), pl = Number.isFinite(p.pnl) ? p.pnl : null, xo = p.opened ? X(Math.floor(p.opened / 1000)) : null, shown = xo !== null && xo >= 0 && xo <= m.plotW;
@@ -367,7 +386,7 @@ const Station = (() => {
         const up = document.getElementById('inUp'); if (up) up.textContent = new Date().toLocaleTimeString();
       } catch (e) { if (first && alive()) { const d = document.getElementById('ckDash'); if (d && !tk) d.insertAdjacentHTML('afterbegin', `<p class="down">${esc(e.message)}</p>`); } }
     };
-    ckPos = []; ckLoadPos();                                                       // the trades running on this instrument
+    ckPos = []; ckClosed = []; ckLoadPos(); ckLoadClosed();                       // the trades running and the ones closed on this instrument
     await load(true); if (my !== seq || !alive()) return;
     let n = 0;
     every(async () => {                                                            // live price every 2 s, fresh candles every 8 s
@@ -375,6 +394,7 @@ const Station = (() => {
       try { const r = await get('quotes', { ids: String(ins.id) }), p = (r.quotes || {})[ins.id];
         if (p && alive() && tabk === 'intel' && !scr && !picking) { quotes[ins.id] = p; ckPx(p); if (intel) { intel.price = p.bid; if (!ckDrag) paintChart(); } if (ckRefresh) ckRefresh(); } } catch { /* next tick */ }
       if (n % 4 === 0) load(false);
+      if (n % 15 === 0) ckLoadClosed();                                            // closed trades: refreshed every 30 s (and at once when a trade closes)
       if (ckPos.length || n % 2 === 0) ckLoadPos();                                // live profit / loss every 2 s while a trade runs here, otherwise every 4 s to catch a new one
     }, 2000);
   }
