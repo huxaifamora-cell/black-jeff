@@ -91,6 +91,8 @@ const Trade = (() => {
   let guards = {};
   const gOf = id => guards[String(id)] || {};
   const money2 = v => (v >= 0 ? '+' : '-') + Math.abs(v).toFixed(2);
+  const usd = v => (v >= 0 ? '+$' : '-$') + Math.abs(v).toFixed(2);                                              // a profit trigger: +$3.44
+  const pcTxt = v => String(Number(Number(v).toFixed(2)));                                                      // a trailing percent: whole numbers (an older fractional one still shows as it is)
   // money per 1.00 of price for this trade: its own profit divided by how far the price has moved, or lots x units per lot before it has moved (account money; a quote currency other than the account's is only approximate)
   const vpuOf = (P, dir) => {
     const upl = (ins && ins.unitsPerLot) || 1;
@@ -215,8 +217,8 @@ const Trade = (() => {
     if (risk !== null) s += ` &middot; SL ${sd(draft.sl, ref, draft.dir)}`;
     if (reward !== null) s += ` &middot; TP ${sd(draft.tp, ref, draft.dir)}`;
     if (risk && reward) s += ` &middot; <b>1 : ${(reward / risk).toFixed(2)}</b>`;
-    if (draft.tsl) s += ` &middot; trailing SL ${draft.tsl.toFixed(2)}% after ${money2(draft.tslAt || 0)}`;
-    if (draft.ttp) s += ` &middot; trailing TP ${draft.ttp.toFixed(2)}% after ${money2(draft.ttpAt || 0)}`;
+    if (draft.tsl) s += ` &middot; trailing SL ${pcTxt(draft.tsl)}% after ${usd(draft.tslAt || 0)}`;
+    if (draft.ttp) s += ` &middot; trailing TP ${pcTxt(draft.ttp)}% after ${usd(draft.ttpAt || 0)}`;
     return s;
   }
   // for the full screen chart's buzzers: the live prices, or why this symbol cannot be traded right now
@@ -275,7 +277,7 @@ const Trade = (() => {
     if (busy || !draft) return;
     const d = draft, l = parseFloat(document.getElementById('trLots').value);
     if (!(l > 0)) { note = 'Enter the volume in lots.'; return render(); }
-    lots = l; const sl = d.useSl ? Number(d.sl.toFixed(digits())) : null, tp = d.useTp ? Number(d.tp.toFixed(digits())) : null, tsl = d.tsl > 0 ? Number(d.tsl.toFixed(2)) : null, ttp = d.ttp > 0 ? Number(d.ttp.toFixed(2)) : null, tslAt = tsl ? Number((d.tslAt || 0).toFixed(2)) : 0, ttpAt = ttp ? Number((d.ttpAt || 0).toFixed(2)) : 0;
+    lots = l; const sl = d.useSl ? Number(d.sl.toFixed(digits())) : null, tp = d.useTp ? Number(d.tp.toFixed(digits())) : null, tsl = d.tsl > 0 ? Math.round(d.tsl) : null, ttp = d.ttp > 0 ? Math.round(d.ttp) : null, tslAt = tsl ? Number((d.tslAt || 0).toFixed(2)) : 0, ttpAt = ttp ? Number((d.ttpAt || 0).toFixed(2)) : 0;
     ask(`${d.side} MARKET ${lots} lot ${ins.name}\nStop loss ${sl ?? 'none'}, take profit ${tp ?? 'none'}${tsl ? '\nTrailing stop loss ' + tsl + '% after ' + money2(tslAt) + ' profit (kept by the server)' : ''}${ttp ? '\nTrailing take profit ' + ttp + '% after ' + money2(ttpAt) + ' profit (kept by the server)' : ''}\n${env === 'live' ? 'LIVE ACCOUNT (real money)' : 'DEMO account'}`, async () => {
       busy = true; note = ''; render();
       try {
@@ -340,10 +342,10 @@ const Trade = (() => {
     const trailPair = (k, t, o) => {
       const col = k === 'tsl' ? RED : GREEN, key = keyOf(t, k), ed = !!editing[key], K = k.toUpperCase(), L = tlev(o);
       const ya = Y(L.atP); g.save(); g.globalAlpha = o.on ? .45 : 1; line(ya, 0, col, [2, 4], 1.2); g.restore();
-      const ra = pill(o.at > 0 ? `${K} at ${money2(o.at)}` : `${K} from start`, 2, ya, col);
+      const ra = pill(o.at > 0 ? `${K} trigger: ${usd(o.at)}` : `${K} trigger: from start`, 2, ya, col);
       geo.hits.push({ k: k + 'at', key, target: t, pill: ra, y: ya, locked: !ed, base: o.base, dir: o.dir, vpu: o.vpu });
       const y = Y(L.lvl); line(y, 0, col, k === 'tsl' ? [10, 3, 2, 3] : [1, 4], 1.8);
-      const r = pill(`${K} -${Number(o.pct).toFixed(2)}%${o.on ? ' ON' : ''}`, 2, y, col); axisTag(L.lvl, y, col);
+      const r = pill(`${K} -${pcTxt(o.pct)}%${o.on ? ' ON' : ''}`, 2, y, col); axisTag(L.lvl, y, col);
       geo.hits.push({ k, key, target: t, pill: r, y, locked: !ed, pref: L.ref, dir: o.dir }); if (ed) buttons(r, key, t, k, col);
     };
     // closed trades (last 7 days): dim triangle where it opened, dot where it closed, a thin line between, and the result
@@ -444,7 +446,7 @@ const Trade = (() => {
     let v = E.toPrice(local(cv, e).y); v = Number(Math.max(v, Math.pow(10, -E.digits)).toFixed(E.digits));
     const P = t.kind === 'pos' ? book.positions.find(x => x.id === t.id) : null;
     const base = t.kind === 'draft' ? refOf(draft.side) : P ? closeRef(P) : t.kind === 'ord' && h.k !== 'px' ? val('ord', t.id, 'px', t.base) : t.base;   // open trade: the live price (a buy's stop can sit above its entry once in profit, never above the price)
-    if (h.k === 'tsl' || h.k === 'ttp') v = Number(clamp(h.dir * (h.pref - v) / h.pref * 100, 0.01, 50).toFixed(2));          // the percent line: how far behind the best price (or behind the trigger price, before it starts)
+    if (h.k === 'tsl' || h.k === 'ttp') v = Math.max(1, Math.round(h.dir * (h.pref - v) / h.pref * 100));          // the percent line: how far behind the best price (or behind the trigger price, before it starts)
     else if (h.k === 'tslat' || h.k === 'ttpat') v = Number(clamp(h.dir * (v - h.base) * h.vpu, 0.01, 1e9).toFixed(2));        // the trigger line: the profit, in money, at that price
     else if (h.k === 'sl') v = t.dir > 0 ? Math.min(v, base - gap) : Math.max(v, base + gap);
     else if (h.k === 'tp') v = t.dir > 0 ? Math.max(v, base + gap) : Math.min(v, base - gap);
@@ -475,7 +477,7 @@ const Trade = (() => {
       // trigger = one stop distance of profit (a take profit: the target ratio), measured from the entry. The first % puts the trailing stop on the NEGATIVE side (as far below the entry as the stop line starts, 1 stop distance),
       // and the first trailing take profit % puts its close level on the POSITIVE side (half a stop distance below the trigger price)
       const k = nm === 'tsl' ? 1 : Math.max(rr, 1), at = Number(Math.max(0.01, risk * vp * k).toFixed(2)), atP = b0 + dir * at / vp;
-      const pc = Number(clamp((nm === 'tsl' ? 2 : 0.5) * risk / atP * 100, 0.05, 50).toFixed(2));
+      const pc = Math.max(1, Math.round((nm === 'tsl' ? 2 : 0.5) * risk / atP * 100));
       if (t.kind === 'draft') { draft[nm] = pc; draft[nm + 'At'] = at; render(); } else { ovr[keyOf(t, nm)] = pc; ovr[keyOf(t, nm + 'at')] = at; }
       editing[keyOf(t, nm)] = true; return refresh();
     }
@@ -495,7 +497,7 @@ const Trade = (() => {
     if (k === 'tsl' || k === 'ttp') {
       const gg = gOf(t.id), pc = g2(k) !== undefined ? g2(k) : gg[k], at = g2(k + 'at') !== undefined ? g2(k + 'at') : gg[k + 'At']; clr(k); clr(k + 'at');
       if (!P || !(pc > 0)) return refresh();
-      return run(() => post('guard', { positionId: t.id, [k]: pc, [k + 'At']: at || 0 }), `${k === 'tsl' ? 'Trailing stop loss' : 'Trailing take profit'} ${pc}% set, starting at ${money2(at || 0)} profit. The server keeps it, even with the app closed.`);
+      return run(() => post('guard', { positionId: t.id, [k]: pc, [k + 'At']: at || 0 }), `${k === 'tsl' ? 'Trailing stop loss' : 'Trailing take profit'} ${pcTxt(pc)}% set, trigger ${usd(at || 0)} profit. The server keeps it, even with the app closed.`);
     }
     const v = g2(k); clr(k); if (v === undefined) return refresh();
     if (O) return run(() => post('amend-order', { orderId: t.id, [k]: Number(v.toFixed(dg)) }), 'Order updated.');

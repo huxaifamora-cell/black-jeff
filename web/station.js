@@ -437,10 +437,10 @@ const Station = (() => {
       ${row('tkSl', 'STOP LOSS', 'drag the SL flag, or type', tk.sl, 'none', '<button type="button" class="ck-set" data-set="sl">SET</button><button type="button" class="ck-x" data-clr="sl" aria-label="Clear">&times;</button>')}
       ${row('tkTp', 'TAKE PROFIT', 'drag the TP flag, or type', tk.tp, 'none', '<button type="button" class="ck-set" data-set="tp">SET</button><button type="button" class="ck-x" data-clr="tp" aria-label="Clear">&times;</button>')}
       <div id="tkTrail"${tk.type === 'market' ? '' : ' hidden'}>
-        <label class="st-f"><span>TRAILING STOP LOSS %<small>keeps the stop x% behind the best price, once the trigger below is reached</small></span><input id="tkTsl" type="number" inputmode="decimal" step="0.01" min="0.01" max="50" value="${tk.tsl ?? ''}" placeholder="none"></label>
-        <label class="st-f"><span>TRAILING SL STARTS AT PROFIT<small>money, e.g. 10. Empty = trails from the start</small></span><input id="tkTslAt" type="number" inputmode="decimal" step="any" min="0" value="${tk.tslAt ?? ''}" placeholder="from the start"></label>
-        <label class="st-f"><span>TRAILING TAKE PROFIT %<small>closes the trade when the price falls x% from its best, once the trigger below is reached</small></span><input id="tkTtp" type="number" inputmode="decimal" step="0.01" min="0.01" max="50" value="${tk.ttp ?? ''}" placeholder="none"></label>
-        <label class="st-f"><span>TRAILING TP STARTS AT PROFIT<small>money, e.g. 10. Needed for a trailing take profit</small></span><input id="tkTtpAt" type="number" inputmode="decimal" step="any" min="0" value="${tk.ttpAt ?? ''}" placeholder="required"></label>
+        <label class="st-f"><span>TRAILING STOP LOSS %<small>keeps the stop x% behind the best price, once the trigger below is reached</small></span><input id="tkTsl" type="number" inputmode="decimal" step="1" min="1" value="${tk.tsl ?? ''}" placeholder="none"></label>
+        <label class="st-f"><span>TSL TRIGGER ($)<small>profit in $, e.g. 10. Empty = trails from the start</small></span><input id="tkTslAt" type="number" inputmode="decimal" step="any" min="0" value="${tk.tslAt ?? ''}" placeholder="from the start"></label>
+        <label class="st-f"><span>TRAILING TAKE PROFIT %<small>closes the trade when the price falls x% from its best, once the trigger below is reached</small></span><input id="tkTtp" type="number" inputmode="decimal" step="1" min="1" value="${tk.ttp ?? ''}" placeholder="none"></label>
+        <label class="st-f"><span>TTP TRIGGER ($)<small>profit in $, e.g. 10. Needed for a trailing take profit</small></span><input id="tkTtpAt" type="number" inputmode="decimal" step="any" min="0" value="${tk.ttpAt ?? ''}" placeholder="required"></label>
         <p class="small">Kept by the server and watched every few seconds, even with the app closed. Market orders only: a limit / stop order has no trade yet.</p></div>
       <p class="small" id="tkInfo"></p><button class="btn st-send" id="tkSend"></button><p class="small">Trades from here carry the label <span class="px">bjeff-station</span> in cTrader.</p></div>`;
     const g = (id) => document.getElementById(id);
@@ -450,7 +450,7 @@ const Station = (() => {
       const sl = num(g('tkSl').value), tp = num(g('tkTp').value);
       let info = ''; if (ref && sl) { const r = Math.abs(ref - sl); info += `Risk ${fmt(r)} price units`; if (tp) info += ` &middot; reward ${fmt(Math.abs(tp - ref))} &middot; <b>1 : ${(Math.abs(tp - ref) / r).toFixed(2)}</b>`; }
       const tsl = num(g('tkTsl').value), ttp = num(g('tkTtp').value), tslAt = num(g('tkTslAt').value), ttpAt = num(g('tkTtpAt').value);
-      if (tk.type === 'market') { if (tsl) info += `${info ? ' &middot; ' : ''}Trailing SL ${tsl}%${tslAt ? ' after ' + tslAt + ' profit' : ' from the start'}`; if (ttp) info += `${info ? ' &middot; ' : ''}Trailing TP ${ttp}% after ${ttpAt || '?'} profit`; }
+      if (tk.type === 'market') { if (tsl) info += `${info ? ' &middot; ' : ''}Trailing SL ${tsl}%${tslAt ? ', trigger +$' + tslAt : ' from the start'}`; if (ttp) info += `${info ? ' &middot; ' : ''}Trailing TP ${ttp}% trigger +$${ttpAt || '?'}`; }
       g('tkInfo').innerHTML = info;
       if (q0) g('tkSpr').textContent = `SPREAD ${fmt(q0.ask - q0.bid)}`;
       const btn = g('tkSend'), side = tk.side;
@@ -482,11 +482,11 @@ const Station = (() => {
     if (!(lots > 0)) return tell('Enter the volume in lots.');
     if (tk.type !== 'market' && !price) return tell('Enter the order price.');
     const m = tk.type === 'market', tsl = m ? num(document.getElementById('tkTsl').value) : null, tslAt = m ? num(document.getElementById('tkTslAt').value) : null, ttp = m ? num(document.getElementById('tkTtp').value) : null, ttpAt = m ? num(document.getElementById('tkTtpAt').value) : null;
-    for (const [v, n] of [[tsl, 'trailing stop loss'], [ttp, 'trailing take profit']]) if (v !== null && !(v >= 0.01 && v <= 50)) return tell(`The ${n} percentage must be between 0.01 and 50.`);
+    for (const [v, n] of [[tsl, 'trailing stop loss'], [ttp, 'trailing take profit']]) if (v !== null && !(Number.isInteger(v) && v >= 1)) return tell(`The ${n} percentage must be a whole number, 1 or more.`);
     if ((tslAt !== null && tslAt < 0) || (ttpAt !== null && ttpAt < 0)) return tell('A profit trigger is an amount of money, 0 or more.');
     if (ttp && !(ttpAt > 0)) return tell('A trailing take profit needs its profit trigger (an amount above 0).');
     const where = env === 'live' ? 'LIVE ACCOUNT (real money)' : 'DEMO account';
-    ask(`${tk.side} ${tk.type.toUpperCase()} ${lots} lot ${d.name}${price && tk.type !== 'market' ? ' at ' + price : ''}\nStop loss ${sl || 'none'}, take profit ${tp || 'none'}${tsl ? `\nTrailing stop loss ${tsl}%${tslAt ? ' after ' + tslAt + ' profit' : ' from the start'} (kept by the server)` : ''}${ttp ? `\nTrailing take profit ${ttp}% after ${ttpAt} profit (kept by the server)` : ''}\n${where}`, async () => {
+    ask(`${tk.side} ${tk.type.toUpperCase()} ${lots} lot ${d.name}${price && tk.type !== 'market' ? ' at ' + price : ''}\nStop loss ${sl || 'none'}, take profit ${tp || 'none'}${tsl ? `\nTrailing stop loss ${tsl}%${tslAt ? ', trigger +$' + tslAt : ' from the start'} (kept by the server)` : ''}${ttp ? `\nTrailing take profit ${ttp}%, trigger +$${ttpAt} (kept by the server)` : ''}\n${where}`, async () => {
       tk.busy = true; tell(''); document.getElementById('tkSend').disabled = true; document.getElementById('tkSend').textContent = 'SENDING...';
       try {
         const r = await post('order', { symbolId: ins.id, side: tk.side, type: tk.type, lots, price, sl, tp, token: tk.token, ...(tsl || ttp ? { trail: { tsl: tsl || null, tslAt: tsl ? (tslAt || 0) : 0, ttp: ttp || null, ttpAt: ttp ? ttpAt : 0 } } : {}) });
