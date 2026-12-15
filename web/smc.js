@@ -202,7 +202,7 @@ const SMC = (() => {
     const fs_ = st.flow.state;
     // KLV button: key level, QML, 50% POI, bjeff zone and their entry text. RCL button: the M5 reclamation POI box (with its entry type), the reclaim tick and the step count.
     if ((pref.kl || pref.rcl) && fs_ && Array.isArray(fs_.overlays) && (E.tf === 'h1' || E.tf === 'm5')) {
-      const mine = (o) => o.type === 'box' && (o.grp === 'r5' || o.grp === 'r1' ? pref.rcl && E.tf === (o.grp === 'r5' ? 'm5' : 'h1') : pref.kl && (E.tf === 'h1' ? o.grp === 'k' || o.label === 'QML' : o.grp === 'k5' || o.label === '50% POI' || o.label === 'bjeff zone'));
+      const mine = (o) => o.type === 'box' && (o.grp === 'r5' || o.grp === 'r1' ? pref.rcl && E.tf === (o.grp === 'r5' ? 'm5' : 'h1') : pref.kl && (E.tf === 'h1' ? o.grp === 'k' || o.label === 'QML' : o.grp === 'k5' || o.label === 'QML' || o.label === '50% POI' || o.label === 'bjeff zone'));
       for (const o of fs_.overlays.filter(mine)) {
         if (o.t0 > tEnd) continue;
         const dead = o.tone === 'dead', low = /low probability/.test(o.label || '');

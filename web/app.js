@@ -319,12 +319,12 @@ function cards(s, d) {
 const TV = { bg: '#000000', grid: '#2A2E39', text: '#B2B5BE', dim: '#787B86', up: '#089981', dn: '#F23645', panel: '#1D3E32', panelBg: 'rgba(8,17,12,.45)', tick: '#45967A', scale: '#8FA399', tag: '#5DCAA5', tagTxt: '#0B1F17', upTxt: '#26A69A', dnTxt: '#EF5350' };
 const TONE = { s: '#8A94A6', o: '#FFFFFF', k: '#8DC3FF', qml: '#A9B1BD', pending: '#5d6875', dead: '#FFFFFF', adv: '#E3C16A', adv2: '#4A7CFF', dis: '#F5D547', bos: '#9AA3B2', rcl: '#69F0AE' };   // dis = disruption POI, yellowish
 // Which overlays each timeframe shows (everything else is hidden, not deleted: the engine still computes and alerts on it).
-//  H4: BOS lines.  H1: inducement, disruption, key level POI, QML POI.  M5: key level POI with its 50% POI, and the bjeff zone.
+//  H4: BOS lines.  H1: inducement, disruption, key level POI, QML POI.  M5: key level POI with its 50% POI, the QML POI, and the bjeff zone.
 const SMC_ONLY = true;                                      // true: the chart shows only the SMC overlay (web/smc.js); the old engine's boxes, lines, swing tags and H1 badge are hidden. false: bring them back.
 const SHOW = {
   h4: o => o.type === 'line' && /BOS$/.test(o.label),
   h1: o => o.grp === 'o' || o.grp === 'k' || o.grp === 'r1' || o.label === 'QML',
-  m5: o => o.grp === 'k5' || o.grp === 'r5' || o.tone === 'adv' || o.tone === 'adv2',
+  m5: o => o.grp === 'k5' || o.grp === 'r5' || o.label === 'QML' || o.tone === 'adv' || o.tone === 'adv2',
 };
 // ---- zoom and pan. Per timeframe: n = candles on screen, off = candles hidden on the right (0 = the live edge). Kept across the 3 s refreshes.
 const ZOOM_DEF = 80, ZOOM_MIN = 12;
