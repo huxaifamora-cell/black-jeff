@@ -17,7 +17,7 @@ const Station = (() => {
 
   // ---- state (kept while the person moves between tabs and to the SORK page and back)
   let host = null, st = null, tabk = 'arsenal', scr = null, env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo', acct = '';
-  let list = null, listKey = '', ins = null, tk = null, ops = null, opsOpen = false, opsTab = 'positions', histTab = 'mine', posTab = 'mine', hist = null, ed = null, prof = null, prPage = null, intel = null, itf = ls.get('bj_stn_tf') || 'h1';
+  let list = null, listKey = '', ins = null, tk = null, ops = null, opsOpen = false, posOpen = false, histOpen = false, opsTab = 'positions', histTab = 'mine', posTab = 'mine', hist = null, ed = null, prof = null, prPage = null, intel = null, itf = ls.get('bj_stn_tf') || 'h1';
   let q = '', grp = 'all', sub = 'all', allSel = false, opSel = null, opAll = false, quotes = {}, timer = null, seq = 0, queue = null, flashMsg = '', picking = false;
   let favs = []; try { favs = JSON.parse(ls.get('bj_stn_fav') || '[]').filter(Number.isInteger); } catch { favs = []; }
 
@@ -62,13 +62,13 @@ const Station = (() => {
   const backH = () => { if (alive() && (scr || picking || tk || prPage || (tabk === 'operations' && opsOpen))) back(); };
   const bindBack = () => { if (tg && tg.BackButton) { tg.BackButton.offClick(backH); tg.BackButton.onClick(backH); tg.BackButton.show(); } };
   const unbindBack = () => { if (tg && tg.BackButton) { tg.BackButton.offClick(backH); tg.BackButton.hide(); } };
-  function back() { if (tk && !scr && !picking) { tk = null; ckRefresh = null; unbindBack(); tell(''); return go('intel'); } if (prPage && !scr && !picking) { prPage = null; unbindBack(); return go('profile'); } if (tabk === 'operations' && opsOpen && !scr && !picking) { opsOpen = false; ed = null; opSel = null; opAll = false; unbindBack(); return go('operations'); } scr = null; picking = false; unbindBack(); tell(''); go(tabk); }
+  function back() { if (tk && !scr && !picking) { tk = null; ckRefresh = null; unbindBack(); tell(''); return go('intel'); } if (prPage && !scr && !picking) { prPage = null; unbindBack(); return go('profile'); } if (tabk === 'operations' && opsOpen && !scr && !picking) { if (opsTab === 'positions' && posOpen) posOpen = false; else if (opsTab === 'history' && histOpen) histOpen = false; else opsOpen = false; ed = null; opSel = null; opAll = false; unbindBack(); return go('operations'); } scr = null; picking = false; unbindBack(); tell(''); go(tabk); }
 
   // ---------------------------------------------------------------- frame
   function frame() {
     host.innerHTML = `<div class="st"><div class="st-acct" id="stAcct"></div>
       <p class="st-msg" id="stMsg" style="display:none"></p><div id="stBody"><p class="mut">Loading...</p></div></div>`;
-    PageNav.set(TABS.map(([k, n]) => [k, n, IC[k]]), tabk, (k) => { scr = null; picking = false; tk = null; prPage = null; opsOpen = false; opSel = null; opAll = false; unbindBack(); go(k); }, { label: 'Terminal', go: () => { termSub = null; Station.unmount(); renderCopyOps(); } });   // the four tabs take the place of the main menu
+    PageNav.set(TABS.map(([k, n]) => [k, n, IC[k]]), tabk, (k) => { scr = null; picking = false; tk = null; prPage = null; opsOpen = false; posOpen = false; histOpen = false; opSel = null; opAll = false; unbindBack(); go(k); }, { label: 'Terminal', go: () => { termSub = null; Station.unmount(); renderCopyOps(); } });   // the four tabs take the place of the main menu
   }
   function drawAcct() {
     const el = document.getElementById('stAcct'); if (!el) return;
@@ -426,7 +426,7 @@ const Station = (() => {
       try {
         const r = await post('order', { symbolId: ins.id, side: tk.side, type: tk.type, lots, price, sl, tp, token: tk.token, ...(tsl || ttp ? { trail: { tsl: tsl || null, tslAt: tsl ? (tslAt || 0) : 0, ttp: ttp || null, ttpAt: ttp ? ttpAt : 0 } } : {}) });
         ls.set('bj_stn_lots', String(lots)); ops = null; tk.token = token(); tk.busy = false;
-        flashMsg = (r.message || 'Order sent.') + ((tsl || ttp) ? (r.guard ? ' Trailing guard set: the server is watching it.' : ' The trade was sent but the trailing guard was not set; add it from the chart.') : ''); const wasMarket = tk.type === 'market'; tk = null; ckRefresh = null; scr = null; unbindBack(); tabk = 'operations'; opsTab = wasMarket ? 'positions' : 'orders'; opsOpen = true; go('operations');
+        flashMsg = (r.message || 'Order sent.') + ((tsl || ttp) ? (r.guard ? ' Trailing guard set: the server is watching it.' : ' The trade was sent but the trailing guard was not set; add it from the chart.') : ''); const wasMarket = tk.type === 'market'; tk = null; ckRefresh = null; scr = null; unbindBack(); tabk = 'operations'; opsTab = wasMarket ? 'positions' : 'orders'; opsOpen = true; posOpen = wasMarket; if (wasMarket) posTab = 'mine'; go('operations');
       } catch (e) { tk.busy = false; tell(e.message); const b = document.getElementById('tkSend'); if (b) { b.disabled = false; b.textContent = 'SEND AGAIN'; } }
     });
   }
@@ -475,6 +475,9 @@ const Station = (() => {
   };
   // Ops home: three dog tags. Positions (open count), Orders (pending count), History (last 7 days). Tap one to open its page.
   const OPS_IC = { positions: '<path d="M4 17a8 8 0 1116 0"/><path d="M12 17l4-5"/>', orders: '<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/>', history: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>' };
+  // Positions and History each open on two dog tags: My trades and Copied trades (the periodic table is only on the Positions pages).
+  const TW_IC = { mine: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0114 0"/>', copied: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>' };
+  const twoTags = (attr, T) => `<div class="cs-tgs pa-tgs">${T.map(([k, name, n, subtxt, col, ic]) => `<button type="button" class="cs-tg${n ? ' has' : ''}" style="--c:${col}" ${attr}="${k}"><i class="cs-tg-hole"></i><em class="cs-tg-bdg">${n}</em><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span><b>${name}</b><small>${subtxt}</small></span></button>`).join('')}</div>`;
   const opsHome = (o) => {
     const T = [['positions', 'Positions', o.positions.length, `${o.positions.length} open`, '#8FD14F'], ['orders', 'Orders', o.orders.length, `${o.orders.length} pending`, '#E3C16A'], ['history', 'History', '7D', 'Closed in the last 7 days', '#8DC3FF']];
     return `<div class="cs-tgs pa-tgs">${T.map(([k, name, n, subtxt, col]) => `<button type="button" class="cs-tg${n ? ' has' : ''}" style="--c:${col}" data-os="${k}"><i class="cs-tg-hole"></i><em class="cs-tg-bdg">${n}</em><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${OPS_IC[k]}</svg></span><b>${name}</b><small>${subtxt}</small></span></button>`).join('')}</div>`;
@@ -495,15 +498,16 @@ const Station = (() => {
       if (opsTab === 'positions') inner = (() => {
         const cp = o.positions.filter((p) => p.copied), me = o.positions.filter((p) => !p.copied), copied = posTab === 'copied', xs = copied ? cp : me;
         const ptab = (k, t, n) => `<button data-pt=\"${k}\" class=\"${posTab === k ? 'on' : ''}\" aria-pressed=\"${posTab === k}\">${t} <span>${n}</span></button>`;
-        return `<div class=\"pills st-subs\">${ptab('mine', 'MY TRADES', me.length)}${ptab('copied', 'COPIED TRADES', cp.length)}</div>`
+        if (!posOpen) return twoTags('data-pt', [['mine', 'My trades', me.length, `${me.length} open`, '#8FD14F', TW_IC.mine], ['copied', 'Copied trades', cp.length, `${cp.length} open`, '#E3C16A', TW_IC.copied]]);
+        return ''
           + (xs.length ? '<p class=\"small st-key\">needle = live price &middot; left end = stop loss &middot; right end = take profit &middot; white tick = entry &middot; tap a gauge</p>' : '')
           + secHtml(copied ? 'COPIED TRADES' : 'MY TRADES', gGrid(xs, 'pos', detPos), xs.some((p) => p.pnl !== null) ? sumPl(xs) : null, copied ? 'No copied trades open.' : 'No personal trades open.', xs.length)
           + (o.positions.length > 1 ? (opAll ? `<div class=\"row st-allrow\"><button class=\"btn sm danger\" id=\"opAll\">CONFIRM: CLOSE ALL ${o.positions.length}</button><button class=\"btn sm ghost\" id=\"opCover\">COVER</button></div>` : '<div class=\"row st-allrow\"><button class=\"btn sm st-guard\" id=\"opLift\">CLOSE ALL POSITIONS: LIFT GUARD</button></div>') : '');
       })();
       else if (opsTab === 'orders') inner = o.orders.length ? gGrid(o.orders, 'ord', detOrd) : '<p class="mut">No pending orders.</p>';
       else inner = hist ? histHtml() : '<p class="mut">Loading...</p>';
-      const bar = `<div class="st-bar"><button class="st-back" id="opBk" aria-label="Back">${svg('back')}</button><b>${opsTab.toUpperCase()}</b></div>`;
-      body().innerHTML = `${bar}${opsTable(o)}${inner}`;
+      const bar = `<div class="st-bar"><button class="st-back" id="opBk" aria-label="Back">${svg('back')}</button><b>${opsTab === 'positions' ? (posOpen ? (posTab === 'copied' ? 'COPIED TRADES' : 'MY TRADES') : 'POSITIONS') : opsTab === 'history' ? (histOpen ? (histTab === 'copied' ? 'COPIED HISTORY' : 'MY HISTORY') : 'HISTORY') : 'ORDERS'}</b></div>`;
+      body().innerHTML = `${bar}${opsTab === 'positions' && posOpen ? opsTable(o) : ''}${inner}`;   // the periodic table is for the Positions pages only
       sigOf = ops.positions.map((p) => p.id + '|' + p.sl + '|' + p.tp + '|' + p.lots).join(',') + '#' + ops.orders.map((x) => x.id + '|' + x.price + '|' + x.sl + '|' + x.tp).join(',');
       wireOps(paint); wireAcctSel(document.getElementById('stAcctSel')); swing();
     };
@@ -511,7 +515,8 @@ const Station = (() => {
     const histHtml = () => {
       const cp = hist.trades.filter((t) => t.copied), me = hist.trades.filter((t) => !t.copied), copied = histTab === 'copied', xs = copied ? cp : me;
       const tab = (k, t, n) => `<button data-ht="${k}" class="${histTab === k ? 'on' : ''}" aria-pressed="${histTab === k}">${t} <span>${n}</span></button>`;
-      const tabs = `<div class="pills st-subs">${tab('mine', 'MY TRADES', me.length)}${tab('copied', 'COPIED TRADES', cp.length)}</div>`;
+      if (!histOpen) return twoTags('data-ht', [['mine', 'My trades', me.length, `${me.length} closed`, '#8FD14F', TW_IC.mine], ['copied', 'Copied trades', cp.length, `${cp.length} closed`, '#E3C16A', TW_IC.copied]]);
+      const tabs = '';
       if (!xs.length) return `${tabs}<p class="mut">No ${copied ? 'copied' : 'personal'} trades closed in the last 7 days.</p>`;
       const mx = Math.max(1, ...xs.map((t) => Math.abs(Number(t.pnl) || 0))), total = sumPl(xs);
       return `${tabs}<p class="small">Last 7 days &middot; result <b class="${cls(total)}">${money(total)}</b> &middot; the needle is locked where each trade ended: left = loss, right = profit</p>${gGrid(xs, 'his', null, mx)}`;
@@ -521,8 +526,8 @@ const Station = (() => {
       document.querySelectorAll('[data-os]').forEach((b) => b.onclick = async () => { opsTab = b.dataset.os; opsOpen = true; ed = null; opSel = null; opAll = false; repaint(); if (opsTab === 'history' && !hist) { try { hist = await get('history'); } catch (e) { hist = { trades: [], total: 0 }; tell(e.message); } repaint(); } });
       const bk = document.getElementById('opBk'); if (bk) bk.onclick = () => back();
       const eye = document.getElementById('opEye'); if (eye) eye.onclick = () => { setHide(!hideBal); repaint(); };
-      body().querySelectorAll('[data-pt]').forEach((b) => b.onclick = () => { posTab = b.dataset.pt; ed = null; opSel = null; opAll = false; repaint(); });
-      body().querySelectorAll('[data-ht]').forEach((b) => b.onclick = () => { histTab = b.dataset.ht; repaint(); });
+      body().querySelectorAll('[data-pt]').forEach((b) => b.onclick = () => { posTab = b.dataset.pt; posOpen = true; ed = null; opSel = null; opAll = false; repaint(); });
+      body().querySelectorAll('[data-ht]').forEach((b) => b.onclick = () => { histTab = b.dataset.ht; histOpen = true; repaint(); });
       body().querySelectorAll('.st-gc[data-gid]:not([data-gid=""])').forEach((c) => { const t = () => { opSel = isSel(c.dataset.gid) ? null : c.dataset.gid; ed = null; repaint(); }; c.onclick = t; c.onkeydown = (e) => { if (e.key === 'Enter') t(); }; });
       body().querySelectorAll('[data-act]').forEach((b) => b.onclick = () => {
         const id = b.dataset.id, a = b.dataset.act;
