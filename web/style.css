@@ -1041,3 +1041,6 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .csheet .fslist{max-height:70%}
 .csheet .csmore{color:var(--gold)}
 .csheet .csmore i{color:var(--gold)}
+
+/* the X that closes the buy / sell panel under the chart without trading (web/trade.js) */
+.tr-sct>.tr-x{margin-left:auto;width:38px;height:38px;padding:0;border:1px solid var(--edge);background:var(--inner);color:var(--hint);font:400 24px/1 var(--mono)}
