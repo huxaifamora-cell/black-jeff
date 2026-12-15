@@ -59,7 +59,7 @@ export function loadConfig() {
     ctraderClientSecret: (e.CTRADER_CLIENT_SECRET || '').trim(),
     ctraderRedirect: (e.CTRADER_REDIRECT || ((e.WEBAPP_URL || e.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '') && (e.WEBAPP_URL || e.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '') + '/ctrader/callback') || '').trim(),
     ctraderKey: (e.CTRADER_LINK_KEY || e.DERIV_LINK_KEY || '').trim(),          // 32+ random characters; may be the same as DERIV_LINK_KEY
-    ctraderScope: ['accounts', 'trading'].includes((e.CTRADER_SCOPE || '').trim()) ? (e.CTRADER_SCOPE || '').trim() : 'accounts',
+    ctraderScope: 'trading',   // fixed: everyone links with the trading permission
     // Copy trading engine switch: off (default) = nothing is copied, demo = copies go to demo accounts only, live = live accounts too.
     copyEngine: ['off', 'demo', 'live'].includes((e.COPY_ENGINE || '').trim().toLowerCase()) ? (e.COPY_ENGINE || '').trim().toLowerCase() : 'off',
     // Copy trading: Telegram ids that may open the admin page (Copy, Me) and skip the demo-first rule; and how many closed copies on a demo account a person needs before

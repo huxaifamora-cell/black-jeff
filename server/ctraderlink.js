@@ -1,4 +1,4 @@
-// "Log in with cTrader" (TEST BUILD, read-only by default). The person signs in on cTrader's own page; we never see their password.
+// "Log in with cTrader". One kind of link only: everyone links with the trading permission (masters and followers alike). The person signs in on cTrader's own page; we never see their password.
 // OAuth 2.0 (help.ctrader.com/open-api/account-authentication): scope "accounts" can read account information and statistics but cannot trade,
 // scope "trading" is full access. Register the app at openapi.ctrader.com/apps; its redirect address must match CTRADER_REDIRECT exactly.
 // cTrader's page is not documented to pass a "state" back, so the login is tied to the person's browser with a short-lived cookie instead.
@@ -67,7 +67,7 @@ export async function rateToUsd(ses, acct, fromId, usdId, nowMs) {
 }
 
 export class CTraderLink {
-  constructor({ clientId = '', clientSecret = '', redirect = '', key = '', scope = 'accounts', now = () => Date.now(), fetchImpl = (...a) => fetch(...a), wsImpl = globalThis.WebSocket,
+  constructor({ clientId = '', clientSecret = '', redirect = '', key = '', scope = 'trading', now = () => Date.now(), fetchImpl = (...a) => fetch(...a), wsImpl = globalThis.WebSocket,
     urlFor = hostFor, ttlMs = 10 * 60 * 1000 } = {}) {
     Object.assign(this, { clientId, clientSecret, redirect, key, scope, now, fetchImpl, wsImpl, urlFor, ttlMs });
     this.fxcache = new Map();      // "broker:asset id" -> { at, rate }   (dollar value of one unit of an account currency)
@@ -81,12 +81,12 @@ export class CTraderLink {
   #sweep() { const t = this.now(); for (const [n, p] of this.pending) if (p.exp <= t) this.pending.delete(n); }
 
   // Step 1: a one-time nonce and the address of cTrader's login page. The server sets the nonce as a cookie, then sends the browser there.
-  // scope: "accounts" (read-only: enough for a master, who is only watched) or "trading" (a follower, whose copies are placed on their account). Default: CTRADER_SCOPE.
-  start(tgId, scope) {
+  // Always the trading permission: there is only one kind of link. (Links saved earlier as read-only keep working for reading and are upgraded by linking again.)
+  start(tgId) {
     this.#sweep();
     for (const [n, p] of this.pending) if (p.tgId === tgId) this.pending.delete(n);
     if (this.pending.size >= 5000) throw new Error('too many pending logins');
-    const nonce = randomBytes(16).toString('hex'), sc = ['accounts', 'trading'].includes(scope) ? scope : this.scope;
+    const nonce = randomBytes(16).toString('hex'), sc = 'trading';
     this.pending.set(nonce, { tgId, exp: this.now() + this.ttlMs, scope: sc });
     return { nonce, scope: sc, authUrl: this.#authUrl(nonce, sc) };
   }
@@ -228,7 +228,7 @@ export class CTraderLink {
   // Read-only: after the login calls it only listens (plus one list of open positions at the start and the end). Shows whether a master's trades can be seen live.
   async watch(tgId, { env = 'demo', ms = 60000 } = {}) {
     const e = env === 'live' ? 'live' : 'demo';
-    const rep = { readOnly: this.scope === 'accounts', env: e, seconds: Math.round(ms / 1000), steps: [], timeline: [], executions: [], events: {}, positions: {} };
+    const rep = { readOnly: !this.canTrade(tgId), env: e, seconds: Math.round(ms / 1000), steps: [], timeline: [], executions: [], events: {}, positions: {} };
     const step = (name, ok, detail) => { rep.steps.push({ name, ok, ...(detail ? { detail } : {}) }); return ok; };
     const token = await this.accessToken(tgId);
     if (!step('cTrader login', !!token, token ? undefined : 'Not linked, or the login ended. Link cTrader again.')) return rep;
@@ -338,7 +338,7 @@ export class CTraderLink {
       const l = await ses.ask(PT.ACCOUNTS_BY_TOKEN_REQ, { accessToken: token });
       if (!step('list accounts', !isError(l), isError(l) ? errorText(l) : undefined)) return rep;
       const scope = String(l.payload.permissionScope);
-      if (!step('this login can trade', scope === '1' || scope === 'SCOPE_TRADE', scope === '1' || scope === 'SCOPE_TRADE' ? undefined : `It is read-only (permission ${scope}). Set CTRADER_SCOPE=trading, redeploy, then Unlink and Link cTrader again. Nothing was sent.`)) return rep;
+      if (!step('this login can trade', scope === '1' || scope === 'SCOPE_TRADE', scope === '1' || scope === 'SCOPE_TRADE' ? undefined : `It is read-only (permission ${scope}). Unlink and Link cTrader again (it now always asks for the trading permission). Nothing was sent.`)) return rep;
       const acct = (l.payload.ctidTraderAccount || []).find((x) => !x.isLive);
       if (!step('find a DEMO account', !!acct, acct ? `account ${acct.ctidTraderAccountId}` : 'This login has no demo account. Nothing was sent.')) return rep;
       id = acct.ctidTraderAccountId;

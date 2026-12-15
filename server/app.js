@@ -47,7 +47,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   deriv ||= new Deriv(cfg.derivUrls, cfg.derivAppId, log);
   bot ||= cfg.botToken ? new Bot(cfg.botToken) : null;
   link ||= new DerivLink({ clientId: cfg.derivOauthClientId, redirect: cfg.derivOauthRedirect, key: cfg.derivLinkKey, scope: cfg.derivOauthScope || 'trade' });
-  ctrader ||= new CTraderLink({ clientId: cfg.ctraderClientId, clientSecret: cfg.ctraderClientSecret, redirect: cfg.ctraderRedirect, key: cfg.ctraderKey, scope: cfg.ctraderScope || 'accounts' });
+  ctrader ||= new CTraderLink({ clientId: cfg.ctraderClientId, clientSecret: cfg.ctraderClientSecret, redirect: cfg.ctraderRedirect, key: cfg.ctraderKey, scope: 'trading' });
   // Price sources: most symbols come from Deriv, the ones in cfg.ctraderSymbols from cTrader (see pricesource.js). The SMC / SORK rules do not know the difference.
   const dataUser = cfg.ctraderDataUser || (cfg.adminIds || [])[0] || 0;
   prices ||= new PriceSource({ deriv, ids: cfg.ctraderSymbols || [], log, ct: new CTraderData({ clientId: cfg.ctraderClientId, clientSecret: cfg.ctraderClientSecret, accountId: cfg.ctraderDataAccount,
@@ -303,7 +303,7 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     }
     if (path === '/api/ctrader/start' && req.method === 'GET') {
       if (!ctrader.enabled) return json(res, 503, { error: 'cTrader linking is not set up on this server yet.' });
-      return json(res, 200, { url: `${new URL(ctrader.redirect).origin}/ctrader/go?n=${ctrader.start(user.id, url.searchParams.get('scope')).nonce}` });   // ?scope=accounts (read-only, for a master) or trading (for a follower)
+      return json(res, 200, { url: `${new URL(ctrader.redirect).origin}/ctrader/go?n=${ctrader.start(user.id).nonce}` });   // one kind of link: always the trading permission
     }
     if (path === '/api/ctrader/balances' && req.method === 'GET') {                                  // the card in Copy, Me, and in the rank page
       const r = ctrader.enabled ? await ctrader.accounts(user.id) : { enabled: false };
