@@ -351,14 +351,16 @@ const Station = (() => {
   }
 
   // The starred symbols (the same stars as the Arsenal list) as a row of buttons on Intel: tap one to open its chart.
-  const favStrip = () => { const rows = list && list.symbols ? favs.map((id) => list.symbols.find((x) => x.id === id)).filter(Boolean) : [];
-    return rows.length ? `<div class="ck-fvl" role="listbox" aria-label="Starred symbols"><div class="ck-fvh">&#9733; STARRED</div>${rows.map((x) => `<button type="button" role="option" aria-selected="${!!(ins && x.id === ins.id)}" data-fv="${x.id}" class="${ins && x.id === ins.id ? 'on' : ''}"><b>${esc(x.name)}</b><small>${esc(x.description || '')}</small><i>${ins && x.id === ins.id ? '&#10003;' : ''}</i></button>`).join('')}</div>` : ''; };
+  const favStrip = (vertical) => { const rows = list && list.symbols ? favs.map((id) => list.symbols.find((x) => x.id === id)).filter(Boolean) : [];
+    if (!rows.length) return '';
+    if (vertical) return `<div class="ck-fvl" role="listbox" aria-label="Starred symbols"><div class="ck-fvh">&#9733; STARRED</div>${rows.map((x) => `<button type="button" role="option" aria-selected="false" data-fv="${x.id}"><b>${esc(x.name)}</b><small>${esc(x.description || '')}</small></button>`).join('')}</div>`;   // nothing selected yet: a vertical list to choose from
+    return `<div class="pills st-chips ck-tfs ck-favs" role="listbox" aria-label="Starred symbols"><span class="ck-favlab">&#9733;</span>${rows.map((x) => { const on = ins && x.id === ins.id; return `<button type="button" role="option" aria-selected="${!!on}" data-fv="${x.id}" class="${on ? 'on' : ''}">${esc(x.name)}</button>`; }).join('')}</div>`; };   // viewing a symbol: one row that scrolls sideways, the symbol on screen highlighted
   const wireFavs = (root) => root.querySelectorAll('[data-fv]').forEach((b) => b.onclick = () => { const id = Number(b.dataset.fv); if (ins && ins.id === id) return; pick(id); });
   async function drawIntel(my) {
     if (!list) { try { await ensureList(); } catch { /* the strip just stays empty */ } if (my !== seq || !alive()) return; }
     if (!ins) {
       Trade.release();
-      body().innerHTML = `<div class="card st-empty"><h4>No target selected</h4><p class="small">${favStrip() ? 'Pick one of your starred symbols, or any other instrument.' : 'Pick an instrument to see its chart and trade it.'}</p>${favStrip()}<div class="row"><button class="btn" id="stPick">ADD MORE TRADING INSTRUMENTS</button></div></div>`;
+      body().innerHTML = `<div class="card st-empty"><h4>No target selected</h4><p class="small">${favStrip(true) ? 'Pick one of your starred symbols, or any other instrument.' : 'Pick an instrument to see its chart and trade it.'}</p>${favStrip(true)}<div class="row"><button class="btn" id="stPick">ADD MORE TRADING INSTRUMENTS</button></div></div>`;
       wireFavs(body());
       document.getElementById('stPick').onclick = () => { picking = true; bindBack(); go('arsenal'); }; return;
     }
@@ -371,6 +373,7 @@ const Station = (() => {
       <div class="small ck-cap"><span class="livedot"></span>cTrader prices &middot; <span id="inUp"></span> &middot; drag to pan, pinch to zoom &middot; hold the chart: price alert, position box or draw</div>
       <div class="ck-dash" id="ckDash"></div></div>`;
     wireFavs(body());
+    { const fv = body().querySelector('.ck-favs'), on = fv && fv.querySelector('button.on'); if (on) fv.scrollLeft = Math.max(0, on.offsetLeft - (fv.clientWidth - on.offsetWidth) / 2); }   // keep the symbol on screen in view
     document.getElementById('inChange').onclick = () => { tk = null; picking = true; bindBack(); go('arsenal'); };
     document.getElementById('ckFav').onclick = () => { favs = favs.includes(ins.id) ? favs.filter((x) => x !== ins.id) : [...favs, ins.id]; saveFavs(); drawIntel(++seq); };
     body().querySelectorAll('[data-tf]').forEach((b) => b.onclick = () => { itf = b.dataset.tf; ls.set('bj_stn_tf', itf); intel = null; drawIntel(++seq); });

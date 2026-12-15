@@ -733,6 +733,8 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 .ck-hud{display:flex;align-items:center;gap:8px;margin:0 0 6px;padding:0 14px}
 .ck-hud .st-ttl b{font-size:22px}
 .ck-tfs{margin:0 0 8px}
+.ck-favs{padding:0 14px;align-items:center}
+.ck-favs .ck-favlab{flex:0 0 auto;color:var(--gold);font-size:18px}
 .ck-fvl{display:flex;flex-direction:column;gap:4px;margin:0 14px 8px;max-height:176px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .ck-fvh{font:700 12px var(--head);letter-spacing:2px;color:var(--gold);padding:2px 2px 0}
 .ck-fvl button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid var(--edge);background:var(--inner);color:var(--fg);padding:8px 12px;min-height:44px}
