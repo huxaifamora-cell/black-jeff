@@ -146,7 +146,7 @@ const Station = (() => {
     await ensureList(); if (my !== seq || !alive()) return;
     const groups = [...new Set(list.symbols.map((s) => s.group || 'Other'))].sort();
     const chip = (k, t) => `<button class="${grp === k ? 'on' : ''}" data-g="${esc(k)}">${t}</button>`;
-    body().innerHTML = `${picking ? `<div class="st-bar"><button class="st-back" id="stBk" aria-label="Back">${svg('back')}</button><b>PICK AN INSTRUMENT</b></div>` : ''}
+    body().innerHTML = `${picking ? `<div class="st-bar"><button class="st-back" id="stBk" aria-label="Back">${svg('back')}</button><b>ADD MORE TRADING INSTRUMENTS</b></div>` : ''}
       ${list.shared ? '<p class="small st-ro">Browsing every cTrader instrument. Link your cTrader account to see live prices, open charts and trade. <button class="btn sm ghost" data-go="profile">LINK CTRADER</button></p>' : ''}
       ${(!list.shared && !canTrade() && !picking) ? '<p class="small st-ro">Read-only link: you can look at prices, but not trade. Allow trading in Service profile.</p>' : ''}
       <div class="wlsearch"><input id="stQ" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search ${list.symbols.length} instruments (EURUSD, gold, V75)" value="${esc(q)}"></div>
@@ -312,7 +312,7 @@ const Station = (() => {
   async function drawIntel(my) {
     if (!list) { try { await ensureList(); } catch { /* the strip just stays empty */ } if (my !== seq || !alive()) return; }
     if (!ins) {
-      body().innerHTML = `<div class="card st-empty"><h4>No target selected</h4><p class="small">${favStrip() ? 'Pick one of your starred symbols, or any other instrument.' : 'Pick an instrument to see its chart and trade it.'}</p>${favStrip()}<div class="row"><button class="btn" id="stPick">PICK AN INSTRUMENT</button></div></div>`;
+      body().innerHTML = `<div class="card st-empty"><h4>No target selected</h4><p class="small">${favStrip() ? 'Pick one of your starred symbols, or any other instrument.' : 'Pick an instrument to see its chart and trade it.'}</p>${favStrip()}<div class="row"><button class="btn" id="stPick">ADD MORE TRADING INSTRUMENTS</button></div></div>`;
       wireFavs(body());
       document.getElementById('stPick').onclick = () => { picking = true; bindBack(); go('arsenal'); }; return;
     }
