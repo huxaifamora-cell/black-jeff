@@ -595,7 +595,7 @@ function chart(cv, s, tf, name) {
     }
   });
   if (s.price != null && s.price >= lo && s.price <= hi) {                         // live price line
-    const y = Y(s.price), col = cs[cs.length - 1][4] >= cs[cs.length - 1][1] ? TV.up : TV.dn; g.strokeStyle = col; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
+    const y = Y(s.price), col = '#FFFFFF'; g.strokeStyle = col; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]);
     labels.unshift({ text: priceTxt, col, kind: 'line', y: y - LH / 2, live: true });
   }
   // candles, and a list of the space they occupy (labels must stay off it)
@@ -668,9 +668,9 @@ function chart(cv, s, tf, name) {
       return;
     }
     if (l.live) {                                                                // last price: mint arrow tag, tip out of the column, body to its right border
-      const mint = l.col === TV.up, ar = 5, cyy = r.y + r.h / 2;
-      g.fillStyle = mint ? TV.tag : l.col; g.beginPath(); g.moveTo(r.x, cyy); g.lineTo(r.x + ar, r.y); g.lineTo(W, r.y); g.lineTo(W, r.y + r.h); g.lineTo(r.x + ar, r.y + r.h); g.closePath(); g.fill();
-      g.fillStyle = mint ? TV.tagTxt : '#FFFFFF'; g.font = `600 ${AF}px ${MONO}`; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(l.text, W - 3, cyy + .5); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`; return; }
+      const mint = true, ar = 5, cyy = r.y + r.h / 2;                           // always the same tag: white, dark text (it no longer follows the candle colour)
+      g.fillStyle = '#FFFFFF'; g.beginPath(); g.moveTo(r.x, cyy); g.lineTo(r.x + ar, r.y); g.lineTo(W, r.y); g.lineTo(W, r.y + r.h); g.lineTo(r.x + ar, r.y + r.h); g.closePath(); g.fill();
+      g.fillStyle = TV.tagTxt; g.font = `600 ${AF}px ${MONO}`; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(l.text, W - 3, cyy + .5); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`; return; }
     // labels have no background: just text in the colour of what they name
     g.fillStyle = l.col; g.font = `600 ${FS}px ${MONO}`; g.textBaseline = 'middle'; g.fillText(l.text, r.x + 5, r.y + r.h / 2 + .5); g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`;
   });
