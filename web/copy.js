@@ -1,6 +1,6 @@
 // Copy Ops (Barracks > Copy Ops): one question per screen. Every screen shows two to four things; the details sit one tap deeper.
 // Uses api(), esc() and tg from app.js (called later, so load order does not matter). Everything user-written goes through esc().
-// Screens: home, discover (+ filter), master page (+ terms, promised vs delivered, results, recent, reviews), follow in 3 steps (kit, account, confirm),
+// Screens: home, discover (+ filter), master page (+ terms, promised vs delivered, results, recent, reviews), follow in 2 steps (account, confirm; no starter kits, every rule starts off),
 // my follows, rules per master (trade size, exits, extras, mode and account), account protection, live ops, Profile (accounts, symbols, roles, alerts, master page).
 const CopyTab = (() => {
   let host = null, onExit = null, onDepth = null, me = null, stack = [], pollT = null, pending = null, msg = '', seq = 0, win = 'd30';
@@ -22,12 +22,6 @@ const CopyTab = (() => {
   const STYLES = { scalping: 'Scalping', day: 'Day trading', swing: 'Swing', position: 'Position' };
   const SORTS = [['followers', 'Followers'], ['profit', 'Profit'], ['winrate', 'Win rate'], ['risk', 'Lowest risk'], ['rating', 'Rating'], ['new', 'Newest']];
   const SESS = [['sydney', 'Sydney'], ['tokyo', 'Tokyo'], ['london', 'London'], ['newyork', 'New York']];
-  // Starter kits for a new follow. Only the figures below are set; everything else stays off. The account protection part only fills rules that are still off.
-  const KITS = {
-    safe: { name: 'Conservative', desc: 'Max 0.10 lot, own stop 30 pips, equity stop 10%', risk: { maxLot: 0.1, ownSl: { mode: 'pips', value: 30, override: false }, beAt: 15 }, guard: { equityStopPct: 10, maxSlipPips: 3 } },
-    balanced: { name: 'Balanced', desc: 'Max 0.50 lot, own stop 25 pips, equity stop 15%', risk: { maxLot: 0.5, ownSl: { mode: 'pips', value: 25, override: false }, beAt: 10 }, guard: { equityStopPct: 15 } },
-    custom: { name: 'Custom', desc: 'Start with nothing on and set every rule yourself', risk: null, guard: null },
-  };
   const DEF = { trailPips: 15, beAt: 10, partialPips: 20, closeAfterHours: 6, equityStopPct: 10, dailyLoss: 30, dailyProfit: 60, autoPauseDdPct: 15 };
 
   const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage may be blocked */ } }, del: (k) => { try { localStorage.removeItem(k); } catch { /* blocked */ } } };
@@ -41,7 +35,7 @@ const CopyTab = (() => {
   const stopPoll = () => { clearInterval(pollT); pollT = null; };
   const flash = (m) => { msg = m || ''; const el = document.getElementById('cmsg'); if (el) { el.textContent = msg; el.style.display = msg ? '' : 'none'; if (msg && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } };
   const askRisk = (text, yes) => (ls.get('cpyNoConfirm') === '1' ? yes() : ask(text, yes));       // the Settings switch "Confirm before auto-copy and live" can turn these safety prompts off
-  const defKit = () => (KITS[ls.get('cpyDefKit')] ? ls.get('cpyDefKit') : 'balanced'), defMode = () => (ls.get('cpyDefMode') === 'manual' ? 'manual' : 'auto');       // defaults for a new follow (Settings > Trading preferences)
+  const defMode = () => (ls.get('cpyDefMode') === 'manual' ? 'manual' : 'auto');       // defaults for a new follow (Settings > Trading preferences)
   const balHidden = () => ls.get('bj_stn_hidebal') === '1';       // the same switch as the Combat Station balance eye
   const ask = (text, yes) => tg && tg.showConfirm ? tg.showConfirm(text, (ok) => ok && yes()) : (confirm(text) && yes());
   const call = async (path, body) => { try { const r = await api(path, { method: 'POST', body: JSON.stringify(body || {}) }); flash(''); return r; } catch (e) { flash(e.message); return null; } };
@@ -179,7 +173,7 @@ const CopyTab = (() => {
           + (masters.length ? masters.map(mcard).join('') + (list.next ? '<p class="cs-hint">Showing the first 25. Search to narrow it down.</p>' : '') : '<p class="cs-empty">No masters match. Change the search or the filters.</p>'),
         wire(root) {
           const inp = root.querySelector('#cq'); inp.onkeydown = (e) => { if (e.key === 'Enter') { F.q = inp.value; render(); } }; inp.onsearch = () => { F.q = inp.value; render(); };
-          root.querySelectorAll('[data-fm]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); go('fkit', { m: Number(b.dataset.fm) }); });
+          root.querySelectorAll('[data-fm]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); go('facct', { m: Number(b.dataset.fm) }); });
           root.querySelectorAll('.cs-mc button[data-go], .cs-dt button[data-go]').forEach((b) => b.addEventListener('click', (e) => e.stopPropagation()));
         } };
     } };
@@ -210,7 +204,7 @@ const CopyTab = (() => {
     : btn(`${ico('plus')}${d.approval ? 'Ask to follow' : 'Follow'}`, { id: 'ffollow' });
   function wireFollowFoot(root, d) {
     const q = (id) => root.querySelector('#' + id);
-    if (q('ffollow')) q('ffollow').onclick = () => go('fkit', { m: d.id });
+    if (q('ffollow')) q('ffollow').onclick = () => go('facct', { m: d.id });
     if (q('frules')) q('frules').onclick = () => go('hub', { m: d.id });
     if (q('fpause')) q('fpause').onclick = async () => { if (await call('/api/copy/pause', { master: d.id, paused: !d.paused })) refresh(); };
     if (q('funf')) q('funf').onclick = () => ask('Cancel your request?', async () => { if (await call('/api/copy/unfollow', { master: d.id })) refresh(); });
@@ -286,47 +280,38 @@ const CopyTab = (() => {
   } };
 
   // ---------------------------------------------------------------- following a master in three steps
-  S.fkit = { load: loadProfM, draw(p) {
-    const kit = p.kit || defKit();
-    return { sect: 'FOLLOW', title: 'Pick a risk preset', sub: 'You can change every rule later.', step: '1/3',
-      body: Object.entries(KITS).map(([k, K]) => opt('kit', k, K.name + (k === 'balanced' ? '<i class="cs-rec">Recommended</i>' : ''), K.desc, k === kit)).join(''),
-      foot: btn(`Next ${ico('chev')}`, { id: 'fnext' }), wire(root) { root.querySelector('#fnext').onclick = () => go('facct', { m: p.m, kit: collect(root).kit || 'balanced' }); } };
-  } };
   function loadProfM(p) { return api('/api/copy/master?id=' + p.m); }
   const liveState = () => { const dm = me.demoFirst || { need: 0, done: 0, exempt: false }, locked = !dm.exempt && dm.need > dm.done; return { dm, locked, ok: me.engine === 'live' && !locked }; };
   S.facct = { draw(p) {
     const { dm, locked, ok } = liveState();
-    return { sect: 'FOLLOW', title: 'Demo or live?', sub: 'Practise first. It costs nothing.', step: '2/3',
+    return { sect: 'FOLLOW', title: 'Demo or live?', sub: 'Practise first. It costs nothing. Every rule starts off; you set them yourself later.', step: '1/2',
       body: opt('account', 'demo', 'Demo', 'Virtual money, real market', true) + opt('account', 'live', 'Live', locked ? `Real money. Unlocks after ${dm.need} demo copies` : me.engine === 'live' ? 'Real money' : 'Live copying is not switched on yet', false, { lk: !ok })
         + (locked ? gauge((Math.min(dm.done, dm.need) / dm.need) * 100, null, 'Demo copies', '', `${Math.min(dm.done, dm.need)} / ${dm.need}`) : ''),
-      foot: btn(`Next ${ico('chev')}`, { id: 'fnext' }), wire(root) { root.querySelector('#fnext').onclick = () => go('fconfirm', { m: p.m, kit: p.kit, account: collect(root).account || 'demo' }); } };
+      foot: btn(`Next ${ico('chev')}`, { id: 'fnext' }), wire(root) { root.querySelector('#fnext').onclick = () => go('fconfirm', { m: p.m, account: collect(root).account || 'demo' }); } };
   } };
   S.fconfirm = { load: loadProfM, draw(p, d) {
-    if (!d) return gone; const K = KITS[p.kit] || KITS.balanced;
-    return { sect: 'FOLLOW', title: 'Confirm follow', sub: 'Check and go.', step: '3/3',
-      body: `<div class="cs-sumr"><span>Master</span><b>${esc(d.name)}</b></div><div class="cs-sumr"><span>Risk preset</span><b>${K.name}</b></div><div class="cs-sumr"><span>Account</span><b>${p.account === 'live' ? 'Live' : 'Demo'}</b></div><div class="cs-sumr"><span>Mode</span><b>${canAuto() && defMode() === 'auto' ? 'Auto-copy' : 'Manual copy'}</b></div>`
+    if (!d) return gone;
+    return { sect: 'FOLLOW', title: 'Confirm follow', sub: 'Check and go.', step: '2/2',
+      body: `<div class="cs-sumr"><span>Master</span><b>${esc(d.name)}</b></div><div class="cs-sumr"><span>Rules</span><b>All off (you set them)</b></div><div class="cs-sumr"><span>Account</span><b>${p.account === 'live' ? 'Live' : 'Demo'}</b></div><div class="cs-sumr"><span>Mode</span><b>${canAuto() && defMode() === 'auto' ? 'Auto-copy' : 'Manual copy'}</b></div>`
         + (canAuto() ? '' : '<p class="cs-hint">Link cTrader with the trading permission (Settings, Linked accounts) to use auto-copy. Until then each trade is offered to you to copy by hand.</p>')
         + (d.approval ? '<p class="cs-hint">This master approves each follower. You will get a message when they answer.</p>' : ''),
       foot: btn(`${ico('check')}${d.approval ? 'Ask to follow' : 'Start following'}`, { id: 'fgo' }) + lnk('Change something', 'fchange'),
-      wire(root) { root.querySelector('#fchange').onclick = back; root.querySelector('#fgo').onclick = (e) => { e.target.disabled = true; startFollow(p.m, p.kit, p.account); }; } };
+      wire(root) { root.querySelector('#fchange').onclick = back; root.querySelector('#fgo').onclick = (e) => { e.target.disabled = true; startFollow(p.m, p.account); }; } };
   } };
   const canAuto = () => !!(me && me.ctLinked && me.ctScope === 'trading');
-  async function applyKit(m, kit, account) {
-    const K = KITS[kit] || KITS.balanced, patch = { account: account === 'live' ? 'live' : 'demo', mode: canAuto() && defMode() === 'auto' ? 'auto' : 'manual' };      // automatic by default (your Settings default), manual until cTrader is linked with the trading permission
-    if (K.risk) patch.risk = K.risk;
-    await call('/api/copy/settings', { master: m, ...patch });
-    const g = G(), gp = {}; for (const [k, v] of Object.entries(K.guard || {})) if (!g[k]) gp[k] = v;     // only fill protection that is still off
-    if (Object.keys(gp).length) await call('/api/copy/guard', { guard: gp });
+  async function applyFollow(m, account) {
+    const patch = { account: account === 'live' ? 'live' : 'demo', mode: canAuto() && defMode() === 'auto' ? 'auto' : 'manual' };      // automatic by default (your Settings default), manual until cTrader is linked with the trading permission
+    await call('/api/copy/settings', { master: m, ...patch });      // no risk rules are filled in: every rule stays off until the person sets it
   }
-  async function startFollow(m, kit, account) {
+  async function startFollow(m, account) {
     if (!me.follower && !(await setRole('follower', true))) return render();
     const r = await call('/api/copy/follow', { master: m }); if (!r) return render();
-    if (r.pending) { ls.set('cpyKit' + m, JSON.stringify({ kit, account })); msg = 'Request sent. You will get a message when they answer.'; }
-    else { await applyKit(m, kit, account); msg = 'You are following. Copies start on your demo account unless you chose live.'; }
+    if (r.pending) { ls.set('cpyKit' + m, JSON.stringify({ account })); msg = 'Request sent. You will get a message when they answer.'; }
+    else { await applyFollow(m, account); msg = 'You are following. Copies start on your demo account unless you chose live.'; }
     await loadMe(); stack = [{ name: 'home', params: {} }, { name: 'portfolio', params: {} }, { name: 'follows', params: {} }]; render();
   }
-  async function applyPendingKits() {        // a follow request that was approved since: give it the kit chosen at the time
-    for (const f of fl()) { const k = ls.get('cpyKit' + f.master); if (!k) continue; ls.del('cpyKit' + f.master); try { const v = JSON.parse(k); await applyKit(f.master, v.kit, v.account); await loadMe(); } catch { /* skip */ } }
+  async function applyPendingKits() {        // a follow request that was approved since: give it the account chosen at the time
+    for (const f of fl()) { const k = ls.get('cpyKit' + f.master); if (!k) continue; ls.del('cpyKit' + f.master); try { const v = JSON.parse(k); await applyFollow(f.master, v.account); await loadMe(); } catch { /* skip */ } }
     return null;
   }
 
@@ -742,14 +727,13 @@ const CopyTab = (() => {
     return { sect: 'SETTINGS', title: 'Trading preferences', sub: 'What gets copied, and how it starts.',
       body: row('Symbol filter', g.symbolsOnly ? `${(g.symbols || []).length} switched on` : 'All symbols are copied', '', { go: 'symbols', chev: true })
         + row('Account protection', guardSum(g), '', { go: 'p-list', p: {}, chev: true })
-        + row('Defaults for new follows', `${KITS[defKit()].name}, ${defMode() === 'auto' ? 'auto-copy' : 'manual copy'}`, '', { go: 'set-defaults', chev: true }) };
+        + row('Defaults for new follows', defMode() === 'auto' ? 'Auto-copy' : 'Manual copy', '', { go: 'set-defaults', chev: true }) };
   } };
   S['set-defaults'] = { draw() {
     return { sect: 'SETTINGS', title: 'Defaults for new follows', sub: 'Used when you follow someone new. You can still change each one.',
-      body: lab('Risk preset') + seg('kit', Object.entries(KITS).map(([k, K]) => [k, K.name]), defKit(), { wrap: true }) + `<p class="cs-hint">${esc(KITS[defKit()].desc)}</p>`
-        + lab('Copy mode') + seg('mode', [['auto', 'Auto-copy'], ['manual', 'Manual copy']], defMode()) + '<p class="cs-hint">Auto-copy only applies once cTrader is linked with the trading permission. Until then every new follow starts on manual copy.</p>',
+      body: lab('Copy mode') + seg('mode', [['auto', 'Auto-copy'], ['manual', 'Manual copy']], defMode()) + '<p class="cs-hint">Auto-copy only applies once cTrader is linked with the trading permission. Until then every new follow starts on manual copy.</p>',
       foot: btn('Save', { id: 'dsave' }),
-      wire(root) { root.querySelector('#dsave').onclick = () => { const v = collect(root); ls.set('cpyDefKit', KITS[v.kit] ? v.kit : 'balanced'); ls.set('cpyDefMode', v.mode === 'manual' ? 'manual' : 'auto'); flash('Saved.'); back(); }; } };
+      wire(root) { root.querySelector('#dsave').onclick = () => { const v = collect(root); ls.set('cpyDefMode', v.mode === 'manual' ? 'manual' : 'auto'); flash('Saved.'); back(); }; } };
   } };
   S['set-safe'] = { draw() {
     const f = fl(), allPaused = f.length > 0 && f.every((x) => x.paused);
@@ -779,12 +763,12 @@ const CopyTab = (() => {
     const need = (me.demoFirst && me.demoFirst.need) || 0;
     return { sect: 'HELP', title: 'How copy trading works', sub: 'Four steps.',
       body: row('1. Discover', 'Open Discover masters. Search, filter by risk and style, and read a master\'s page: results, terms, promised vs delivered and reviews.')
-        + row('2. Follow', 'Pick a risk preset, choose demo or live, and confirm. ' + (need ? `Live unlocks after ${need} closed copies on demo.` : 'Start on demo to practise for free.'))
+        + row('2. Follow', 'Choose demo or live and confirm. Every rule starts off. ' + (need ? `Live unlocks after ${need} closed copies on demo.` : 'Start on demo to practise for free.'))
         + row('3. Copy', 'Manual copy offers you each trade to accept or skip. Auto-copy places it for you. Both need your own rules to pass first.')
         + row('4. Protect and review', 'Account protection and each master\'s rules cap your risk. Portfolio shows your open copies, profit and history, and you can pause or close everything.') };
   } };
   const GLOSS = [['Master', 'A trader whose trades others can copy.'], ['Follower', 'Someone who copies a master\'s trades.'], ['Manual copy', 'Each trade is offered to you. Nothing is placed until you accept.'], ['Auto-copy', 'Trades are placed on your account by themselves. Needs cTrader linked with the trading permission.'],
-    ['Reverse copy', 'Takes the opposite side of every trade. If the master wins, you lose.'], ['Risk preset', 'A starting set of rules: Conservative, Balanced or Custom.'], ['Account protection', 'Limits for your whole account, such as an equity stop, trade filters and trading hours.'], ['Equity stop', 'Pauses copying when your account falls by a set percentage.'], ['Demo and live', 'Demo uses virtual money. Live uses real money.'], ['Paused', 'A paused follow copies nothing new. Open copies stay open.']];
+    ['Reverse copy', 'Takes the opposite side of every trade. If the master wins, you lose.'], ['Account protection', 'Limits for your whole account, such as an equity stop, trade filters and trading hours.'], ['Equity stop', 'Pauses copying when your account falls by a set percentage.'], ['Demo and live', 'Demo uses virtual money. Live uses real money.'], ['Paused', 'A paused follow copies nothing new. Open copies stay open.']];
   S['help-gloss'] = { draw() { return { sect: 'HELP', title: 'Glossary', sub: 'Plain words for the terms in the app.', body: GLOSS.map(([t, d]) => row(t, d)).join('') }; } };
 
   // ---------------------------------------------------------------- Me
