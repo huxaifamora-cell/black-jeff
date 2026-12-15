@@ -236,7 +236,9 @@ function drawSymbol(v, alerts) {
     ['details', 'View details', 'M6 3h12v18H6zM9 7h6M9 11h6M9 15h4', showDetails],                                        // field dossier
   ];
   const menu = `<div class="tmenu" role="group" aria-label="Symbol tools">${MENU.map(([k, name, d, on]) => `<button data-m="${k}" class="${on ? 'on' : ''}" aria-expanded="${on}">${ic(d)}<span>${name}</span></button>`).join('')}</div>`;
-  h += `<div class="ctl"><div class="ctl-g"><small class="ctl-t">Timeframe</small><div class="pills" role="group" aria-label="Timeframe">${['m5', 'h1', 'h4'].map(x => `<button data-tf="${x}" class="${x === tf ? 'on' : ''}">${x.toUpperCase()}</button>`).join('')}</div></div>
+  const cp = { name: () => v.short, tf: () => tf, tfs: ['m5', 'h1', 'h4'], pickTf: (t) => { tf = t; drawSymbol(v, alerts); }, symbols: liveSymRows, pickSym: livePickSym, more: { label: 'All symbols', go: goBack } };
+  liveSetTf = cp.pickTf;
+  h += `<div class="ctl">${ctlPillsHtml(cp)}
       <div class="ctl-g zg"><small class="ctl-t">Chart zoom</small><div class="pills zbtns" role="group" aria-label="Chart zoom"><button data-z="out" aria-label="Zoom out">&minus;</button><button data-z="in" aria-label="Zoom in">+</button><button data-z="reset" aria-label="Reset zoom">&#8634;</button></div></div></div>
     ${SMC.barHtml()}<canvas id="chart"></canvas><div class="small"><span class="livedot"></span>LIVE &middot; updated <span id="lvUp">${T(s.updated)}</span> &middot; hold the chart: price alert, position box or draw</div>${Trade.barHtml()}` + menu +
     (showDetails ? `<div class="dtl"><div class="small">${done} of 4 steps cleared. ${nextWp ? `Next: <span class="px">${nextWp.k}</span> &middot; ${esc(nextWp.text)}` : 'All steps cleared.'}</div><div class="rts">${stp}</div>` + cards(s, d) + `</div>` : '') +
@@ -244,7 +246,7 @@ function drawSymbol(v, alerts) {
   view.innerHTML = h; liveDock = null; document.getElementById('chart')._fsui = (box) => liveDockBuild(box, v); Pos.bind(); Trade.bind({ name: v.name, openStation: () => symTrade(v) }); PA.bind(); Snipe.bind(); SMC.bind();
   document.getElementById('back').onclick = goBack; document.getElementById('stTrade').onclick = () => symTrade(v);
   const redraw = () => chart(document.getElementById('chart'), s, tf, v.short);
-  view.querySelectorAll('.pills button[data-tf]').forEach(b => b.onclick = () => { tf = b.dataset.tf; drawSymbol(v, alerts); });
+  ctlPillsWire(view, cp);
   view.querySelectorAll('.pills button[data-z]').forEach(b => b.onclick = () => { const cv = document.getElementById('chart'); if (b.dataset.z === 'reset') zoomReset(cv); else zoomBy(cv, b.dataset.z === 'in' ? 1 / 1.3 : 1.3); });
   view.querySelectorAll('.snav button').forEach(b => b.onclick = () => { symConcept = b.dataset.sc; drawSymbol(v, alerts); });
   view.querySelectorAll('.ksub button').forEach(b => b.onclick = () => { kSub = b.dataset.ks; drawSymbol(v, alerts); });
@@ -393,22 +395,45 @@ function fsDockBuild(box, o) {
   draw(); return draw;
 }
 
+// CHART CONTROL PILLS: the symbol dropdown and the timeframe dropdown shown above a chart (the same pills as the full screen dock, as a page row).
+// o = { name(), tf(), tfs, pickTf(t), symbols() -> rows [key, name, current], pickSym(key), more: { label, go } (optional last row of the symbol list) }.
+// ctlPillsHtml() gives the row, ctlPillsWire(root, o) makes it work; the lists open as a bottom sheet over the page.
+function ctlPillsHtml(o) { return `<div class="cpills" role="group" aria-label="Symbol and timeframe"><button type="button" class="cpill" data-cp="sym" aria-haspopup="listbox"><span>${esc(o.name())}</span> &rsaquo;</button><button type="button" class="cpill" data-cp="tf" aria-haspopup="listbox">${esc(o.tf())}</button></div>`; }
+function ctlSheet(rows, pick, more, empty) {
+  const old = document.querySelector('.csheet'); if (old) old.remove();
+  const el = document.createElement('div'); el.className = 'csheet';
+  el.innerHTML = `<div class="fslist" role="listbox">${rows.map(([k, n, on]) => `<button type="button" role="option" aria-selected="${!!on}" data-k="${esc(k)}"><i>${on ? '&#10003;' : ''}</i>${esc(n)}</button>`).join('') || (empty ? `<p>${esc(empty)}</p>` : '')}${more ? `<button type="button" class="csmore" data-more="1"><i>+</i>${esc(more.label)}</button>` : ''}</div>`;
+  el.onclick = (e) => { const b = e.target.closest('[data-k],[data-more]'); if (!b && e.target !== el) return; el.remove(); if (b && b.dataset.more) more.go(); else if (b) pick(b.dataset.k); };   // tap outside the list to close
+  document.body.appendChild(el);
+  return el;
+}
+function ctlPillsWire(root, o) {
+  const sym = root.querySelector('[data-cp="sym"]'), tfb = root.querySelector('[data-cp="tf"]');
+  if (tfb) tfb.onclick = () => ctlSheet(o.tfs.map((t) => [t, t.toUpperCase(), t === o.tf()]), o.pickTf);
+  if (sym) sym.onclick = async () => {
+    try { ctlSheet(await o.symbols(), o.pickSym, o.more, 'No favourites to show here. Star a symbol in the Cockpit to add it.'); }
+    catch (e) { ctlSheet([], () => {}, o.more, e.message); }
+  };
+}
+
 // the live symbol page's controls. Favourites are the ones starred in the Cockpit, limited to the symbols this page can show.
-let liveDock = null;
+let liveDock = null, liveSetTf = null;
 const liveDockDraw = () => { if (liveDock) liveDock(); };
-function liveDockBuild(box, v) {
+async function liveSymRows() {
   const sq = (t) => String(t).replace(/[\s()]/g, '').toLowerCase();
+  let favs = [], env = 'demo'; try { favs = JSON.parse(localStorage.getItem('bj_stn_fav') || '[]'); env = localStorage.getItem('bj_stn_env') === 'live' ? 'live' : 'demo'; } catch { /* blocked */ }
+  if (!favs.length) return [];
+  const [mine, all] = await Promise.all([api('/api/station/arsenal?env=' + env), api('/api/symbols')]);
+  return favs.map((id) => mine.symbols.find((x) => x.id === id)).filter(Boolean)
+    .map((f) => all.symbols.find((x) => sq(x.name) === sq(f.name))).filter(Boolean).map((x) => [x.id, x.name, x.id === current]);
+}
+function livePickSym(id) { if (String(id) === String(current)) return; const keep = tf; openSymbol(id); tf = keep; }
+function liveDockBuild(box, v) {
   liveDock = fsDockBuild(box, {
     name: () => v.short, tf: () => tf, tfs: ['m5', 'h1', 'h4'],
-    pickTf: (t) => { const b = view.querySelector(`.pills button[data-tf="${t}"]`); if (b) b.click(); },
-    symbols: async () => {
-      let favs = [], env = 'demo'; try { favs = JSON.parse(localStorage.getItem('bj_stn_fav') || '[]'); env = localStorage.getItem('bj_stn_env') === 'live' ? 'live' : 'demo'; } catch { /* blocked */ }
-      if (!favs.length) return [];
-      const [mine, all] = await Promise.all([api('/api/station/arsenal?env=' + env), api('/api/symbols')]);
-      return favs.map((id) => mine.symbols.find((x) => x.id === id)).filter(Boolean)
-        .map((f) => all.symbols.find((x) => sq(x.name) === sq(f.name))).filter(Boolean).map((x) => [x.id, x.name, x.id === current]);
-    },
-    pickSym: (id) => { if (String(id) === String(current)) return; const keep = tf; openSymbol(id); tf = keep; },
+    pickTf: (t) => { if (liveSetTf) liveSetTf(t); },
+    symbols: liveSymRows,
+    pickSym: livePickSym,
     quote: () => Trade.quote(),
     trade: (side) => { if (Trade.sct().on) return Trade.quick(side); Trade.arm(side); const el = document.getElementById('trBar'); if (el) el.scrollIntoView({ block: 'nearest' }); },
     sct: () => Trade.sct(),

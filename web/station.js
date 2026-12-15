@@ -14,6 +14,11 @@ const Station = (() => {
   const TABS = [['arsenal', 'Arsenal'], ['intel', 'Intel'], ['operations', 'Ops'], ['profile', 'Profile']];
   const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
   const TFS = ['m1', 'm5', 'm15', 'm30', 'h1', 'h4', 'd1'];
+  // the account badge icons: Demo = a practice target, Live = a shield with a pulse line (real money)
+  const ENV_ICON = {
+    demo: '<svg class="st-env-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>',
+    live: '<svg class="st-env-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 7.6-8 9-4.6-1.4-8-4.5-8-9V6z"/><path d="M7.5 12h2.5l1.5-3 2 6 1.5-3h1.5"/></svg>',
+  };
 
   // ---- state (kept while the person moves between tabs and to the SORK page and back)
   let host = null, st = null, tabk = 'arsenal', scr = null, env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo', acct = '';
@@ -77,7 +82,7 @@ const Station = (() => {
     const live = env === 'live';
     if (tabk === 'operations') { el.className = 'st-acct st-hide'; el.innerHTML = ''; return; }   // Ops shows the account as periodic-table tiles instead
     el.className = 'st-acct' + (live ? ' live' : '');
-    el.innerHTML = `<span class="st-env${live ? ' live' : ''}">${live ? 'LIVE' : 'DEMO'}</span>
+    el.innerHTML = `<span class="st-env${live ? ' live' : ''}">${ENV_ICON[live ? 'live' : 'demo']}${live ? 'Live Account' : 'Demo Account'}</span>
       <div class="st-who">${st && st.linked ? (a ? `<b>${esc(a.broker || 'cTrader')} &middot; ${esc(a.login)}</b><span class="px">${a.balance === undefined ? '' : balTxt(a.balance) + (a.currency ? ' ' + esc(a.currency) : '')}</span>` : `<span class="mut">no ${env} account on this login</span>`) : '<span class="mut">not linked</span>'}</div>
       ${many.length > 1 ? `<select id="stAcctSel" aria-label="Account">${many.map((x) => `<option value="${x.id}"${String(x.id) === String(acct || (a && a.id)) ? ' selected' : ''}>${esc(x.login)}</option>`).join('')}</select>` : ''}
       ${live ? `<p class="st-warn">${st && st.mode === 'live' ? 'LIVE ACCOUNT: orders use real money.' : 'LIVE is view-only here: this server only allows trading on demo.'}</p>` : ''}`;
@@ -364,19 +369,20 @@ const Station = (() => {
       wireFavs(body());
       document.getElementById('stPick').onclick = () => { picking = true; bindBack(); go('arsenal'); }; return;
     }
-    const fav = favs.includes(ins.id);
+    // the symbol dropdown (starred symbols, the one on screen always listed, then "More instruments") and the timeframe dropdown
+    const cp = {
+      name: () => ins.name, tf: () => itf, tfs: TFS,
+      pickTf: (t) => { itf = t; ls.set('bj_stn_tf', itf); intel = null; drawIntel(++seq); },
+      symbols: async () => { await ensureList(); const ids = favs.includes(ins.id) ? favs : [ins.id, ...favs]; return ids.map((id) => list.symbols.find((x) => x.id === id)).filter(Boolean).map((x) => [x.id, x.name, x.id === ins.id]); },
+      pickSym: (id) => { const n = list.symbols.find((x) => String(x.id) === id); if (!n || n.id === ins.id) return; ins = n; intel = null; tk = null; unbindBack(); go('intel'); },
+      more: { label: 'More instruments', go: () => { tk = null; picking = true; bindBack(); go('arsenal'); } },
+    };
     body().innerHTML = `<div class="ck" id="ck"><i class="ck-rv a"></i><i class="ck-rv b"></i>
-      <div class="ck-hud"><span class="st-ttl"><b>${esc(ins.name)}</b><small>${esc(ins.description || '')}</small></span><button class="st-star${fav ? ' on' : ''}" id="ckFav" aria-label="Favourite">${fav ? '&#9733;' : '&#9734;'}</button><button class="pills-btn" id="inChange">CHANGE</button></div>
-      ${favStrip()}
-      <div class="pills st-tfs ck-tfs" role="group" aria-label="Timeframe">${TFS.map((t) => `<button data-tf="${t}" class="${t === itf ? 'on' : ''}">${t.toUpperCase()}</button>`).join('')}</div>
+      <div class="ck-cp">${ctlPillsHtml(cp)}</div>
       <div class="ck-win"><canvas id="stChart"></canvas></div>
       <div class="small ck-cap"><span class="livedot"></span>cTrader prices &middot; <span id="inUp"></span> &middot; drag to pan, pinch to zoom &middot; hold the chart: price alert, position box or draw</div>
       <div class="ck-dash" id="ckDash"></div></div>`;
-    wireFavs(body());
-    { const fv = body().querySelector('.ck-favs'), on = fv && fv.querySelector('button.on'); if (on) fv.scrollLeft = Math.max(0, on.offsetLeft - (fv.clientWidth - on.offsetWidth) / 2); }   // keep the symbol on screen in view
-    document.getElementById('inChange').onclick = () => { tk = null; picking = true; bindBack(); go('arsenal'); };
-    document.getElementById('ckFav').onclick = () => { favs = favs.includes(ins.id) ? favs.filter((x) => x !== ins.id) : [...favs, ins.id]; saveFavs(); drawIntel(++seq); };
-    body().querySelectorAll('[data-tf]').forEach((b) => b.onclick = () => { itf = b.dataset.tf; ls.set('bj_stn_tf', itf); intel = null; drawIntel(++seq); });
+    ctlPillsWire(body(), cp);
     const cv = ckCv(); cv._after = ckFlags; cv._extent = ckExtent; ckBind(cv); ovOpen();
     cv._fsui = fsDock; if (typeof bindZoom === 'function') bindZoom(cv);              // after ckBind: its flag dragging must hear the finger first
     ckRefresh = null; if (tk) drawConsole(my); else drawFly();

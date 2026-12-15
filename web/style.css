@@ -673,6 +673,9 @@ textarea.cs-in{font-family:var(--body);resize:vertical}
 /* v0.6.3: the DEMO / LIVE switch lives in Service profile; the top bar only shows which one is active. Sub-categories are a vertical list. */
 .st-env{padding:7px 14px;font:700 13px var(--head);letter-spacing:2px;background:var(--chipbg);color:var(--chipfg);border:1px solid var(--edge);box-shadow:inset 0 -2px 0 var(--gold)}
 .st-env.live{background:#5a2316;color:#ffd9cf;box-shadow:inset 0 -2px 0 var(--down)}
+.st-env{display:inline-flex;align-items:center;gap:8px;letter-spacing:1px}
+.st-env-i{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.st-env.live .st-env-i{color:#ff9d8a}
 .st-subs2{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}
 .st-subs2:empty{display:none}
 .st-subs2 button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:10px 14px;text-align:left;border:1px solid var(--tan);background:var(--inner);color:var(--fg);font:700 13px var(--head);letter-spacing:1.5px}
@@ -1024,3 +1027,15 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .you-here:after{border-top-color:#D32F2F}
 @keyframes curblink{0%,50%{opacity:1}50.01%,100%{opacity:.12}}
 @media (prefers-reduced-motion:reduce){.you-here{animation:none}}
+
+/* chart control pills (web/app.js ctlPillsHtml): symbol dropdown + timeframe dropdown above the Cockpit chart and the live symbol chart */
+.cpills{display:flex;gap:8px;align-items:center;min-width:0}
+.cpill{display:flex;gap:4px;align-items:center;min-width:0;max-width:100%;white-space:nowrap;padding:9px 16px;border:1px solid #2a2e39;border-radius:22px;background:rgba(0,0,0,.85);color:#d1d4dc;font:500 13px var(--mono)}
+.cpill span{overflow:hidden;text-overflow:ellipsis}
+.cpill:active{border-color:var(--gold)}
+.ck-cp{margin:0 0 8px;padding:0 10px}
+.ctl .cpills{align-self:flex-end}
+.csheet{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;background:rgba(0,0,0,.5)}
+.csheet .fslist{max-height:70%}
+.csheet .csmore{color:var(--gold)}
+.csheet .csmore i{color:var(--gold)}
