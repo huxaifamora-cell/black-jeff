@@ -1033,8 +1033,9 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .cpill{display:flex;gap:4px;align-items:center;min-width:0;max-width:100%;white-space:nowrap;padding:9px 16px;border:1px solid #2a2e39;border-radius:22px;background:rgba(0,0,0,.85);color:#d1d4dc;font:500 13px var(--mono)}
 .cpill span{overflow:hidden;text-overflow:ellipsis}
 .cpill:active{border-color:var(--gold)}
-.ck-cp{margin:0 0 8px;padding:0 10px}
-.ctl .cpills{align-self:flex-end}
+.cpov{position:absolute;top:8px;left:8px;right:56px;z-index:3}
+.chartbox.on .cpov{display:none}
+.cpov .cpill{padding:7px 13px;font-size:12px;background:rgba(0,0,0,.72);backdrop-filter:blur(2px)}
 .csheet{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;background:rgba(0,0,0,.5)}
 .csheet .fslist{max-height:70%}
 .csheet .csmore{color:var(--gold)}

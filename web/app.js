@@ -238,15 +238,14 @@ function drawSymbol(v, alerts) {
   const menu = `<div class="tmenu" role="group" aria-label="Symbol tools">${MENU.map(([k, name, d, on]) => `<button data-m="${k}" class="${on ? 'on' : ''}" aria-expanded="${on}">${ic(d)}<span>${name}</span></button>`).join('')}</div>`;
   const cp = { name: () => v.short, tf: () => tf, tfs: ['m5', 'h1', 'h4'], pickTf: (t) => { tf = t; drawSymbol(v, alerts); }, symbols: liveSymRows, pickSym: livePickSym, more: { label: 'All symbols', go: goBack } };
   liveSetTf = cp.pickTf;
-  h += `<div class="ctl">${ctlPillsHtml(cp)}
+  h += `<div class="ctl">
       <div class="ctl-g zg"><small class="ctl-t">Chart zoom</small><div class="pills zbtns" role="group" aria-label="Chart zoom"><button data-z="out" aria-label="Zoom out">&minus;</button><button data-z="in" aria-label="Zoom in">+</button><button data-z="reset" aria-label="Reset zoom">&#8634;</button></div></div></div>
     ${SMC.barHtml()}<canvas id="chart"></canvas><div class="small"><span class="livedot"></span>LIVE &middot; updated <span id="lvUp">${T(s.updated)}</span> &middot; hold the chart: price alert, position box or draw</div>${Trade.barHtml()}` + menu +
     (showDetails ? `<div class="dtl"><div class="small">${done} of 4 steps cleared. ${nextWp ? `Next: <span class="px">${nextWp.k}</span> &middot; ${esc(nextWp.text)}` : 'All steps cleared.'}</div><div class="rts">${stp}</div>` + cards(s, d) + `</div>` : '') +
     (showAlerts ? `<h3>Alerts for this symbol</h3>` + symAlerts(alerts) + `<div class="row"><button class="btn" id="mute">Mute alerts for this symbol</button></div>` : '');
-  view.innerHTML = h; liveDock = null; document.getElementById('chart')._fsui = (box) => liveDockBuild(box, v); Pos.bind(); Trade.bind({ name: v.name, openStation: () => symTrade(v) }); PA.bind(); Snipe.bind(); SMC.bind();
+  view.innerHTML = h; liveDock = null; document.getElementById('chart')._cp = cp; document.getElementById('chart')._fsui = (box) => liveDockBuild(box, v); Pos.bind(); Trade.bind({ name: v.name, openStation: () => symTrade(v) }); PA.bind(); Snipe.bind(); SMC.bind();
   document.getElementById('back').onclick = goBack; document.getElementById('stTrade').onclick = () => symTrade(v);
   const redraw = () => chart(document.getElementById('chart'), s, tf, v.short);
-  ctlPillsWire(view, cp);
   view.querySelectorAll('.pills button[data-z]').forEach(b => b.onclick = () => { const cv = document.getElementById('chart'); if (b.dataset.z === 'reset') zoomReset(cv); else zoomBy(cv, b.dataset.z === 'in' ? 1 / 1.3 : 1.3); });
   view.querySelectorAll('.snav button').forEach(b => b.onclick = () => { symConcept = b.dataset.sc; drawSymbol(v, alerts); });
   view.querySelectorAll('.ksub button').forEach(b => b.onclick = () => { kSub = b.dataset.ks; drawSymbol(v, alerts); });
@@ -356,6 +355,7 @@ function bindFull(cv) {
   const box = document.createElement('div'), b = document.createElement('button');
   box.className = 'chartbox'; b.type = 'button'; b.className = 'fsbtn';
   cv.parentNode.insertBefore(box, cv); box.appendChild(cv); box.appendChild(b); fsMark(box, fsId === cv.id);
+  if (cv._cp) ctlOverlay(box, cv._cp);                                                // the symbol and timeframe pills sit on the chart itself, top left
   if (cv._fsui) cv._fsui(box);                                                       // the screen that owns the chart can add its own full screen controls (a .fsdock under it)
   b.onclick = () => (box.classList.contains('on') ? fsExit() : fsEnter(cv));
 }
@@ -406,6 +406,11 @@ function ctlSheet(rows, pick, more, empty) {
   el.onclick = (e) => { const b = e.target.closest('[data-k],[data-more]'); if (!b && e.target !== el) return; el.remove(); if (b && b.dataset.more) more.go(); else if (b) pick(b.dataset.k); };   // tap outside the list to close
   document.body.appendChild(el);
   return el;
+}
+function ctlOverlay(box, o) {
+  const row = document.createElement('div'); row.className = 'cpov'; row.innerHTML = ctlPillsHtml(o); box.appendChild(row);
+  for (const t of ['pointerdown', 'pointerup', 'touchstart', 'mousedown', 'wheel']) row.addEventListener(t, (e) => e.stopPropagation());   // a tap on a pill must not pan or draw on the chart
+  ctlPillsWire(row, o);
 }
 function ctlPillsWire(root, o) {
   const sym = root.querySelector('[data-cp="sym"]'), tfb = root.querySelector('[data-cp="tf"]');

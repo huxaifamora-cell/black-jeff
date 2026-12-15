@@ -378,13 +378,11 @@ const Station = (() => {
       more: { label: 'More instruments', go: () => { tk = null; picking = true; bindBack(); go('arsenal'); } },
     };
     body().innerHTML = `<div class="ck" id="ck"><i class="ck-rv a"></i><i class="ck-rv b"></i>
-      <div class="ck-cp">${ctlPillsHtml(cp)}</div>
       <div class="ck-win"><canvas id="stChart"></canvas></div>
       <div class="small ck-cap"><span class="livedot"></span>cTrader prices &middot; <span id="inUp"></span> &middot; drag to pan, pinch to zoom &middot; hold the chart: price alert, position box or draw</div>
       <div class="ck-dash" id="ckDash"></div></div>`;
-    ctlPillsWire(body(), cp);
     const cv = ckCv(); cv._after = ckFlags; cv._extent = ckExtent; ckBind(cv); ovOpen();
-    cv._fsui = fsDock; if (typeof bindZoom === 'function') bindZoom(cv);              // after ckBind: its flag dragging must hear the finger first
+    cv._cp = cp; cv._fsui = fsDock; if (typeof bindZoom === 'function') bindZoom(cv);              // after ckBind: its flag dragging must hear the finger first
     ckRefresh = null; if (tk) drawConsole(my); else drawFly();
     const paintChart = () => { const c = ckCv(); if (c && intel) chart(c, { candles: { [itf]: intel.candles }, overlays: [], price: intel.price, digits: intel.digits }, itf, intel.name); };
     const load = async (first) => {
