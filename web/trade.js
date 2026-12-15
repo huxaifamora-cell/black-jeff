@@ -179,7 +179,7 @@ const Trade = (() => {
   }
   function html() {
     if (status === 'loading') return '<p class="small tr-line">Trading: connecting to your cTrader account...</p>';
-    if (status === 'unlinked') return `<div class="tr-box"><p class="small">Link your cTrader account to buy and sell right on the chart.</p><button class="btn sm" data-t="station">OPEN COCKPIT</button></div>`;
+    if (status === 'unlinked') return `<div class="tr-box"><p class="small">Link your cTrader account to buy and sell right on the chart.</p><button class="btn sm" data-ctlink>LINK CTRADER</button></div>`;
     if (status === 'missing') return `<p class="small tr-line">${esc(name)} is not offered on your ${env} cTrader account, so it cannot be traded from here.</p>`;
     if (status === 'error') return `<p class="small down tr-line">${esc(note || 'Trading is not available right now.')}</p>`;
     const a = acctRow(), ro = readOnly(), d = ins, side = draft && draft.side, liveEnv = env === 'live';
@@ -522,5 +522,6 @@ const Trade = (() => {
     return sent(label, () => post('amend-order', { orderId: t.id, [k]: null }), `${label[0].toUpperCase() + label.slice(1)} removed.`);
   }
 
+  window.addEventListener('ctrader-linked', () => { if (started && status === 'unlinked') { list = null; resolve(seq); } });   // linked from the chart: connect straight away
   return { open, cockpit: cockpitOpen, release, quote: quoteText, arm, quick, sct: sctApi, barHtml, bind, extent, draw, down, move, up, hover, near };
 })();

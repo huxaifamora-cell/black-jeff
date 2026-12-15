@@ -29,7 +29,11 @@ let tab = 'symbols', termSub = null, symReturn = null, current = null, timer = n
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json',
     'X-Telegram-Init-Data': tg ? tg.initData : '' } });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+  if (!r.ok) {
+    const m = (await r.json().catch(() => ({}))).error || r.status;
+    if (typeof CTLink !== 'undefined' && !path.startsWith('/api/ctrader/')) CTLink.offer(m);       // 'Link your cTrader account first' and the like: a LINK CTRADER button right there
+    throw new Error(m);
+  }
   return r.json();
 }
 const T = t => new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -390,7 +394,7 @@ function fsDockBuild(box, o) {
       + (sc ? `<span class="fspill fssw">1-click<button type="button" class="sct-tg${sc.on ? ' on' : ''}" role="switch" aria-checked="${!!sc.on}" aria-label="1-click trading" data-fs="sct"><span class="sct-knob"></span><i class="sct-on-t">ON</i><i class="sct-off-t">OFF</i></button></span>` : '')
       + (sc && sc.on && sc.lots ? `<span class="fspill fsstep"><button type="button" data-fsl="-1" aria-label="Fewer lots">&minus;</button><input class="fsl" type="number" inputmode="decimal" step="any" min="0" value="${esc(sc.lots)}" aria-label="Lots"><button type="button" data-fsl="1" aria-label="More lots">+</button></span>` : '') + '</div>'
       + (sc && sc.note ? `<p class="small st-ro">${esc(sc.note)}</p>` : '')
-      + (!fsBuzz ? '' : q.msg ? `<p class="small st-ro">${esc(q.msg)}</p>`
+      + (!fsBuzz ? '' : q.msg ? `<p class="small st-ro">${esc(q.msg)}${/Link your cTrader/.test(q.msg) ? ' <button class="btn sm ghost" data-ctlink>LINK CTRADER</button>' : ''}</p>`
         : `<div class="ck-fly"><button type="button" class="bz sell" data-fsq="SELL" aria-label="Sell"><span class="bz-dome"></span><span class="bz-t"><small>SELL</small><b id="fsBid">${q.bid}</b></span></button><button type="button" class="bz buy" data-fsq="BUY" aria-label="Buy"><span class="bz-t"><small>BUY</small><b id="fsAsk">${q.ask}</b></span><span class="bz-dome"></span></button></div>`);
     dock.querySelector('[data-fs="bz"]').onclick = () => { fsBuzz = !fsBuzz; try { localStorage.setItem('bj_stn_fsbz', fsBuzz ? '1' : '0'); } catch { /* blocked */ } draw(); };
     const sb = dock.querySelector('[data-fs="sct"]'); if (sb) sb.onclick = () => { sc.toggle(!sc.on); draw(); };

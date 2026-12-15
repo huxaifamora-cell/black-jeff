@@ -293,7 +293,7 @@ const CopyTab = (() => {
     if (!d) return gone;
     return { sect: 'FOLLOW', title: 'Confirm follow', sub: 'Check and go.', step: '2/2',
       body: `<div class="cs-sumr"><span>Master</span><b>${esc(d.name)}</b></div><div class="cs-sumr"><span>Rules</span><b>All off (you set them)</b></div><div class="cs-sumr"><span>Account</span><b>${p.account === 'live' ? 'Live' : 'Demo'}</b></div><div class="cs-sumr"><span>Mode</span><b>${canAuto() && defMode() === 'auto' ? 'Auto-copy' : 'Manual copy'}</b></div>`
-        + (canAuto() ? '' : '<p class="cs-hint">Link cTrader with the trading permission (Settings, Linked accounts) to use auto-copy. Until then each trade is offered to you to copy by hand.</p>')
+        + (canAuto() ? '' : '<p class="cs-hint">Link cTrader with the trading permission to use auto-copy. Until then each trade is offered to you to copy by hand.</p><div class="row"><button type="button" class="btn sm" data-ctlink>LINK CTRADER</button></div>')
         + (d.approval ? '<p class="cs-hint">This master approves each follower. You will get a message when they answer.</p>' : ''),
       foot: btn(`${ico('check')}${d.approval ? 'Ask to follow' : 'Start following'}`, { id: 'fgo' }) + lnk('Change something', 'fchange'),
       wire(root) { root.querySelector('#fchange').onclick = back; root.querySelector('#fgo').onclick = (e) => { e.target.disabled = true; startFollow(p.m, p.account); }; } };
@@ -731,7 +731,7 @@ const CopyTab = (() => {
   } };
   S['set-defaults'] = { draw() {
     return { sect: 'SETTINGS', title: 'Defaults for new follows', sub: 'Used when you follow someone new. You can still change each one.',
-      body: lab('Copy mode') + seg('mode', [['auto', 'Auto-copy'], ['manual', 'Manual copy']], defMode()) + '<p class="cs-hint">Auto-copy only applies once cTrader is linked with the trading permission. Until then every new follow starts on manual copy.</p>',
+      body: lab('Copy mode') + seg('mode', [['auto', 'Auto-copy'], ['manual', 'Manual copy']], defMode()) + '<p class="cs-hint">Auto-copy only applies once cTrader is linked with the trading permission. Until then every new follow starts on manual copy.</p>' + (canAuto() ? '' : '<div class="row"><button type="button" class="btn sm" data-ctlink>LINK CTRADER</button></div>'),
       foot: btn('Save', { id: 'dsave' }),
       wire(root) { root.querySelector('#dsave').onclick = () => { const v = collect(root); ls.set('cpyDefMode', v.mode === 'manual' ? 'manual' : 'auto'); flash('Saved.'); back(); }; } };
   } };
@@ -804,7 +804,7 @@ const CopyTab = (() => {
   // a master's trade on any other symbol is skipped (for every master you follow).
   // Shared symbol picker: every symbol cTrader offers, grouped by index and sub-index, each with an on/off switch. Used by Profile > Symbols and by Master profile > Public profile.
   // onPick() runs when the person switches something on. Returns the Set of symbols that are on.
-  const symPickerHtml = (d) => '<div id="symbody">' + (d ? '' : note('The list of cTrader symbols could not be loaded. Link cTrader under Linked accounts, then open this page again. You can still type a symbol in the box.'))
+  const symPickerHtml = (d) => '<div id="symbody">' + (d ? '' : note('The list of cTrader symbols could not be loaded. Link cTrader to load it. You can still type a symbol in the box.') + '<div class="row"><button type="button" class="btn sm" data-ctlink>LINK CTRADER</button></div>')
     + '<input class="cs-in" id="symq" type="search" placeholder="Search, or type a symbol" autocomplete="off" autocapitalize="characters" spellcheck="false">'
     + '<div class="cs-chips"><button type="button" class="cs-chip" id="symon">Only those on</button><button type="button" class="cs-chip" id="symall">Turn these on</button><button type="button" class="cs-chip" id="symclr">Turn all off</button></div>'
     + '<p class="cs-hint" id="symcount"></p><div id="symlist"></div></div>';
@@ -1043,7 +1043,7 @@ const CopyTab = (() => {
     const have = !!(d && d.symbols && d.symbols.length), n = symParse(mm.symbols).length;
     return { sect: 'MASTER PROFILE', title: 'Instruments I trade', sub: 'Followers see these on your page.',
       body: `<div class="cs-big ${n ? 'up' : 'mut'}" id="symbig">${n}<small>SYMBOL${n === 1 ? '' : 'S'} ON &middot; SHOWN TO FOLLOWERS</small></div>`
-        + (have ? symHexHtml() : `${d ? '' : note('The cTrader symbol list could not be loaded. Link cTrader under Linked accounts to pick from the full list. You can type symbols here meanwhile.')}<input class="cs-in" data-f="symbols" maxlength="${SYMMAX}" placeholder="e.g. XAUUSD EURUSD US30" value="${esc(mm.symbols)}">`),
+        + (have ? symHexHtml() : `${d ? '' : note('The cTrader symbol list could not be loaded. Link cTrader to pick from the full list. You can type symbols here meanwhile.') + '<div class="row"><button type="button" class="btn sm" data-ctlink>LINK CTRADER</button></div>'}<input class="cs-in" data-f="symbols" maxlength="${SYMMAX}" placeholder="e.g. XAUUSD EURUSD US30" value="${esc(mm.symbols)}">`),
       foot: btn('Save', { id: 'msave' }),
       wire(root) {
         let sel = null; const big = root.querySelector('#symbig');
@@ -1133,6 +1133,8 @@ const CopyTab = (() => {
       body: side('cTrader', a.ctrader) + lab('Recent problems') + (errs.length ? errs.map((e) => row(`${new Date(e.at).toLocaleTimeString()} ${esc(e.symbol || '')}`, esc(e.reason || ''))).join('') : '<p class="cs-hint">None.</p>'),
       foot: btn('Refresh', { id: 'admr', cls: 'ghost' }), wire(root) { root.querySelector('#admr').onclick = () => render(); } };
   } };
+
+  window.addEventListener('ctrader-linked', () => { if (host && host.isConnected) refresh(); });   // linked from a warning: load the page again
 
   return {
     // onExit: called when the person goes back from the Copy Ops home (Barracks shows its own home then)

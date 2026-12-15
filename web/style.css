@@ -1057,3 +1057,8 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .sct-tg.drag,.sct-tg.drag .sct-knob{transition:none}
 .sct-tg.drag.on .sct-knob{transform:none}
 .fssw{gap:8px;padding:4px 6px 4px 12px}
+
+/* CTLink: the bar that offers LINK CTRADER under a "cTrader is not linked" warning */
+.ct-bar{position:fixed;left:8px;right:8px;bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:30;max-width:744px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:10px 12px;background:#2a1d0c;border:1px solid #7a5a1c;border-left:4px solid var(--gold);color:#e9cf9a;font-size:13.5px;line-height:1.35;box-shadow:0 6px 24px rgba(0,0,0,.6)}
+.ct-bar span{flex:1;min-width:0}.ct-bar .btn{flex:none;min-height:40px;padding:8px 14px;font-size:13px}
+.ct-x{flex:none;background:none;border:0;color:#e9cf9a;font-size:24px;line-height:1;padding:4px 8px;min-height:40px}

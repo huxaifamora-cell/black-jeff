@@ -75,3 +75,52 @@ const CTraderAcct = (() => {
 
   return { mount(host, short = false) { stopPoll(); el = host; compact = !!short; pending = false; want = null; el.innerHTML = ''; load(); } };
 })();
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------
+// CTLink: link cTrader straight from a warning, without leaving the page.
+//  - Any element with the attribute data-ctlink starts the link when tapped (works on every page, also on pages drawn later).
+//  - CTLink.offer(message) shows a small bar at the bottom with the warning and a LINK CTRADER button (used by api() in app.js
+//    whenever the server says cTrader is not linked / the login ended / the link is read-only).
+//  - When the link is done the bar goes away and the window gets a 'ctrader-linked' event, so the open page can load again by itself.
+const CTLink = (() => {
+  let poll = null, bar = null, waiting = false;
+  const needs = (m) => /ctrader/i.test(m) && /\blink/i.test(String(m)) && !/not set up|CTRADER_DATA/i.test(String(m));
+  const labelAll = (txt) => document.querySelectorAll('[data-ctlink]').forEach((b) => { b.textContent = txt; });
+  const stop = () => { clearInterval(poll); poll = null; waiting = false; labelAll('LINK CTRADER'); };
+  const hide = () => { if (bar) { bar.remove(); bar = null; } };
+
+  async function done() {
+    stop(); hide();
+    const m = 'cTrader linked.';
+    if (typeof tg !== 'undefined' && tg && tg.showAlert) tg.showAlert(m);
+    window.dispatchEvent(new Event('ctrader-linked'));
+  }
+
+  async function start() {
+    if (waiting) return;
+    try {
+      const { url } = await api('/api/ctrader/start');
+      tg && tg.openLink ? tg.openLink(url) : window.open(url, '_blank');
+    } catch (e) { const m = e.message || 'Could not start the link.'; tg && tg.showAlert ? tg.showAlert(m) : alert(m); return; }
+    waiting = true; labelAll('WAITING FOR CTRADER...');
+    const until = Date.now() + 180000;
+    poll = setInterval(async () => {
+      if (Date.now() > until) return stop();
+      try { const r = await api('/api/ctrader/balances'); if (r.linked && r.scope === 'trading') done(); } catch { /* keep looking until the time is up */ }
+    }, 4000);
+  }
+
+  // The bar (one at a time). Not shown for cTrader errors that linking cannot fix.
+  function offer(message) {
+    if (!needs(message)) return;
+    hide();
+    bar = document.createElement('div'); bar.className = 'ct-bar'; bar.setAttribute('role', 'alert');
+    bar.innerHTML = `<span></span><button class="btn sm" data-ctlink>${waiting ? 'WAITING FOR CTRADER...' : 'LINK CTRADER'}</button><button class="ct-x" aria-label="Close">&times;</button>`;
+    bar.firstChild.textContent = message;
+    bar.querySelector('.ct-x').onclick = hide;
+    document.body.appendChild(bar);
+  }
+
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-ctlink]'); if (b) { e.preventDefault(); e.stopPropagation(); start(); } }, true);
+  return { start, offer, needs };
+})();

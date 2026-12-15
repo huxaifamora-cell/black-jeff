@@ -60,7 +60,7 @@ const Station = (() => {
   const tell = (t) => { flashMsg = t; const el = document.getElementById('stMsg'); if (el) { el.textContent = t; el.style.display = t ? '' : 'none'; } };
   const acctRow = () => { const a = ((st && st.accounts) || []).filter((x) => x.live === (env === 'live')); return a.find((x) => String(x.id) === String(acct)) || a[0] || null; };
   const canTrade = () => !!(st && st.canTrade);
-  const unlinked = () => `<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to use the Cockpit. You sign in on cTrader's own page. To place trades, link with the trading permission.</p><div class="row"><button class="btn" data-go="profile">OPEN SERVICE PROFILE</button></div></div>`;
+  const unlinked = () => `<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to use the Cockpit. You sign in on cTrader's own page. To place trades, link with the trading permission.</p><div class="row"><button class="btn" data-ctlink>LINK CTRADER</button></div></div>`;
   const wireGo = (root) => root.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => go(b.dataset.go));
 
   // ---- Back (Telegram's button, the browser / phone Back): inside the order ticket, picker or Ops sub-screens it steps back one screen; on any of the four Cockpit tabs it returns to the Terminal page.
@@ -152,7 +152,7 @@ const Station = (() => {
     const groups = [...new Set(list.symbols.map((s) => s.group || 'Other'))].sort();
     const chip = (k, t) => `<button class="${grp === k ? 'on' : ''}" data-g="${esc(k)}">${t}</button>`;
     body().innerHTML = `${picking ? `<div class="st-bar"><button class="st-back" id="stBk" aria-label="Back">${svg('back')}</button><b>ADD MORE TRADING INSTRUMENTS</b></div>` : ''}
-      ${list.shared ? '<p class="small st-ro">Browsing every cTrader instrument. Link your cTrader account to see live prices, open charts and trade. <button class="btn sm ghost" data-go="profile">LINK CTRADER</button></p>' : ''}
+      ${list.shared ? '<p class="small st-ro">Browsing every cTrader instrument. Link your cTrader account to see live prices, open charts and trade. <button class="btn sm ghost" data-ctlink>LINK CTRADER</button></p>' : ''}
       ${(!list.shared && !canTrade() && !picking) ? '<p class="small st-ro">Read-only link: you can look at prices, but not trade. Allow trading in Service profile.</p>' : ''}
       <div class="wlsearch"><input id="stQ" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search ${list.symbols.length} instruments (EURUSD, gold, V75)" value="${esc(q)}"></div>
       <div class="pills st-chips" id="stGroups">${chip('all', 'ALL')}${chip('fav', '&#9733;')}</div><div id="stTop"></div><div class="st-subs2" id="stSubs"></div><div id="stList"></div>`;
@@ -209,7 +209,7 @@ const Station = (() => {
   // Tapping an instrument opens its cockpit (Intel). The SELL / BUY buzzers there open the order console.
   function pick(id) {
     const s = list.symbols.find((x) => x.id === id); if (!s) return;
-    if (list.shared) return tell('Link your cTrader account (Service profile) to open charts and trade this instrument.');
+    if (list.shared) { const m = 'Link your cTrader account to open charts and trade this instrument.'; tell(m); return CTLink.offer(m); }
     picking = false; ins = s; intel = null; tk = null; unbindBack(); go('intel');
   }
 
@@ -684,7 +684,7 @@ const Station = (() => {
     bindBack();
     const live = prPage === 'live', active = env === 'live', head = `<div class="st-bar"><button class="st-back" id="prBk" aria-label="Back">${svg('back')}</button><b>${live ? 'LIVE ACCOUNT' : 'DEMO ACCOUNT'}</b></div>`;
     const bk = () => { const x = document.getElementById('prBk'); if (x) x.onclick = () => back(); };
-    if (!st.linked) { body().innerHTML = `${head}${tagsSvg(null, false)}<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to trade from the Cockpit.</p><div class="row"><button class="btn" id="prSet">LINK CTRADER</button></div></div>`; bk(); document.getElementById('prSet').onclick = openSettings; return; }
+    if (!st.linked) { body().innerHTML = `${head}${tagsSvg(null, false)}<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to trade from the Cockpit.</p><div class="row"><button class="btn" data-ctlink>LINK CTRADER</button></div></div>`; bk(); return; }
     const a = acctOf(live), other = active ? 'demo' : 'live';
     body().innerHTML = `${head}<div id="prTags">${tagsSvg(a, true, live)}</div>${a ? '' : `<p class="small st-lab" style="text-align:center">No ${live ? 'live' : 'demo'} account on this login.</p>`}
       <p class="small st-lab" style="text-align:center">The Cockpit is on your <b>${active ? 'LIVE' : 'DEMO'}</b> account.</p>
@@ -707,6 +707,8 @@ const Station = (() => {
     document.getElementById('stSetBk').onclick = () => { loadState().then(() => back()); };
     CTraderAcct.mount(document.getElementById('stAcctCard'));
   }
+
+  window.addEventListener('ctrader-linked', () => { if (alive()) { st = null; list = null; go(tabk); } });   // linked from a warning: load the Cockpit again
 
   return {
     // opts.onDepth is not needed here: the station always shows its own tab bar
