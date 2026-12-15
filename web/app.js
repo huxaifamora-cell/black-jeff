@@ -325,7 +325,6 @@ const FS_ICON = on => `<svg viewBox="0 0 24 24" width="18" height="18" fill="non
 function fsRedraw() { const cv = fsId && document.getElementById(fsId), c = cv && cv._ctx; if (c) chart(cv, c.s, c.tf, c.name); }
 function fsMark(box, on) {
   box.classList.toggle('on', on);
-  if (!on) box.querySelector('.fsbtn').style.bottom = '';
   const b = box.querySelector('.fsbtn'); b.innerHTML = FS_ICON(on); b.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen'); b.setAttribute('aria-pressed', String(on));
 }
 function fsExit() {
@@ -481,8 +480,7 @@ function bindZoom(cv) {                                   // once per canvas ele
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', e => { up(e); if (e.pointerType === 'mouse' && !cv._xhPinned && cv._xh) showXh(null); });
 }
 const fsHeight = box => {
-  const c = getComputedStyle(box), d = box.querySelector('.fsdock'), dock = d ? d.offsetHeight : 0, b = box.querySelector('.fsbtn');
-  if (b) b.style.bottom = (22 + dock + parseFloat(c.paddingBottom)) + 'px';          // the button stays above the dock
+  const c = getComputedStyle(box), d = box.querySelector('.fsdock'), dock = d ? d.offsetHeight : 0;   // the full screen button sits top right, in the pills' row, so the dock never moves it
   return Math.max(200, box.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) - dock);
 };
 // The chart on screen: the live symbol chart, or the Cockpit chart. The on-chart tools (Pos, PA, Snipe) find their canvas through this.
@@ -532,7 +530,7 @@ function chart(cv, s, tf, name) {
   const trTxt = `${cpEl ? 'H1' : 'H1 TREND'} ${tr === 1 ? '\u25B2 BULL' : tr === -1 ? '\u25BC BEAR' : '\u25CF FLAT'}${sm.state === 'live' ? '' : ' \u2026'}`, trCol = tr === 1 ? TV.upTxt : tr === -1 ? TV.dnTxt : TV.dim;
   g.font = `700 ${FS + 1}px ${MONO}`; const titleW = cpEl ? 0 : Math.ceil(g.measureText(titleTxt).width) + 14, trW = !showTr ? 0 : Math.ceil(g.measureText(trTxt).width) + 14, trRowW = 0;
   // the trend badge shares the pills' row, to their right: leave it room (the symbol pill shortens if it must), then measure where the pills end
-  if (cpEl) { cpEl.parentElement.style.right = (showTr ? trW + 14 : 56) + 'px'; const a = cpEl.getBoundingClientRect(), z = cpEl.lastElementChild.getBoundingClientRect(), b = cv.getBoundingClientRect(); hdr = { top: a.top - b.top - cv.clientTop, bot: a.bottom - b.top - cv.clientTop, right: z.right - b.left - cv.clientLeft }; /* canvas coordinates start inside its border */ }
+  if (cpEl) { cpEl.parentElement.style.right = (showTr ? trW + 54 : 56) + 'px'; const a = cpEl.getBoundingClientRect(), z = cpEl.lastElementChild.getBoundingClientRect(), b = cv.getBoundingClientRect(); hdr = { top: a.top - b.top - cv.clientTop, bot: a.bottom - b.top - cv.clientTop, right: z.right - b.left - cv.clientLeft }; /* canvas coordinates start inside its border */ }
   g.font = `${FS}px ${MONO}`;
   const bandW = Math.max(40, W - 14 - titleW - trRowW), need = boxes.reduce((n, o) => n + tw(o.label) + 3, 0);
   const rows = Math.min(3, Math.max(1, Math.ceil(need / bandW)));
