@@ -1160,5 +1160,6 @@ const CopyTab = (() => {
     },
     openMaster(id) { pending = Number.isInteger(id) ? id : null; },       // a shared link: the next mount opens that master's page
     unmount() { stopPoll(); unbindBack(); host = null; },
+    goBack() { if (host && host.isConnected) back(); },                       // the browser / phone Back (app.js)
   };
 })();

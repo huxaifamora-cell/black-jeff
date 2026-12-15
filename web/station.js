@@ -58,10 +58,11 @@ const Station = (() => {
   const unlinked = () => `<div class="card st-empty"><h4>Not linked</h4><p class="small">Link your cTrader account to use the Cockpit. You sign in on cTrader's own page. To place trades, link with the trading permission.</p><div class="row"><button class="btn" data-go="profile">OPEN SERVICE PROFILE</button></div></div>`;
   const wireGo = (root) => root.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => go(b.dataset.go));
 
-  // ---- Telegram's back button: only while the order ticket (or the instrument picker) is open
-  const backH = () => { if (alive() && (scr || picking || tk || prPage || (tabk === 'operations' && opsOpen))) back(); };
+  // ---- Back (Telegram's button, the browser / phone Back): inside the order ticket, picker or Ops sub-screens it steps back one screen; on any of the four Cockpit tabs it returns to the Terminal page.
+  const subOpen = () => scr || picking || tk || prPage || (tabk === 'operations' && opsOpen);
+  const backH = () => { if (!alive()) return; if (subOpen()) back(); else { termSub = null; Station.unmount(); renderCopyOps(); } };
   const bindBack = () => { if (tg && tg.BackButton) { tg.BackButton.offClick(backH); tg.BackButton.onClick(backH); tg.BackButton.show(); } };
-  const unbindBack = () => { if (tg && tg.BackButton) { tg.BackButton.offClick(backH); tg.BackButton.hide(); } };
+  const unbindBack = () => { if (alive()) bindBack(); else if (tg && tg.BackButton) { tg.BackButton.offClick(backH); tg.BackButton.hide(); } };   // while the Cockpit is open the Back button stays on (it leads to the Terminal page)
   function back() { if (tk && !scr && !picking) { tk = null; ckRefresh = null; unbindBack(); tell(''); return go('intel'); } if (prPage && !scr && !picking) { prPage = null; unbindBack(); return go('profile'); } if (tabk === 'operations' && opsOpen && !scr && !picking) { if (opsTab === 'positions' && posOpen) posOpen = false; else if (opsTab === 'history' && histOpen) histOpen = false; else opsOpen = false; ed = null; opSel = null; opAll = false; unbindBack(); return go('operations'); } scr = null; picking = false; unbindBack(); tell(''); go(tabk); }
 
   // ---------------------------------------------------------------- frame
@@ -646,7 +647,7 @@ const Station = (() => {
   return {
     // opts.onDepth is not needed here: the station always shows its own tab bar
     async mount(h) {
-      host = h; stopTimer(); frame(); drawAcct(); await loadState();
+      host = h; stopTimer(); frame(); bindBack(); drawAcct(); await loadState();
       if (!alive()) return;
       if (queue) {                                                                   // sent here from the symbol page: show that instrument's cockpit chart (no ticket and no bot plan opened)
         const qn = queue; queue = null; tabk = 'arsenal';
@@ -654,7 +655,8 @@ const Station = (() => {
       }
       go(scr ? 'arsenal' : tabk);
     },
-    unmount() { stopTimer(); hideSubBar(); unbindBack(); PageNav.clear(); host = null; },
+    unmount() { stopTimer(); hideSubBar(); host = null; unbindBack(); PageNav.clear(); },
+    goBack() { backH(); },                                                         // the browser / phone Back (app.js) uses the same path as Telegram's button
     // Called from the SORK symbol page: open the cockpit (Intel) for that symbol (by its Deriv / cTrader name)
     queue(name) { queue = { name }; scr = null; picking = false; },
   };

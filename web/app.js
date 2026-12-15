@@ -42,10 +42,29 @@ const PageNav = (() => {
 })();
 // A page's own sub-menu on the bottom bar. 'Main' brings the primary menu back without leaving the page.
 const subNav = (items, active, pick) => PageNav.set(items, active, pick, { label: 'Main', go: () => PageNav.clear() });
+// BACK on the Terminal tab: Cockpit -> Terminal page -> main menu (Radar). Telegram's Back button and the browser / phone Back both follow this path.
+// Copy trading and the Cockpit steer their own sub-screens; this only covers the Terminal page itself and the browser history.
+let termShownAt = 0;
+const termBackH = () => { if (tab === 'copy' && !termSub && Date.now() - termShownAt > 400) setTab('symbols'); };   // the 400 ms guard: the same tap that just came back from the Cockpit must not also leave the Terminal page   // Terminal page: Back leaves for the main menu
+let termHist = false, skipPop = 0;
+function termHistSync(t) {   // one history entry while the Terminal tab is open, so the browser / phone Back stays inside the app
+  if (t === 'copy' && !termHist) { history.pushState({ bj: 'term' }, ''); termHist = true; }
+  else if (t !== 'copy' && termHist) { termHist = false; skipPop++; history.back(); }
+}
+window.addEventListener('popstate', () => {
+  if (skipPop) { skipPop--; return; }
+  if (!termHist) return;
+  termHist = false;                                                       // that entry is used up
+  if (!termSub) setTab('symbols');                                        // Terminal page -> main menu
+  else if (termSub === 'station') Station.goBack();                       // Cockpit -> its previous screen, or the Terminal page
+  else CopyTab.goBack();                                                  // Copy trading -> its previous screen, or the Terminal page
+  if (tab === 'copy') { history.pushState({ bj: 'term' }, ''); termHist = true; }
+});
 function setTab(t) {
+  termHistSync(t);
   PageNav.clear(); tab = t; current = null; liveCtx = null; clearInterval(timer); symReturn = null; Station.unmount();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (t === 'guide' ? 'barracks' : t)));
-  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(symBack); tg.BackButton.offClick(alBackH); tg.BackButton.offClick(rkBackH); tg.BackButton.hide(); }   // symBack must come off too, or it stays on the Back button after a symbol page and fires on every later Back
+  if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(symBack); tg.BackButton.offClick(alBackH); tg.BackButton.offClick(rkBackH); tg.BackButton.offClick(termBackH); tg.BackButton.hide(); }   // symBack must come off too, or it stays on the Back button after a symbol page and fires on every later Back
   Radar.unmount();
   ({ symbols: renderSymbols, alerts: renderAlerts, guide: renderGuide, copy: renderCopyOps, barracks: renderBarracks, rank: renderRank })[t]();
 }
@@ -769,8 +788,10 @@ function renderCopyOps() {
     const door = ([k, name, ic], desc, col) => `<button type="button" class="cs-tg" style="--c:${col}" data-k="${k}"><i class="cs-tg-hole"></i><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span><b>${name}</b><small>${desc}</small></span></button>`;      // one dog tag per menu, the same metal as the Copy Trading tags
     view.innerHTML = `<div class="cs-wrap"><div class="cs"><h2 class="cs-t1">Terminal</h2><p class="cs-t2">Pick your post.</p><div class="cs-tgs">${door(TERM_SUBS[0], 'Your own trades from the bot', '#8FD14F')}${door(TERM_SUBS[1], 'Masters and followers', '#E3C16A')}</div></div></div>`;
     view.querySelectorAll('.cs-tg').forEach(b => b.onclick = () => { termSub = b.dataset.k; renderCopyOps(); });
+    termShownAt = Date.now(); if (tg) { tg.BackButton.offClick(termBackH); tg.BackButton.onClick(termBackH); tg.BackButton.show(); }   // Back on the Terminal page returns to the main menu
     return;
   }
+  if (tg) tg.BackButton.offClick(termBackH);   // a sub-menu is open: it steers Back itself
   // Copy trading / Cockpit sit on the bottom bar. Inside the station, its own four tabs take over (its first button comes back to the Terminal page).
   subNav(TERM_SUBS, termSub, k => { if (termSub === k) return; termSub = k; CopyTab.unmount(); Station.unmount(); renderCopyOps(); });
   view.innerHTML = '<div id="chost"></div>';
