@@ -307,7 +307,7 @@ const Station = (() => {
 
   // The starred symbols (the same stars as the Arsenal list) as a row of buttons on Intel: tap one to open its chart.
   const favStrip = () => { const rows = list && list.symbols ? favs.map((id) => list.symbols.find((x) => x.id === id)).filter(Boolean) : [];
-    return rows.length ? `<div class="pills st-chips ck-tfs ck-favs" role="group" aria-label="Starred symbols"><span class="ck-favlab">&#9733;</span>${rows.map((x) => `<button data-fv="${x.id}" class="${ins && x.id === ins.id ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>` : ''; };
+    return rows.length ? `<div class="ck-fvl" role="listbox" aria-label="Starred symbols"><div class="ck-fvh">&#9733; STARRED</div>${rows.map((x) => `<button type="button" role="option" aria-selected="${!!(ins && x.id === ins.id)}" data-fv="${x.id}" class="${ins && x.id === ins.id ? 'on' : ''}"><b>${esc(x.name)}</b><small>${esc(x.description || '')}</small><i>${ins && x.id === ins.id ? '&#10003;' : ''}</i></button>`).join('')}</div>` : ''; };
   const wireFavs = (root) => root.querySelectorAll('[data-fv]').forEach((b) => b.onclick = () => { const id = Number(b.dataset.fv); if (ins && ins.id === id) return; pick(id); });
   async function drawIntel(my) {
     if (!list) { try { await ensureList(); } catch { /* the strip just stays empty */ } if (my !== seq || !alive()) return; }
