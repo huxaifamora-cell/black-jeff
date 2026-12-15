@@ -268,7 +268,7 @@ const Trade = (() => {
     const E = E_(); if (!E) { note = 'The chart is not ready yet.'; return render(); }
     const dir = side === 'BUY' ? 1 : -1, ref = refOf(side), ppx = (E.hi - E.lo) / (E.Hh - 14 - E.TOP), risk = riskGuess(E, ppx);
     if (!num(ref) || !num(risk)) { note = 'No live price yet.'; return render(); }
-    draft = { side, dir, sl: ref - dir * risk, tp: ref + dir * risk * rr, useSl: false, useTp: false, tsl: null, tslAt: 0, ttp: null, ttpAt: 0 }; dropDraftEditing(); note = '';   // no stop loss or take profit is filled in: the STOP LOSS / TAKE PROFIT buttons add a line only when you ask for one render(); redraw();   // both lines start in edit mode: drag, then tick to set
+    draft = { side, dir, sl: ref - dir * risk, tp: ref + dir * risk * rr, useSl: false, useTp: false, tsl: null, tslAt: 0, ttp: null, ttpAt: 0 }; dropDraftEditing(); note = ''; render(); redraw();   // no stop loss or take profit is filled in: the STOP LOSS / TAKE PROFIT buttons add a line only when you ask for one
   }
   const riskGuess = (E, ppx) => Math.max((E.atr && E.atr[E.tf]) || 0, (ppx || (E.hi - E.lo) / (E.Hh - 14 - E.TOP)) * E.LH * 2);
   function place() {
