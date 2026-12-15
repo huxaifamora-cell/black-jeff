@@ -20,7 +20,7 @@
 </head>
 <body>
 <h1>Link cTrader (test)</h1>
-<p class="s">Sign in with your cTrader ID, then see what comes back. Read-only unless the server is set to the trading scope. Nothing here is traded.</p>
+<p class="s">Sign in with your cTrader ID, then see what comes back. The link always asks for the trading permission. Nothing here is traded.</p>
 <div>
   <button id="link">Link cTrader</button>
   <button id="refresh" class="g">Refresh</button>
@@ -35,7 +35,7 @@
 </div>
 <div id="watch"></div>
 <h2>Order test (demo account only)</h2>
-<p class="s">Needs a login with the trading permission (the server must be set to the trading scope, then Unlink and Link again). Opens and closes the smallest allowed EURUSD trade on your DEMO account, with stop loss and take profit, and shows every step. Live accounts are never touched.</p>
+<p class="s">Needs a login with the trading permission (every new link has it; an older read-only link must be Unlinked and linked again). Opens and closes the smallest allowed EURUSD trade on your DEMO account, with stop loss and take profit, and shows every step. Live accounts are never touched.</p>
 <p class="s">Symbol to trade (leave blank for EURUSD, which is closed at weekends). Volatility indices trade 24/7: search for the exact name first.</p>
 <div><input id="sym" placeholder="e.g. Volatility 75" autocomplete="off" autocapitalize="off" spellcheck="false" style="font:inherit;padding:10px;border-radius:8px;border:1px solid #30363d;background:#151b23;color:#e6edf3;width:60%;margin:0 8px 8px 0">
 <button id="ssearch" class="g">Search symbols</button></div>
