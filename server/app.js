@@ -369,13 +369,13 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
   const cookieOf = (req, name) => ((req.headers.cookie || '').split(';').map((x) => x.trim()).find((x) => x.startsWith(name + '=')) || '').slice(name.length + 1);
   // ---- Cockpit: every answer is for the person who asks (their own link), on the environment they pick (?env=demo|live) and, if they have several, the account (?acct=).
   const moneyOrNull = (v) => { if (v === null || v === '') return null; const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 1e9 ? Math.round(n * 100) / 100 : undefined; };   // a profit trigger in account money; null = none, undefined = not valid
-  const pctOrNull = (v) => { if (v === null || v === 0 || v === '') return null; const n = Number(v); return Number.isFinite(n) && n >= 0.01 && n <= 50 ? Math.round(n * 100) / 100 : undefined; };   // null = none, undefined = not a valid percentage
+  const pctOrNull = (v) => { if (v === null || v === 0 || v === '') return null; const n = Number(v); return Number.isFinite(n) && n >= 1 ? Math.round(n) : undefined; };   // null = none, undefined = not a valid percentage
   const guardView = (g) => ({ positionId: g.position_id, tsl: g.tsl, tslAt: g.tsl_at, tslOn: !!g.tsl_on, tslPeak: g.tsl_peak, ttp: g.ttp, ttpAt: g.ttp_at, ttpOn: !!g.ttp_on, ttpPeak: g.ttp_peak });
-  // trailing numbers from a request: tsl / ttp are percents (0.01 to 50), tslAt / ttpAt the profit triggers in money. undefined keeps what is stored, null removes. A trailing take profit needs a trigger above 0.
+  // trailing numbers from a request: tsl / ttp are whole-number percents (1 and up), tslAt / ttpAt the profit triggers in money. undefined keeps what is stored, null removes. A trailing take profit needs a trigger above 0.
   function trailValues(b, fresh) {
     const out = {};
     for (const k of ['tsl', 'ttp']) {
-      if (b[k] !== undefined) { const n = pctOrNull(b[k]); if (n === undefined) throw new DeskError(400, 'The trailing percentage must be between 0.01 and 50.'); out[k] = n; }
+      if (b[k] !== undefined) { const n = pctOrNull(b[k]); if (n === undefined) throw new DeskError(400, 'The trailing percentage must be a whole number, 1 or more.'); out[k] = n; }
       if (b[k + 'At'] !== undefined) { const n = moneyOrNull(b[k + 'At']); if (n === undefined) throw new DeskError(400, 'The profit trigger must be an amount of money, 0 or more.'); out[k + 'At'] = n; }
       if (k === 'ttp' && out.ttp > 0 && fresh && !(out.ttpAt > 0)) throw new DeskError(400, 'A trailing take profit needs a profit trigger above 0.');
       if (k === 'ttp' && out.ttpAt === 0 && out.ttp !== null) throw new DeskError(400, 'A trailing take profit needs a profit trigger above 0.');
