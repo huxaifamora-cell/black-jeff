@@ -238,7 +238,7 @@ function drawSymbol(v, alerts) {
   const menu = `<div class="tmenu" role="group" aria-label="Symbol tools">${MENU.map(([k, name, d, on]) => `<button data-m="${k}" class="${on ? 'on' : ''}" aria-expanded="${on}">${ic(d)}<span>${name}</span></button>`).join('')}</div>`;
   const cp = { name: () => v.short, tf: () => tf, tfs: ['m5', 'h1', 'h4'], pickTf: (t) => { tf = t; drawSymbol(v, alerts); }, symbols: liveSymRows, pickSym: livePickSym, more: { label: 'All symbols', go: goBack } };
   liveSetTf = cp.pickTf;
-  h += `${SMC.barHtml()}<canvas id="chart"></canvas>${Trade.barHtml()}` + menu +
+  h += `${SMC.barHtml()}<canvas id="chart"></canvas>${Trade.barHtml()}` +
     (showDetails ? `<div class="dtl"><div class="small">${done} of 4 steps cleared. ${nextWp ? `Next: <span class="px">${nextWp.k}</span> &middot; ${esc(nextWp.text)}` : 'All steps cleared.'}</div><div class="rts">${stp}</div>` + cards(s, d) + `</div>` : '') +
     (showAlerts ? `<h3>Alerts for this symbol</h3>` + symAlerts(alerts) + `<div class="row"><button class="btn" id="mute">Mute alerts for this symbol</button></div>` : '');
   view.innerHTML = h; liveDock = null; document.getElementById('chart')._cp = cp; document.getElementById('chart')._fsui = (box) => liveDockBuild(box, v); Pos.bind(); Trade.bind({ name: v.name, openStation: () => symTrade(v) }); PA.bind(); Snipe.bind(); SMC.bind();
