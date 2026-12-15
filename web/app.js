@@ -489,7 +489,7 @@ function chart(cv, s, tf, name) {
   const span = hi - lo || 1, ov = shown.filter(o => o.type === 'box' ? (o.hi >= lo - span * .3 && o.lo <= hi + span * .3)
     : (o.tf === tf && o.y >= lo - span * .3 && o.y <= hi + span * .3));
   ov.forEach(o => { lo = Math.min(lo, o.lo ?? o.y); hi = Math.max(hi, o.hi ?? o.y); });
-  if (ovl) { const pe = Pos.extent(cs[0][0] - ivl, cs[cs.length - 1][0] + ivl * 4); if (pe) { lo = Math.min(lo, pe[0]); hi = Math.max(hi, pe[1]); } const te = main ? Trade.extent() : null; if (te) { lo = Math.min(lo, te[0]); hi = Math.max(hi, te[1]); } }
+  if (ovl) { const pe = Pos.extent(cs[0][0] - ivl, cs[cs.length - 1][0] + ivl * 4); if (pe) { lo = Math.min(lo, pe[0]); hi = Math.max(hi, pe[1]); } const te = ovl ? Trade.extent() : null; if (te) { lo = Math.min(lo, te[0]); hi = Math.max(hi, te[1]); } }
   const pad = (hi - lo) * .06; lo -= pad; hi += pad;
   { const off = (cv._panY || {})[tf] || 0; lo += off; hi += off; }              // dragged up / down: the price window moves by this much (double tap resets)
   if (ovl && cv._freeze) { lo = cv._freeze.lo; hi = cv._freeze.hi; }          // a position handle is being dragged: keep the price scale still
@@ -584,7 +584,7 @@ function chart(cv, s, tf, name) {
     g.fillStyle = trCol; g.fillText(trTxt, t.x + 7, t.y + t.h / 2 + .5); }
     g.textBaseline = 'alphabetic'; g.font = `${FS}px ${MONO}`; }
   if (ovl) { const E = { marks: new Set(marks.map(o => o.t + '|' + o.label)), W, Hh, FS, LH, TH, MONO, plotW, axisX, step, ivl, cs0: cs[0][0], lo, hi, TOP, tf, taken, tw, Y, digits: s.digits ?? 3, price: s.price, last: cs[cs.length - 1][4], atr: s.atr,
-    rrPlan: s.k && s.k.active && s.k.active.plan && s.k.active.plan.rr, toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), toTime: x => Math.round(cs[0][0] + (x - step / 2) / step * ivl) }; if (main) SMC.draw(g, cv, E); Pos.draw(g, cv, E); if (main) Trade.draw(g, cv, E); Snipe.draw(g, cv, E); PA.draw(g, cv, E); }   // the Cockpit chart gets the position box, price alert and drawing tools (its own order lines are drawn by station.js)
+    rrPlan: s.k && s.k.active && s.k.active.plan && s.k.active.plan.rr, toPrice: y => lo + (Hh - 14 - y) / (Hh - 14 - TOP) * (hi - lo), toTime: x => Math.round(cs[0][0] + (x - step / 2) / step * ivl) }; if (main) SMC.draw(g, cv, E); Pos.draw(g, cv, E); Trade.draw(g, cv, E); Snipe.draw(g, cv, E); PA.draw(g, cv, E); }   // the Cockpit chart gets the position box, price alert and drawing tools (its own order lines are drawn by station.js)
   const free = r => !taken.some(t => hit(r, t)) && !solid.some(t => hit(r, t));
   const place = (l, w) => {
     const bandTop = 4, ys = [];

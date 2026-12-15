@@ -89,7 +89,7 @@ const Station = (() => {
 
   async function go(k) {
     if (!alive()) return;
-    stopTimer(); hideSubBar(); tabk = k; const my = ++seq;
+    stopTimer(); hideSubBar(); tabk = k; const my = ++seq; if (k !== 'intel' || picking || scr) Trade.release();      // the pending order and trailing lines belong to the Intel chart
     PageNav.active(k);
     drawAcct(); tell(flashMsg && !scr ? flashMsg : ''); flashMsg = '';                 // a result message shows once
     if (!st) { await loadState(); if (my !== seq || !alive()) return; drawAcct(); }
@@ -357,6 +357,7 @@ const Station = (() => {
   async function drawIntel(my) {
     if (!list) { try { await ensureList(); } catch { /* the strip just stays empty */ } if (my !== seq || !alive()) return; }
     if (!ins) {
+      Trade.release();
       body().innerHTML = `<div class="card st-empty"><h4>No target selected</h4><p class="small">${favStrip() ? 'Pick one of your starred symbols, or any other instrument.' : 'Pick an instrument to see its chart and trade it.'}</p>${favStrip()}<div class="row"><button class="btn" id="stPick">ADD MORE TRADING INSTRUMENTS</button></div></div>`;
       wireFavs(body());
       document.getElementById('stPick').onclick = () => { picking = true; bindBack(); go('arsenal'); }; return;
@@ -386,6 +387,7 @@ const Station = (() => {
         const up = document.getElementById('inUp'); if (up) up.textContent = new Date().toLocaleTimeString();
       } catch (e) { if (first && alive()) { const d = document.getElementById('ckDash'); if (d && !tk) d.insertAdjacentHTML('afterbegin', `<p class="down">${esc(e.message)}</p>`); } }
     };
+    Trade.cockpit(ins.name, { env, acct, tell: (m) => tell(m) });                  // pending orders and trailing lines on this chart (web/trade.js in Cockpit mode)
     ckPos = []; ckClosed = []; ckLoadPos(); ckLoadClosed();                       // the trades running and the ones closed on this instrument
     await load(true); if (my !== seq || !alive()) return;
     let n = 0;
@@ -711,7 +713,7 @@ const Station = (() => {
       }
       go(scr ? 'arsenal' : tabk);
     },
-    unmount() { stopTimer(); hideSubBar(); host = null; unbindBack(); PageNav.clear(); },
+    unmount() { stopTimer(); hideSubBar(); Trade.release(); host = null; unbindBack(); PageNav.clear(); },
     goBack() { backH(); },                                                         // the browser / phone Back (app.js) uses the same path as Telegram's button
     // Called from the SORK symbol page: open the cockpit (Intel) for that symbol (by its Deriv / cTrader name)
     queue(name) { queue = { name }; scr = null; picking = false; },

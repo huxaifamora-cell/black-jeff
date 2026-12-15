@@ -28,6 +28,9 @@ const Trade = (() => {
   const ask = (text, yes) => (typeof tg !== 'undefined' && tg && tg.showConfirm ? tg.showConfirm(text, ok => ok && yes()) : (confirm(text) && yes()));
 
   let sym = null, name = '', started = false, onStation = null, seq = 0, tq = null, tb = null;
+  // COCKPIT MODE (Terminal > Cockpit > Intel): the same pending order and trailing lines on the Cockpit chart (#stChart), for the account the Cockpit is on. Nothing else of this page is drawn there
+  // (the Cockpit draws the open and closed trade markers itself); notes (results, errors) go to the Cockpit's message line.
+  let cockpit = false, acct = '', cbTell = null;
   let env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo';
   let closed = [], closedAt = 0, st = null, list = null, ins = null, quote = null, status = 'loading', book = { positions: [], orders: [] }, sig = '';
   let editing = {}, lastTap = null;
@@ -69,12 +72,12 @@ const Trade = (() => {
     busy = false; await fetchBook(true); render(); redraw();
   }
 
-  const canvas = () => document.getElementById('chart');
+  const canvas = () => document.getElementById(cockpit ? 'stChart' : 'chart');
   const E_ = () => { const cv = canvas(); return cv && cv._tr && cv._tr.env; };
   const redraw = () => { const cv = canvas(), c = cv && cv._ctx; if (c) chart(cv, c.s, c.tf, c.name); };
   const alive = my => my === seq && !!canvas();
-  const url = (p, o = {}) => '/api/station/' + p + '?' + new URLSearchParams({ env, ...o }).toString();
-  const post = (p, b) => api('/api/station/' + p, { method: 'POST', body: JSON.stringify({ env, acct: '', ...b }) });
+  const url = (p, o = {}) => '/api/station/' + p + '?' + new URLSearchParams({ env, ...(acct ? { acct } : {}), ...o }).toString();
+  const post = (p, b) => api('/api/station/' + p, { method: 'POST', body: JSON.stringify({ env, acct, ...b }) });
   const digits = () => (ins ? ins.digits : 2);
   const fmt = v => (num(v) ? Number(v).toFixed(digits()) : '-');
   const live = () => st && st.mode === 'live';
@@ -104,10 +107,23 @@ const Trade = (() => {
 
   // ---------------------------------------------------------------- lifecycle
   function open(id) {
+    cockpit = false; acct = ''; cbTell = null; env = ls.get('bj_stn_env') === 'live' ? 'live' : 'demo';
     sym = id; started = false; seq++; stopTimers(); status = 'loading'; ins = null; quote = null; book = { positions: [], orders: [] }; sig = '';
     draft = null; drag = null; ovr = {}; note = ''; busy = false; amending = 0; editing = {}; lastTap = null; sctNote = '';
   }
   function stopTimers() { clearInterval(tq); clearInterval(tb); tq = tb = null; }
+  // The Cockpit asks for the lines of its current instrument. Calling it again for the same instrument, environment and account changes nothing (Intel redraws often).
+  function cockpitOpen(nm, o = {}) {
+    const e = o.env === 'live' ? 'live' : 'demo', a = o.acct || '';
+    cbTell = o.tell || null;
+    if (cockpit && started && name === nm && env === e && acct === a) return;
+    if (acct !== a || env !== e) list = null;
+    open(nm); cockpit = true; env = e; acct = a; cbTell = o.tell || null; name = nm; started = true; resolve(seq);
+  }
+  function release() {                                                               // the Cockpit left Intel (or the instrument): drop its lines and stop polling
+    if (!cockpit) return;
+    cockpit = false; acct = ''; cbTell = null; seq++; stopTimers(); status = 'loading'; started = false; ins = null; quote = null; book = { positions: [], orders: [] }; guards = {}; ovr = {}; editing = {}; drag = null; sig = '';
+  }
   async function resolve(my) {
     status = 'loading'; render();
     try {
@@ -135,6 +151,7 @@ const Trade = (() => {
   }
   // trades closed in the last 7 days on this symbol: they stay on the chart as a marker where they opened and where they closed
   async function loadClosed(my = seq) {
+    if (cockpit) return;
     closedAt = Date.now();
     try { const r = await api(url('history', { days: 7 })); if (!alive(my)) return; closed = (r.trades || []).filter(t => t.symbolId === ins.id && num(t.entry) && num(t.exit)); redraw(); } catch { /* next time */ }
   }
@@ -209,6 +226,7 @@ const Trade = (() => {
     return readOnly() ? { msg: env === 'live' && !live() ? 'LIVE is view-only here.' : 'Read-only link: trading is not allowed.' } : { bid: quote ? fmt(quote.bid) : '-', ask: quote ? fmt(quote.ask) : '-' };
   }
   function render() {
+    if (cockpit) { if (note && cbTell) { const n = note; note = ''; cbTell(n); } return; }
     if (typeof liveDockDraw === 'function') liveDockDraw();
     const el = document.getElementById('trBar'); if (!el) return;
     const f = document.activeElement; if (f && f.tagName === 'INPUT' && el.contains(f)) return;      // do not pull the keyboard away while the lots are typed
@@ -275,7 +293,7 @@ const Trade = (() => {
   // price range the draft and the trades need, so chart() keeps them on screen
   function extent() {
     if (status !== 'ready') return null; let lo = Infinity, hi = -Infinity; const add = v => { if (num(v) && v > 0) { lo = Math.min(lo, v); hi = Math.max(hi, v); } };
-    book.positions.forEach(p => { add(p.entry); add(p.sl); add(p.tp); const gg = gOf(p.id), dr = p.side === 'BUY' ? 1 : -1, vp = vpuOf(p, dr); for (const k of ['tsl', 'ttp']) if (gg[k] > 0) { const L = tlev({ base: p.entry, dir: dr, at: gg[k + 'At'] || 0, vpu: vp, pct: gg[k], on: gg[k + 'On'], peak: gg[k + 'Peak'] }); add(L.atP); add(L.lvl); } }); book.orders.forEach(o => { add(o.price); add(o.sl); add(o.tp); });
+    book.positions.forEach(p => { if (!cockpit) { add(p.entry); add(p.sl); add(p.tp); } const gg = gOf(p.id), dr = p.side === 'BUY' ? 1 : -1, vp = vpuOf(p, dr); for (const k of ['tsl', 'ttp']) if (gg[k] > 0) { const L = tlev({ base: p.entry, dir: dr, at: gg[k + 'At'] || 0, vpu: vp, pct: gg[k], on: gg[k + 'On'], peak: gg[k + 'Peak'] }); add(L.atP); add(L.lvl); } }); book.orders.forEach(o => { add(o.price); add(o.sl); add(o.tp); });
     if (draft) { add(refOf(draft.side)); if (draft.useSl) add(draft.sl); if (draft.useTp) add(draft.tp); const rf = refOf(draft.side), vp = vpuOf(null, draft.dir); for (const k of ['tsl', 'ttp']) if (draft[k] > 0) { const L = tlev({ base: rf, dir: draft.dir, at: draft[k + 'At'] || 0, vpu: vp, pct: draft[k], on: false }); add(L.atP); add(L.lvl); } }
     return lo <= hi ? [lo, hi] : null;
   }
@@ -330,7 +348,7 @@ const Trade = (() => {
       geo.hits.push({ k, key, target: t, pill: r, y, locked: !ed, pref: L.ref, dir: o.dir }); if (ed) buttons(r, key, t, k, col);
     };
     // closed trades (last 7 days): dim triangle where it opened, dot where it closed, a thin line between, and the result
-    for (const t of closed) {
+    for (const t of (cockpit ? [] : closed)) {
       const dir = t.side === 'BUY' ? 1 : -1, te = Math.floor(t.time / 1000), xe = X(te), win = t.pnl >= 0, col = win ? GREEN : RED, ye = Y(t.exit), yo = Y(t.entry), to = t.opened ? Math.floor(t.opened / 1000) : null, xo = to ? X(to) : null;
       if ((xo === null ? xe : Math.max(xo, xe)) < 0 || (xo === null ? xe : Math.min(xo, xe)) > plotW) continue;
       g.save(); g.globalAlpha = .85; g.strokeStyle = col; g.fillStyle = col;
@@ -343,19 +361,19 @@ const Trade = (() => {
     // open trades
     for (const p of book.positions) {
       const dir = p.side === 'BUY' ? 1 : -1, tOpen = p.opened ? Math.floor(p.opened / 1000) : null, xo = tOpen ? X(tOpen) : 0, L = 0, yE = Y(p.entry), tgt = { kind: 'pos', id: p.id, dir, base: p.entry };
-      line(yE, L, BLUE, [], 1.5);
-      if (tOpen && xo >= 0 && xo <= plotW) {                                          // where it was opened: a triangle on that candle, pointing the way of the trade
+      if (!cockpit) line(yE, L, BLUE, [], 1.5);
+      if (!cockpit && tOpen && xo >= 0 && xo <= plotW) {                                          // where it was opened: a triangle on that candle, pointing the way of the trade
         g.fillStyle = dir > 0 ? GREEN : RED; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.beginPath();
         if (dir > 0) { g.moveTo(xo, yE - 3); g.lineTo(xo - 7, yE + 10); g.lineTo(xo + 7, yE + 10); } else { g.moveTo(xo, yE + 3); g.lineTo(xo - 7, yE - 10); g.lineTo(xo + 7, yE - 10); }
         g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1;
       }
-      const pl = num(p.pnl) ? p.pnl : null, er = pill(`${p.side} ${p.lots}${pl === null ? '' : '  ' + money(pl)}`, 2, yE, BLUE, pl === null ? '#fff' : pl >= 0 ? UPTXT : DNTXT);
-      axisTag(p.entry, yE, BLUE);
+      const pl = num(p.pnl) ? p.pnl : null, er = cockpit ? null : pill(`${p.side} ${p.lots}${pl === null ? '' : '  ' + money(pl)}`, 2, yE, BLUE, pl === null ? '#fff' : pl >= 0 ? UPTXT : DNTXT);
+      if (!cockpit) axisTag(p.entry, yE, BLUE);
       const pk = f => `pos:${p.id}:${f}`, gg = gOf(p.id), vp = vpuOf(p, dir);
       const T = k => { const pc = ovr[pk(k)] !== undefined ? ovr[pk(k)] : (gg[k] || null); if (pc === null) return null; return { pct: pc, at: ovr[pk(k + 'at')] !== undefined ? ovr[pk(k + 'at')] : (gg[k + 'At'] || 0), on: !!gg[k + 'On'] && !editing[pk(k)], peak: gg[k + 'Peak'] || 0, base: p.entry, dir, vpu: vp }; };
       const tsl = T('tsl'), ttp = T('ttp');
       pend = { t: tgt, base: p.entry, dir, has: { sl: num(val('pos', p.id, 'sl', p.sl)), tp: num(val('pos', p.id, 'tp', p.tp)), tsl: tsl !== null, ttp: ttp !== null }, trail: true };
-      stop('sl', val('pos', p.id, 'sl', p.sl), p.entry, dir, tgt); stop('tp', val('pos', p.id, 'tp', p.tp), p.entry, dir, tgt);
+      if (!cockpit) { stop('sl', val('pos', p.id, 'sl', p.sl), p.entry, dir, tgt); stop('tp', val('pos', p.id, 'tp', p.tp), p.entry, dir, tgt); }
       if (tsl) trailPair('tsl', tgt, tsl); if (ttp) trailPair('ttp', tgt, ttp);
       flushAdd();
       void er;
@@ -369,7 +387,7 @@ const Trade = (() => {
       stop('sl', val('ord', o.id, 'sl', o.sl), px, dir, tgt); stop('tp', val('ord', o.id, 'tp', o.tp), px, dir, tgt); flushAdd();
     }
     // the draft (not sent yet)
-    if (draft) {
+    if (draft && !cockpit) {
       const ref = refOf(draft.side); if (num(ref)) {
         const y = Y(ref), tgt = { kind: 'draft', dir: draft.dir, base: ref };
         line(y, 0, GREY, [2, 4], 1.2); pill(`${draft.side} ${lots} (market)`, 2, y, GREY, '#fff'); axisTag(ref, y, '#5a5e6a');
@@ -502,5 +520,5 @@ const Trade = (() => {
     return sent(label, () => post('amend-order', { orderId: t.id, [k]: null }), `${label[0].toUpperCase() + label.slice(1)} removed.`);
   }
 
-  return { open, quote: quoteText, arm, quick, sct: sctApi, barHtml, bind, extent, draw, down, move, up, hover, near };
+  return { open, cockpit: cockpitOpen, release, quote: quoteText, arm, quick, sct: sctApi, barHtml, bind, extent, draw, down, move, up, hover, near };
 })();
