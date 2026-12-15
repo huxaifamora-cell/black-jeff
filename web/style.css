@@ -999,3 +999,9 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .dtl div.arow.rl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:9px 16px 9px 40px;min-height:56px}
 .dtl div.arow.rl.on{border-color:var(--gold)}
 .dtl .rl .rq{padding-left:36px}
+
+/* Rank ladder: the tag of your current rank is lit and has a gold flag pointing down at it */
+.dtl .rlt.cur{border-color:var(--gold);box-shadow:inset 0 1px 0 #ffffff1f,inset 0 -3px 8px #0006,0 0 0 2px var(--gold),0 0 16px #e3c16a77;opacity:1}
+.dtl .rlt.cur:after{border-color:var(--gold)}
+.you-here{position:absolute;right:18px;top:-11px;z-index:2;padding:2px 9px;border-radius:4px;background:var(--gold);color:#1a1405;font:700 10px var(--mono);letter-spacing:1px;white-space:nowrap}
+.you-here:after{content:"";position:absolute;left:14px;bottom:-5px;border:5px solid transparent;border-top-color:var(--gold);border-bottom:0}

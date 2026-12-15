@@ -673,7 +673,7 @@ const XPHEAD = {
   air: '<svg viewBox="0 0 56 28"><g class="ct"><path d="M0 13h24" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M6 17h18" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/><path d="M10 9h14" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".7"/></g><path d="M55 14L41 12 31 3h-4l5 9h-8l-3-4h-2l2 6-2 6h2l3-4h8l-5 9h4l10-9 14-2z" fill="#E4ECF3" stroke="#0B2540" stroke-width="1.1" stroke-linejoin="round"/><path d="M44 13.2l5 .8-5 .8z" fill="#0B2540"/></svg>',
   navy: '<svg viewBox="0 0 56 28"><g class="wk"><path d="M0 22q4-3 8 0t8 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M4 26q4-3 8 0t8 0" stroke="#fff" stroke-width="1.5" fill="none" stroke-linecap="round" opacity=".7"/></g><g class="ship"><path d="M14 17h40l-5 6H19z" fill="#6B7886" stroke="#1F2A36" stroke-width="1"/><path d="M22 17v-4h9v4M31 17v-7h6v7M37 17v-3h5v3" fill="#8D99A6" stroke="#1F2A36" stroke-width="1"/><path d="M42 14.5h11" stroke="#1F2A36" stroke-width="2" stroke-linecap="round"/><path d="M34 10V4M31 6h6" stroke="#1F2A36" stroke-width="1.2"/></g></svg>',
 };
-let rkSub = null, ldSub = null, balPage = false, balSel = null;   // balPage: the CONQUEST missions list is open under Missions   // ldSub: the open page of the Rank ladder (shared ranks or one service); null = the ladder's dog tags
+let rkSub = null, ldSub = null, ldScroll = false, balPage = false, balSel = null;   // balPage: the CONQUEST missions list is open under Missions   // ldSub: the open page of the Rank ladder (shared ranks or one service); null = the ladder's dog tags
 const LADTABS = [
   ['base', 'Shared ranks', '<path d="M5 10.5l7-5 7 5M5 15.5l7-5 7 5M5 20.5l7-5 7 5M12 1.5v2"/>'],
   ['army', 'Army rank', ICON.army], ['navy', 'Navy rank', ICON.navy], ['air', 'Air Force rank', ICON.air],
@@ -702,7 +702,7 @@ async function renderRank() {
   const pct = nx && !held ? Math.min(100, Math.round((s.xp - cur) / (nx[1] - cur) * 100)) : 100;
   const name = rkName();
   const m = (t, d, p, btn, id, ic, frac) => `<div class="cs-dt pa-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb ${frac >= 1 ? 'tr' : 'ro'}">${ic ? ico(ic) : ''}${t} &middot; ${p}</span>${frac == null ? '' : pbar(frac, `${p} \u00b7 ${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`, frac >= 1 ? 'ok' : '')}<p class="small">${d}</p>${btn ? `<button class="btn" id="${id}">${btn}</button>` : ''}</div></div>`;   // a mission is a dog tag: ribbon with the name and progress
-  const lrow = (r, k, svc, on, rq) => `<div class="arow rl rlt ${on ? 'on' : 'st'}">${insignia(k, 26, svc)}<b>${r[0]}</b>${usdTag(r[1]) ? `<span class="usd" title="Live balance (Deriv or cTrader) that promotes you to this rank">${usdTag(r[1])}</span>` : ''}<span class="px">${r[1]} XP</span>${rq ? `<span class="rq">${rq}</span>` : ''}</div>`;
+  const lrow = (r, k, svc, on, rq, cur) => `<div class="arow rl rlt ${on ? 'on' : 'st'}${cur ? ' cur' : ''}">${cur ? '<span class="you-here" aria-label="Your current rank">&#9654; YOU ARE HERE</span>' : ''}${insignia(k, 26, svc)}<b>${r[0]}</b>${usdTag(r[1]) ? `<span class="usd" title="Live balance (Deriv or cTrader) that promotes you to this rank">${usdTag(r[1])}</span>` : ''}<span class="px">${r[1]} XP</span>${rq ? `<span class="rq">${rq}</span>` : ''}</div>`;
   const examsPassed = CHAPTERS.filter((_, k) => (s.qz[k] || 0) >= EXAM_PASS).length;
   const ld = ldSub || s.branch || 'base';
   const missionCard = () => `<div class="cs-dt pa-dt"><i class="cs-dt-hole"></i><div class="cs-dt-in"><span class="cs-dt-rb ro">Mission summary</span>
@@ -715,13 +715,13 @@ async function renderRank() {
   // Rank ladder home: dog tags for the Army, the Navy and the Air Force (and the Shared ranks, where every recruit starts). Tap one to open its ladder.
   const ldHome = () => `<p class="small">Pick a service to see its ranks.</p><div class="cs-tgs pa-tgs">${[['army', '#8FD14F'], ['navy', '#8DC3FF'], ['air', '#E3C16A'], ['base', '#B28DDB']].map(([k, col]) => { const t = LADTABS.find(x => x[0] === k), sv = BRANCHES[k], mine = k !== 'base' && s.branch === k; return `<button type="button" class="cs-tg${mine ? ' on' : ''}${mine ? ' has' : ''}" style="--c:${col}" data-ld="${k}">${mine ? '<em class="cs-tg-bdg">&#9733;</em>' : ''}<i class="cs-tg-hole"></i><span class="cs-tg-in"><span class="cs-tg-ic"><svg class="cs-i" viewBox="0 0 24 24" aria-hidden="true">${t[2]}</svg></span><b>${k === 'base' ? 'Shared ranks' : sv.name}</b><small>${k === 'base' ? 'Recruit, where everyone starts' : (mine ? 'Your service' : sv.ranks.length + ' ranks after Recruit')}</small></span></button>`; }).join('')}</div>`;
   const ldPage = () => {
-    if (ld === 'base') return `<h4 class="svch">Recruit &middot; every service starts here</h4><div class="alist dtl">${BASE_RANKS.map((r, k) => lrow(r, k, null, k <= i, '')).join('')}</div>
+    if (ld === 'base') return `<h4 class="svch">Recruit &middot; every service starts here</h4><div class="alist dtl">${BASE_RANKS.map((r, k) => lrow(r, k, null, k <= i, '', k === i)).join('')}</div>
       <p class="small">Recruit is the only shared rank. Finish the Field guide, then choose the Army, the Navy or the Air Force and climb that service's own 19 ranks. All three end at ${RANK_XP[RANK_XP.length - 1].toLocaleString('en-US')} XP. Go back and open a service to see its ladder.</p>
       <p class="small">XP can be earned any way, but each of the first four promotions also needs a mission. Until it is done you keep your rank and your XP stops counting at the promotion line; finishing the mission promotes you at once. Progress is saved in your Telegram account on this app. It is for practice and fun: there is no leaderboard and it does not rate your trading.</p>${missionCard()}`;
     const sv = BRANCHES[ld], last = sv.ranks[sv.ranks.length - 1];
     return `<h4 class="svch">${ico(sv.ico)}${sv.name}${s.branch === ld ? '<span class="you">YOUR SERVICE</span>' : ''}</h4>
       <p class="small">${sv.blurb}. ${sv.ranks.length} ranks after Recruit, from ${sv.ranks[0][0]} at ${sv.ranks[0][1]} XP to ${last[0]} at ${last[1].toLocaleString('en-US')} XP. Ranks 2 to 5 each need a mission; after that XP alone promotes you. A <b>$</b> amount beside a rank is the live Deriv balance that promotes you straight to it.</p>
-      <div class="alist dtl">${sv.ranks.map((r, n) => lrow(r, n + 1, ld, s.branch === ld && n + 1 <= i, n < GATES.length ? GATES[n].short : '')).join('')}</div>
+      <div class="alist dtl">${sv.ranks.map((r, n) => lrow(r, n + 1, ld, s.branch === ld && n + 1 <= i, n < GATES.length ? GATES[n].short : '', s.branch === ld && n + 1 === i)).join('')}</div>
       ${s.branch ? '' : `<p class="small">Finish the Field guide to choose your service.</p>`}`;
   };
   // The CONQUEST map: one territory per live balance target, taken strictly in order (see BAL_STEPS). Conquered = target reached; contested = the next one to take;
@@ -782,6 +782,7 @@ async function renderRank() {
     PageNav.clear();   // every Rank page keeps the main menu on the bottom bar (the ladder's services are dog tags now)
   }
   view.innerHTML = (balPage ? '' : `<div class="row"><button class="back" id="rkBack">&#8249; ${rkSub === 'ladder' && ldSub ? 'Rank ladder' : 'Rank'}</button></div>`) + pages[rkSub];
+  if (ldScroll) { ldScroll = false; const cr = view.querySelector('.rlt.cur'); if (cr) cr.scrollIntoView({ block: 'center' }); }   // the service ladder opens with your current rank in view
   const dh = document.getElementById('mdacct'); if (dh && typeof DerivAcct !== 'undefined') DerivAcct.mount(dh, true);   // Link Deriv button (or the live balance once linked)
   const ch = document.getElementById('mctacct'); if (ch && typeof CTraderAcct !== 'undefined') CTraderAcct.mount(ch, true);   // the same for cTrader
   const on = (id, f) => { const e = document.getElementById(id); if (e) e.onclick = f; };
@@ -789,7 +790,7 @@ async function renderRank() {
   const gateGo = [() => (s.ch.length >= CHAPTERS.length ? askBranch(true) : setTab('guide')), renderDrill, renderQuizMenu, renderAnalysis];
   const rq = document.getElementById('reqgo');
   if (rq && gateGo[i]) { rq.onclick = () => gateGo[i](); rq.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); gateGo[i](); } }; }
-  view.querySelectorAll('[data-ld]').forEach(b => b.onclick = () => { ldSub = b.dataset.ld; renderRank(); });
+  view.querySelectorAll('[data-ld]').forEach(b => b.onclick = () => { ldSub = b.dataset.ld; ldScroll = true; renderRank(); });
   on('rkBack', () => { if (rkSub === 'ladder' && ldSub) ldSub = null; else { rkSub = null; balPage = false; } renderRank(); });
   on('gbal', () => { balPage = true; balSel = null; renderRank(); }); on('bback', () => { balPage = false; renderRank(); });
   on('bchk', async () => { await syncFloor(); renderRank(); });
