@@ -1005,3 +1005,9 @@ button.ot.on{background:color-mix(in srgb,var(--c) 42%,var(--inner));box-shadow:
 .dtl .rlt.cur:after{border-color:var(--gold)}
 .you-here{position:absolute;right:18px;top:-11px;z-index:2;padding:2px 9px;border-radius:4px;background:var(--gold);color:#1a1405;font:700 10px var(--mono);letter-spacing:1px;white-space:nowrap}
 .you-here:after{content:"";position:absolute;left:14px;bottom:-5px;border:5px solid transparent;border-top-color:var(--gold);border-bottom:0}
+
+/* the current rank flag: red, and it blinks once every 2 seconds (steady when the device asks for less motion) */
+.you-here{background:#D32F2F;color:#fff;animation:curblink 2s steps(1,end) infinite}
+.you-here:after{border-top-color:#D32F2F}
+@keyframes curblink{0%,50%{opacity:1}50.01%,100%{opacity:.12}}
+@media (prefers-reduced-motion:reduce){.you-here{animation:none}}
