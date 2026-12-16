@@ -188,7 +188,7 @@ async function renderSymbols() {
 function openSymbol(id) {
   Radar.unmount(); current = id; tf = 'h1'; ZOOM = {}; liveCtx = null; showAlerts = showDetails = false; clearInterval(timer); Pos.open(id); Trade.open(id); PA.open(id); Snipe.open(id); SMC.open(id);
   if (tg) { tg.BackButton.offClick(wlBackH); tg.BackButton.offClick(alBackH); tg.BackButton.offClick(symBack); tg.BackButton.show(); tg.BackButton.onClick(symBack); }
-  liveDock = null; loadSymbol(); timer = setInterval(() => loadSymbol(), 3000);   // live: the chart refreshes every 3 s
+  liveDock = null; loadSymbol(); timer = setInterval(() => loadSymbol(), 2000);   // live: the chart refreshes every 2 s
 }
 // Back from a symbol page: to the Alerts / Radar tab, or to wherever it was opened from (the Cockpit sets symReturn).
 function symBack() {
