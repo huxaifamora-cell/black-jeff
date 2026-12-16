@@ -42,6 +42,10 @@ export class PriceSource {
     return out;
   }
 
+  // Last live price tick of a cTrader symbol ({ bid, ask, at }), null for Deriv symbols or when there is none yet.
+  tick(code) { return isCtCode(code) && this.ct ? this.ct.tick(code) : null; }
+  ensureSpot(code) { if (isCtCode(code) && this.ct) this.ct.ensureSpot(code); }
+
   #pick(code) { return isCtCode(code) ? this.ct : this.deriv; }
   candles(code, granularity, count, live = false) { return this.#pick(code).candles(code, granularity, count, live); }
   subscribeCandles(code, granularity, count, onMessage, onClose) { return this.#pick(code).subscribeCandles(code, granularity, count, onMessage, onClose); }

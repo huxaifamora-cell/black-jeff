@@ -151,11 +151,11 @@ export function createApp({ cfg = loadConfig(), store, svc, deriv, prices, bot, 
     return cfg.requireAuth ? null : { id: 0, first_name: 'dev' };      // DEV_ALLOW_NO_AUTH=1 is for local testing only
   }
 
-  // Live chart: refresh just the symbol that is open, at most once per 1.5 s however many viewers there are.
+  // Live chart: refresh just the symbol that is open, at most once per second however many viewers there are.
   const liveBusy = new Map(), liveLast = new Map();
   async function liveRefresh(id) {
     if (liveBusy.has(id)) return liveBusy.get(id);
-    if (Date.now() - (liveLast.get(id) || 0) < 1500) return;
+    if (Date.now() - (liveLast.get(id) || 0) < 1000) return;
     const job = (async () => {
       try { for (const a of await svc.refresh(prices, id)) { log.info('alert', a.key); await notify(a); } await checkPriceAlerts(id); await checkSniperFlows(id); }
       catch (e) { log.warn('live refresh', id, 'failed:', e.message); }

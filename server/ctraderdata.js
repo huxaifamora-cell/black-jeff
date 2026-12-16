@@ -44,6 +44,7 @@ export class CTraderData {
     this.catalog = null;             // { at, list: [{ id, name, description, group, sub }] } the grouped symbol list shown to everybody
     this.subs = new Map();           // `${symbolId}|${period}` -> Set of { onMessage, gran, code }
     this.spots = new Map();          // symbolId -> number of live subscriptions on it
+    this.ticks = new Map();          // symbolId -> { bid, ask, at }: the last price tick, so a chart can show the price at once (not the last polled candle)
     this.chain = Promise.resolve();  // history requests go one after the other, with a pause (the API allows a few per second)
     this.lastAt = 0;
   }
@@ -93,6 +94,12 @@ export class CTraderData {
   #event(d) {
     if (d.payloadType !== PT.SPOT_EVENT) return;
     const p = d.payload || {};
+    if (p.bid > 0 || p.ask > 0) {                              // a tick carries only the side that moved: keep the other one
+      const id = Number(p.symbolId), t = this.ticks.get(id) || {};
+      if (p.bid > 0) t.bid = Number(p.bid) / 1e5;
+      if (p.ask > 0) t.ask = Number(p.ask) / 1e5;
+      t.at = Date.now(); this.ticks.set(id, t);
+    }
     for (const b of p.trendbar || []) {
       const set = this.subs.get(`${Number(p.symbolId)}|${periodOf(b.period)}`);
       if (!set || !set.size) continue;
@@ -218,6 +225,20 @@ export class CTraderData {
       const first = { candles: rows.map((c) => ({ epoch: c.t, open: c.o, high: c.h, low: c.l, close: c.c })) };
       return { first, stop: () => this.#stop(key, h, symbolId, period) };
     } catch (e) { this.#stop(key, h, symbolId, period); throw e; }
+  }
+  // The last tick of a symbol (bid is the price cTrader charts), or null when none arrived in the last `maxAgeMs`.
+  tick(code, maxAgeMs = 15000) {
+    const t = this.ticks.get(Number(String(code).slice(CT_PREFIX.length)));
+    return t && t.bid > 0 && Date.now() - t.at <= maxAgeMs ? { bid: t.bid, ask: t.ask, at: t.at } : null;
+  }
+  // Make sure ticks flow for a symbol even when no live candle subscription is open on it (a chart page asks for it on every poll; it costs nothing when already on).
+  ensureSpot(code) {
+    const symbolId = Number(String(code).slice(CT_PREFIX.length)), ses = this.ses;
+    if (!Number.isFinite(symbolId) || !ses || ses.closed || this.spots.get(symbolId) || this.spotAsk?.has(symbolId)) return;
+    (this.spotAsk ||= new Set()).add(symbolId);
+    ses.ask(PT.SUBSCRIBE_SPOTS_REQ, { ctidTraderAccountId: this.acct, symbolId: [symbolId], subscribeToSpotTimestamp: false }, 8000)
+      .then((r) => { if (!isError(r)) this.spots.set(symbolId, (this.spots.get(symbolId) || 0) + 1); })   // the count is never given back: this symbol keeps its ticks
+      .catch(() => {}).finally(() => this.spotAsk.delete(symbolId));
   }
   #stop(key, h, symbolId, period) {
     const set = this.subs.get(key);

@@ -213,6 +213,10 @@ export class Service {
     ent.cs = [...byT.values()].sort((a, b) => a.t - b.t).slice(-n);
     const lt = ent.cs[ent.cs.length - 1];
     for (const c of ent.cs) if (c !== lt && c.forming) delete c.forming;   // a candle that has since closed is no longer forming
+    // cTrader symbols: the polled candle is a second or more behind the platform. The last price tick is newer, so the forming candle takes it (close = bid, high / low stretch).
+    if (deriv.ensureSpot) deriv.ensureSpot(s.code);
+    const tk = deriv.tick ? deriv.tick(s.code) : null;
+    if (tk && lt && lt.t + gran > now) { lt.c = tk.bid; if (tk.bid > lt.h) lt.h = tk.bid; if (tk.bid < lt.l) lt.l = tk.bid; lt.forming = true; }
   }
 
   async refresh(deriv, sid) {
