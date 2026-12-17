@@ -16,7 +16,7 @@ import { CtSession, PT, isError, errorText } from './ctraderws.js';
 import { EXEC, POSITION, nameOf } from './ctraderlink.js';
 import { symbolAllowed } from './copysocial.js';
 import { CopyLedger } from './copyledger.js';
-import { effectiveExits, riskVolume, capVolume, pipSize, profitPips, trailStart, breakEvenStop, improvesStop, inSessions, weekendClosed, weekendCloseAt, newsState, symbolOff, SESSION_NAMES } from './copyrisk.js';
+import { effectiveExits, riskVolume, capVolume, pipSize, profitPips, trailStart, breakEvenStop, improvesStop, inSessions, weekendClosed, weekendCloseAt, newsState, symbolOff, symbolPref, riskFor, normSymbol, SESSION_NAMES } from './copyrisk.js';
 
 const OFFER_MS = 60_000, TICK_MS = 15_000, MAX_CLOSE_TRIES = 10;
 const num = (v) => { const n = Number(v); return v !== null && v !== '' && v !== undefined && Number.isFinite(n) ? n : null; };
@@ -200,7 +200,7 @@ export class CTraderCopyEngine {
   // ---- a master opened a position
   async #fanOut(m, id, info, chain = []) {
     const w = this.watchers.get(m), feed = this.social.feedOf(m), rules = this.social.rulesOf(m);
-    const targets = this.social.copyTargets(m).filter((t) => !chain.includes(t.follower)).map((t) => (chain.length ? { ...t, chain } : t));
+    const targets = this.social.copyTargets(m).filter((t) => !chain.includes(t.follower)).map((t) => ({ ...t, risk: riskFor(t.risk, t.guard, info.symbol), ...(chain.length ? { chain } : {}) }));
     const mBal = (await this.#balanceOf(w.ses, w.account)) ?? w.balance; if (mBal !== null) { w.balance = mBal; if (mBal > 0) this.social.noteMasterBalance(m, mBal); }
     const tr = this.ledger.tradeOf(m, id); if (tr && w.balance > 0 && !tr.base) tr.base = w.balance;
     // A stop loss is usually added a moment after the fill, so only wait for it when a rule needs it.
@@ -243,6 +243,8 @@ export class CTraderCopyEngine {
     const g = t.guard; if (!g) return null;
     const now = this.now(), d = this.#today(t.follower), st = this.streak.get(t.follower), hhmm = (ms) => new Date(ms).toISOString().slice(11, 16);
     if (symbolOff(g, info.symbol)) return `${info.symbol} is not switched on in your Symbols settings.`;
+    const sp = symbolPref(g, info.symbol), buy = (info.side === 1) !== !!t.reverse;        // the direction of MY copy
+    if (sp && sp.side !== 'both' && (sp.side === 'buy') !== buy) return `You only copy ${sp.side.toUpperCase()} trades on ${info.symbol}.`;
     if (g.skipWeekends && weekendClosed(now)) return 'The market is closed for the weekend, and you chose not to copy then.';
     if (g.sessions.length && !inSessions(g.sessions, now)) return `This is outside your trading hours (${g.sessions.map((x) => SESSION_NAMES[x]).join(', ')}, UTC).`;
     const ns = newsState(g, now); if (ns.near) return `A news time you set (${ns.near} UTC) is close, so new copies wait.`;
@@ -250,7 +252,8 @@ export class CTraderCopyEngine {
     if (g.dailyProfit > 0 && d.net >= g.dailyProfit) return `You reached your daily profit limit of ${g.dailyProfit} (today +${d.net}). No new copies until tomorrow (UTC).`;
     if (g.maxTradesDay > 0 && d.placed >= g.maxTradesDay) return `You already opened ${d.placed} copies today, and your limit is ${g.maxTradesDay}.`;
     if (st && st.until > now) return `Cooling down after ${g.cooldownLosses} losses in a row. New copies resume at ${hhmm(st.until)} UTC.`;
-    if (g.maxPerSymbol > 0 && [...this.copies.values()].filter((c) => c.follower === t.follower && OPENISH.includes(c.state) && c.symbol === info.symbol).length >= g.maxPerSymbol) return `You already have ${g.maxPerSymbol} open cop${g.maxPerSymbol === 1 ? 'y' : 'ies'} on ${info.symbol} (your limit).`;
+    const most = (sp && sp.maxOpen) || g.maxPerSymbol;
+    if (most > 0 && [...this.copies.values()].filter((c) => c.follower === t.follower && OPENISH.includes(c.state) && c.symbol === info.symbol).length >= most) return `You already have ${most} open cop${most === 1 ? 'y' : 'ies'} on ${info.symbol} (your limit).`;
     return null;
   }
   #blocked(t, feed) {
@@ -315,7 +318,7 @@ export class CTraderCopyEngine {
   async #waitFor(events, pred, ms) { const end = Date.now() + ms; while (Date.now() < end) { const hit = events.find(pred); if (hit) return hit; await this.sleep(15); } return null; }
   // Fixed lot, or risk % from the stop loss, or the master's size scaled; then every cap and the smallest size (see capVolume in copyrisk.js).
   #size(info, t, mBal, fBal, sym, ctx = {}) {
-    const risk = t.risk || RISK_DEFAULTS, lot = Number(sym.lotSize) || 0, fixed = risk.fixedLots && risk.fixedLots[String(info.symbol).toUpperCase()];
+    const risk = t.risk || RISK_DEFAULTS, lot = Number(sym.lotSize) || 0, fixed = risk.fixedLots && risk.fixedLots[normSymbol(info.symbol)];
     let v;
     if (fixed) { if (!(lot > 0)) return { reason: `The lot size of ${info.symbol} is not known, so your fixed lot could not be used.` }; v = fixed * lot; }
     else if (risk.riskPct > 0) { const r = riskVolume({ riskPct: risk.riskPct, balance: fBal, entry: ctx.entry, stopLoss: ctx.stopLoss, baseAssetId: ctx.light && ctx.light.baseAssetId, quoteAssetId: ctx.light && ctx.light.quoteAssetId, depositAssetId: ctx.deposit }); if (r.reason) return r; v = r.volume; }
@@ -347,7 +350,8 @@ export class CTraderCopyEngine {
     if (this.copies.has(key)) return { ok: false, reason: 'Already copied.' };
     const why = this.#risk(t) || this.#guardReason(t, info);
     if (why) { this.#record(t.follower, { state: 'skipped', reason: why, symbol: info.symbol, master: m }); return { ok: false, reason: why }; }
-    const env = t.account === 'live' ? 'live' : 'demo', g = t.guard || {}, risk = t.risk || RISK_DEFAULTS;
+    const env = t.account === 'live' ? 'live' : 'demo', g = t.guard || {}, risk = riskFor(t.risk, g, info.symbol);
+    t = { ...t, risk };
     const side = t.reverse ? (info.side === 1 ? 2 : 1) : info.side, lagMs = via === 'auto' && info.seenAt ? Math.max(0, this.now() - info.seenAt) : null;
     const copy = { key, platform: 'ctrader', follower: t.follower, master: m, masterPosition: masterPos, account: env, symbol: info.symbol, side, reversed: !!t.reverse, lagMs, volume: 0, state: 'opening', openedAt: this.now(), via, failures: 0, ...(t.chain && t.chain.length ? { chain: [...t.chain] } : {}) };
     this.copies.set(key, copy);                                                  // reserved at once so a repeat cannot double copy
@@ -425,9 +429,11 @@ export class CTraderCopyEngine {
       return true;
     } finally { f && f.ses.close(); }
   }
+  // The follow behind a copy, with this symbol's own settings laid over its rules.
+  #followFor(c) { const fo = this.social.followOf(c.follower, c.master); return fo && { ...fo, risk: riskFor(fo.risk, this.social.guardOf(c.follower), c.symbol) }; }
   // The master moved their stop loss or take profit: follow it, unless the person turned that off, or their own trailing stop / break-even has taken over the stop.
   async #remirror(copy, info) {
-    const fo = this.social.followOf(copy.follower, copy.master); if (!fo || fo.risk.copySlTp === false || copy.reversed || copy.trailing) return;
+    const fo = this.#followFor(copy); if (!fo || fo.risk.copySlTp === false || copy.reversed || copy.trailing) return;
     const ex = effectiveExits({ side: copy.side, entry: copy.entry || copy.price, pip: copy.pip || 0, master: info, risk: fo.risk, reversed: false }), change = {};
     if (!copy.be && ex.stopLoss !== null) change.sl = ex.stopLoss; if (ex.takeProfit !== null) change.tp = ex.takeProfit;
     if (change.sl === undefined && change.tp === undefined) return;
@@ -523,7 +529,7 @@ export class CTraderCopyEngine {
     const need = new Map();
     for (const c of this.copies.values()) {
       if (c.state !== 'open' || !(c.symbolId > 0) || !(c.pip > 0) || !(c.entry > 0)) continue;
-      const fo = this.social.followOf(c.follower, c.master), r = fo && fo.risk; if (!r) continue;
+      const fo = this.#followFor(c), r = fo && fo.risk; if (!r) continue;
       if ((r.beAt > 0 && !c.be && !c.trailing) || (r.partialPips > 0 && !c.partialDone)) { const k = `${c.follower}:${c.account}`; if (!need.has(k)) need.set(k, { follower: c.follower, env: c.account, syms: new Set() }); need.get(k).syms.add(c.symbolId); }
     }
     for (const [k, mo] of [...this.mon]) if (!need.has(k)) { try { mo.ses && mo.ses.close(); } catch { /* closed */ } this.mon.delete(k); }
@@ -551,7 +557,7 @@ export class CTraderCopyEngine {
     const now = this.now();
     for (const c of [...this.copies.values()]) {
       if (c.follower !== mo.follower || c.account !== mo.env || c.symbolId !== symbolId || c.state !== 'open' || c.busy || c.closing) continue;
-      const fo = this.social.followOf(c.follower, c.master), r = fo && fo.risk; if (!r) continue;
+      const fo = this.#followFor(c), r = fo && fo.risk; if (!r) continue;
       const pp = profitPips(c.side, c.entry, quote, c.pip); if (pp === null) continue;
       if (r.partialPips > 0 && !c.partialDone && pp >= r.partialPips) { c.partialDone = true; c.busy = true; this.#closeCopy(c, r.partialPct / 100, `partial take profit at ${r.partialPips} pips`).catch(() => {}).finally(() => { c.busy = false; }); }
       else if (r.beAt > 0 && !c.be && !c.trailing && pp >= r.beAt && !(c.beRetryAt > now)) { c.busy = true; this.#breakEven(c, r).catch(() => {}).finally(() => { c.busy = false; }); }

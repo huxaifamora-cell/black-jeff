@@ -8,7 +8,7 @@
 export const RISK_LIMITS = {
   lotMax: 1000, lotSymbols: 20, riskPctMax: 10, pipsMax: 10000, pctMax: 100, rrMax: 20, hoursMax: 720, partialPctMin: 1, partialPctMax: 99,
   totalLotsMax: 10000, perSymbolMax: 50, equityStopMax: 90, marginLevelMax: 100000, leverageMax: 1000, moneyMax: 1e6, tradesDayMax: 200,
-  cooldownLossesMax: 20, symbolsMax: 5000, cooldownMinMax: 1440, newsMax: 10, newsBufferMax: 240, balanceMax: 1e9, recLeverageMax: 3000, ddMax: 100, masterOpenMax: 200,
+  cooldownLossesMax: 20, symbolsMax: 5000, cooldownMinMax: 1440, prefSymbols: 100, newsMax: 10, newsBufferMax: 240, balanceMax: 1e9, recLeverageMax: 3000, ddMax: 100, masterOpenMax: 200,
 };
 export const RISK_DEFAULTS = Object.freeze({
   fixedLots: {},                       // { EURUSD: 0.05 }: this lot instead of scaling from the master
@@ -39,10 +39,20 @@ export const GUARD_DEFAULTS = Object.freeze({
   maxTradesDay: 0,                     // most copies opened per (UTC) day, 0 = off
   cooldownLosses: 0, cooldownMin: 60,  // after this many losses in a row, no new copies for cooldownMin minutes, 0 = off
   symbolsOnly: false, symbols: [],     // Symbols settings: with symbolsOnly on, copy only these symbols (an empty list copies nothing); off = every symbol
+  symbolPrefs: {},                     // { VOLATILITY75INDEX: { lot, ... } }: my own settings for one symbol, over every follow (see SYMBOL_PREF_DEFAULTS)
   sessions: [],                        // only copy during these sessions (UTC hours); empty = any time
   skipWeekends: false,                 // no new copies while the market is closed for the weekend
   closeBeforeWeekend: false, weekendCloseUtc: '20:30',   // close every copy on Friday at this UTC time
   newsTimes: [], newsBufferMin: 15, newsClose: false,    // 'YYYY-MM-DD HH:MM' (UTC): no new copies within the buffer; with newsClose, open copies close when the buffer starts
+});
+// One symbol's own settings. 0 (or 'both') means "use my normal rule"; a value here replaces that rule for this symbol only.
+export const SYMBOL_PREF_DEFAULTS = Object.freeze({
+  side: 'both',                        // which of my copies to take: 'both', 'buy' or 'sell'
+  lot: 0,                              // this lot on every copy
+  maxLot: 0,                           // lots per trade
+  maxOpen: 0,                          // most open copies on this symbol
+  slPips: 0, tpPips: 0,                // my stop loss / take profit, replacing the master's
+  trailPips: 0, beAt: 0,               // trailing stop / break-even
 });
 export const MASTER_RULES_DEFAULTS = Object.freeze({
   requireSl: 'flag',                   // 'off' | 'flag' (copied, but followers are told there is no stop loss) | 'block' (not shared)
@@ -83,7 +93,7 @@ export function parseFixedLots(v) {
   else return { ok: true, v: {} };
   for (const [s, x] of pairs) {
     const sym = normSymbol(s), n = num(x);
-    if (sym.length < 2 || sym.length > 15 || n === null || n < 0.001 || n > RISK_LIMITS.lotMax) return fail(`Fixed lot "${String(s)}=${String(x)}" is not valid. Use a symbol and a lot between 0.001 and ${RISK_LIMITS.lotMax}, like EURUSD=0.05.`);
+    if (sym.length < 2 || sym.length > 40 || n === null || n < 0.001 || n > RISK_LIMITS.lotMax) return fail(`Fixed lot "${String(s)}=${String(x)}" is not valid. Use a symbol and a lot between 0.001 and ${RISK_LIMITS.lotMax}, like EURUSD=0.05.`);
     out[sym] = round(n, 3);
   }
   if (Object.keys(out).length > RISK_LIMITS.lotSymbols) return fail(`At most ${RISK_LIMITS.lotSymbols} symbols can have a fixed lot.`);
@@ -150,6 +160,42 @@ function parseNews(v) {
   if (out.length > RISK_LIMITS.newsMax) return fail(`At most ${RISK_LIMITS.newsMax} news times.`);
   return { v: [...new Set(out)].sort((a, b) => a - b).map((ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ')) };
 }
+// patch: { SYMBOL: { ...changed fields } } merged over what is saved; { SYMBOL: null } removes that symbol. A symbol left with nothing set is dropped.
+function parseSymbolPrefs(v, base = {}) {
+  if (v === undefined) return undefined;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return fail('Symbol settings are not valid.');
+  const out = clone(base), L = RISK_LIMITS;
+  for (const [s, p] of Object.entries(v)) {
+    const sym = normSymbol(s);
+    if (sym.length < 2 || sym.length > 40) return fail(`"${String(s).slice(0, 40)}" is not a valid symbol.`);
+    if (p === null) { delete out[sym]; continue; }
+    if (typeof p !== 'object') return fail('Symbol settings are not valid.');
+    const r = { ...SYMBOL_PREF_DEFAULTS, ...out[sym] };
+    const bad = assign(r, [
+      ['side', pickEnum(p, 'side', ['both', 'buy', 'sell'], `${sym} direction`)], ['lot', ranged(p, 'lot', `${sym} lot`, 0, L.lotMax, 3)],
+      ['maxLot', ranged(p, 'maxLot', `${sym} max lot`, 0, L.lotMax, 3)], ['maxOpen', ranged(p, 'maxOpen', `${sym} max open copies`, 0, L.perSymbolMax, 0)],
+      ['slPips', ranged(p, 'slPips', `${sym} stop loss (pips)`, 0, L.pipsMax, 1)], ['tpPips', ranged(p, 'tpPips', `${sym} take profit (pips)`, 0, L.pipsMax, 1)],
+      ['trailPips', ranged(p, 'trailPips', `${sym} trailing stop (pips)`, 0, L.pipsMax, 1)], ['beAt', ranged(p, 'beAt', `${sym} break-even (pips)`, 0, L.pipsMax, 1)],
+    ]);
+    if (bad) return bad;
+    if (anyOn(r, SYMBOL_PREF_DEFAULTS)) out[sym] = r; else delete out[sym];
+  }
+  if (Object.keys(out).length > L.prefSymbols) return fail(`At most ${L.prefSymbols} symbols can have their own settings.`);
+  return { v: out };
+}
+export const symbolPref = (guard, symbol) => (guard && guard.symbolPrefs && guard.symbolPrefs[normSymbol(symbol)]) || null;
+// The rules that apply to one symbol: the follow's risk and the person's guard with that symbol's settings laid over them.
+export function riskFor(risk = RISK_DEFAULTS, guard = null, symbol = '') {
+  const p = symbolPref(guard, symbol); if (!p) return risk;
+  const r = { ...risk };
+  if (p.lot > 0) r.fixedLots = { ...r.fixedLots, [normSymbol(symbol)]: p.lot };
+  if (p.maxLot > 0) r.maxLot = p.maxLot;
+  if (p.slPips > 0) r.ownSl = { mode: 'pips', value: p.slPips, override: true };
+  if (p.tpPips > 0) r.ownTp = { mode: 'pips', value: p.tpPips, override: true };
+  if (p.trailPips > 0) r.trailPips = p.trailPips;
+  if (p.beAt > 0) r.beAt = p.beAt;
+  return r;
+}
 export function normGuard(patch = {}, base = GUARD_DEFAULTS) {
   const p = patch && typeof patch === 'object' ? patch : {}, g = clone({ ...GUARD_DEFAULTS, ...base }), L = RISK_LIMITS;
   const bad = assign(g, [
@@ -159,7 +205,7 @@ export function normGuard(patch = {}, base = GUARD_DEFAULTS) {
     ['minMarginLevel', ranged(p, 'minMarginLevel', 'Minimum margin level (%)', 0, L.marginLevelMax, 0)], ['minFreeMarginPct', ranged(p, 'minFreeMarginPct', 'Minimum free margin (%)', 0, 100, 1)],
     ['maxLeverage', ranged(p, 'maxLeverage', 'Max leverage', 0, L.leverageMax, 1)], ['dailyLoss', ranged(p, 'dailyLoss', 'Daily loss limit', 0, L.moneyMax, 2)], ['dailyProfit', ranged(p, 'dailyProfit', 'Daily profit limit', 0, L.moneyMax, 2)],
     ['maxTradesDay', ranged(p, 'maxTradesDay', 'Max trades per day', 0, L.tradesDayMax, 0)], ['cooldownLosses', ranged(p, 'cooldownLosses', 'Losses in a row before a cooldown', 0, L.cooldownLossesMax, 0)],
-    ['cooldownMin', ranged(p, 'cooldownMin', 'Cooldown (minutes)', 1, L.cooldownMinMax, 0)], ['symbolsOnly', pickBool(p, 'symbolsOnly')], ['symbols', parseSymbolSet(p.symbols)], ['sessions', parseSessions(p.sessions)], ['skipWeekends', pickBool(p, 'skipWeekends')],
+    ['cooldownMin', ranged(p, 'cooldownMin', 'Cooldown (minutes)', 1, L.cooldownMinMax, 0)], ['symbolsOnly', pickBool(p, 'symbolsOnly')], ['symbols', parseSymbolSet(p.symbols)], ['symbolPrefs', parseSymbolPrefs(p.symbolPrefs, g.symbolPrefs)], ['sessions', parseSessions(p.sessions)], ['skipWeekends', pickBool(p, 'skipWeekends')],
     ['closeBeforeWeekend', pickBool(p, 'closeBeforeWeekend')], ['weekendCloseUtc', parseHHMM(p, 'weekendCloseUtc')], ['newsTimes', parseNews(p.newsTimes)],
     ['newsBufferMin', ranged(p, 'newsBufferMin', 'News buffer (minutes)', 0, L.newsBufferMax, 0)], ['newsClose', pickBool(p, 'newsClose')],
   ]);
