@@ -726,6 +726,7 @@ const CopyTab = (() => {
     const g = G();
     return { sect: 'SETTINGS', title: 'Trading preferences', sub: 'What gets copied, and how it starts.',
       body: row('Symbol filter', g.symbolsOnly ? `${(g.symbols || []).length} switched on` : 'All symbols are copied', '', { go: 'symbols', chev: true })
+        + row('Per-symbol preferences', prefCount(g) ? `${prefCount(g)} symbol${prefCount(g) === 1 ? '' : 's'} with own settings` : 'Lot, direction and exits for each symbol', '', { go: 'sym-prefs', chev: true })
         + row('Account protection', guardSum(g), '', { go: 'p-list', p: {}, chev: true })
         + row('Defaults for new follows', defMode() === 'auto' ? 'Auto-copy' : 'Manual copy', '', { go: 'set-defaults', chev: true }) };
   } };
@@ -963,6 +964,61 @@ const CopyTab = (() => {
           if (only.classList.contains('on') && !sel.size) return ask('No symbol is switched on, so nothing will be copied. Save anyway?', go2); go2();
         };
       } };
+  } };
+  // Per-symbol preferences: the person's own settings for one symbol, over every master they copy. 0 = use the normal rule.
+  const prefCount = (g) => Object.keys(g.symbolPrefs || {}).length;
+  const prefOf = (s) => ({ side: 'both', lot: 0, maxLot: 0, maxOpen: 0, slPips: 0, tpPips: 0, trailPips: 0, beAt: 0, ...(G().symbolPrefs || {})[s] });
+  const prefSum = (s) => {
+    const p = prefOf(s), a = [];
+    if (p.side !== 'both') a.push(`${p.side} only`);
+    if (p.lot) a.push(`${p.lot} lot`); if (p.maxLot) a.push(`max ${p.maxLot} lot`); if (p.maxOpen) a.push(`max ${p.maxOpen} open`);
+    if (p.slPips) a.push(`SL ${p.slPips}p`); if (p.tpPips) a.push(`TP ${p.tpPips}p`); if (p.trailPips) a.push(`trail ${p.trailPips}p`); if (p.beAt) a.push(`break-even ${p.beAt}p`);
+    return a.join(', ') || 'Normal rules';
+  };
+  const savePref = (s, patch) => saveGuard({ symbolPrefs: { [s]: patch } });
+  S['sym-prefs'] = { load: () => api('/api/copy/symbols').catch(() => null), draw(p, d) {
+    const names = new Map(((d && d.symbols) || []).map((x) => [symNorm(x.name), x.name])), name = (k) => names.get(k) || k;
+    const item = (k, sub) => row(esc(name(k)), esc(sub), '', { go: 'sym-pref', p: { s: k, n: name(k) }, chev: true });
+    return { sect: 'COPY TRADING · SETTINGS', title: 'Per-symbol preferences', sub: 'Search a symbol to give it its own settings.',
+      body: '<input class="cs-in" id="prefq" type="search" placeholder="Search a symbol" autocomplete="off" spellcheck="false"><div id="preflist"></div>',
+      wire(root) {
+        const q = root.querySelector('#prefq'), box = root.querySelector('#preflist'), mine = Object.keys(G().symbolPrefs || {});
+        const paint = () => {
+          const needle = q.value.trim().toLowerCase(), key = symNorm(q.value);
+          if (!needle) box.innerHTML = mine.length ? mine.map((k) => item(k, prefSum(k))).join('') : '<p class="cs-empty">No symbol has its own settings yet.</p>';
+          else {
+            const hits = [...new Set([...names.keys(), ...mine])].filter((k) => name(k).toLowerCase().includes(needle) || (key && k.includes(key))).slice(0, 20);
+            if (!hits.length && key.length >= 2) hits.push(key);      // not in the cTrader list (or the list did not load): still allow it
+            box.innerHTML = hits.map((k) => item(k, prefSum(k))).join('');
+          }
+          wire(box);
+        };
+        q.addEventListener('input', paint); paint();
+      } };
+  } };
+  S['sym-pref'] = { draw(p) {
+    const v = prefOf(p.s);
+    const num2 = (label, sub, f, o) => row(label, sub, stp(f, v[f], { ...o, label }));
+    return { sect: 'SYMBOL SETTINGS', title: esc(p.n), sub: '0 = use your normal rule.',
+      body: lab('Trades to copy') + seg('side', [['both', 'Buy and sell'], ['buy', 'Buy only'], ['sell', 'Sell only']], v.side, { wrap: true })
+        + num2('Lot size', 'Same lot every time', 'lot', { step: 0.01, dp: 3, max: 1000, unit: 'lot' })
+        + num2('Max lot per trade', '', 'maxLot', { step: 0.05, dp: 3, max: 1000, unit: 'lot' })
+        + num2('Max open copies', '', 'maxOpen', { step: 1, max: 50 })
+        + row('Exits', 'Stop loss, take profit, trailing', '', { go: 'sym-exits', p, chev: true }),
+      foot: btn('Save', { id: 'psave' }) + lnk('Reset to normal rules', 'preset'),
+      wire(root) {
+        root.querySelector('#psave').onclick = async () => { if (await savePref(p.s, collect(root))) { msg = 'Saved.'; popTo('sym-prefs'); } };
+        root.querySelector('#preset').onclick = async () => { if (await savePref(p.s, null)) { msg = 'Back to your normal rules.'; popTo('sym-prefs'); } };
+        // keep what was typed here when moving on to Exits
+        const exits = root.querySelector('[data-go="sym-exits"]'); exits.onclick = async () => { if (await savePref(p.s, collect(root))) go('sym-exits', p); };
+      } };
+  } };
+  S['sym-exits'] = { draw(p) {
+    const v = prefOf(p.s), f = (label, sub, k) => row(label, sub, stp(k, v[k], { step: 1, dp: 1, max: 10000, unit: 'pips', label }));
+    return { sect: 'SYMBOL SETTINGS', title: 'Exits', sub: `${esc(p.n)}. 0 = use your normal rule.`,
+      body: f('Stop loss', 'Replaces the master\'s', 'slPips') + f('Take profit', 'Replaces the master\'s', 'tpPips') + f('Trailing stop', 'Follows the price', 'trailPips') + f('Break-even', 'Move stop to entry at', 'beAt'),
+      foot: btn('Save', { id: 'esave' }),
+      wire(root) { root.querySelector('#esave').onclick = async () => { if (await savePref(p.s, collect(root))) { msg = 'Exits saved.'; popTo('sym-pref', p); } }; } };
   } };
   S.accounts = { draw() {
     return { sect: 'COPY TRADING · SETTINGS', title: 'Linked accounts', sub: 'Where trades are placed.', body: '<div id="ctacct"></div><div id="dacct"></div>',
